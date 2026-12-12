@@ -119,11 +119,35 @@ Injury Phase 3 is done (player graves, blood on armour included), so pass 2 is n
 | Witches in melee range | **Splash at your feet.** A telegraphed throw of a harming or slowness potion straight down at you, then they back off. No melee. |
 | Evoker fangs | **Glowing ground crack.** A 3D glowing line of cracks races along the ground where the fangs will rise, half a second before they bite: dodge sideways. |
 
-Not decided yet (ask Jack before building): piglins' and zombified piglins' sword movesets beyond the
-zombie family's, vindicators' axe combos, pillagers up close, and evoker vex telegraphs.
+Piglins, zombified piglins, vindicators, pillagers up close and vex telegraphs were decided
+afterwards: see "Pass 2b decisions" above.
 
 Pass 2 is built (awaiting play-test); see [COMBAT_PASS2.md](COMBAT_PASS2.md) for what it does and the
 numbers it starts from.
+
+## Pass 2b decisions (Jack, Dec 12)
+
+Jack's answers to the questions pass 2 left open:
+
+| Question | Answer |
+| --- | --- |
+| Piglins and zombified piglins | **Yes, sword moves** beyond the zombie family's. |
+| Vindicators | **Yes, axe combos.** |
+| Pillagers up close | **Run away to get range;** if cornered, **shove and shoot.** |
+| Evoker vexes | **Yes, a warning effect.** |
+
+The details below are the build's starting choices, tunable in play:
+- **Piglins** (sword) get the wither skeleton's sword set: slash, three-hit combo and lunging
+  thrust. A piglin holding a crossbow fights like a pillager.
+- **Zombified piglins** get the same sword set plus the zombie grab.
+- **Vindicators** get the brute's chop and combo, a little faster. The red-flash slam stays the
+  brute's alone.
+- **Pillagers** run about 7 blocks from a player who comes within 4.5 blocks. If they can't get
+  away, they shove with the crossbow and hop back, and vanilla's crossbow fires.
+- **Vexes** stop charging without warning. Each charge is a wind-up: the vex halts and glows,
+  and a glowing 3D line runs from it to where it will strike. After about 0.7 s it dashes along
+  that line. The dash can be blocked, parried or rolled through. Between charges, vexes circle
+  their target.
 
 ## Pass 1 decisions (Jack, Dec 12)
 
