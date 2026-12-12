@@ -122,6 +122,9 @@ Injury Phase 3 is done (player graves, blood on armour included), so pass 2 is n
 Not decided yet (ask Jack before building): piglins' and zombified piglins' sword movesets beyond the
 zombie family's, vindicators' axe combos, pillagers up close, and evoker vex telegraphs.
 
+Pass 2 is built (awaiting play-test); see [COMBAT_PASS2.md](COMBAT_PASS2.md) for what it does and the
+numbers it starts from.
+
 ## Pass 1 decisions (Jack, Dec 12)
 
 | Question | Answer |
