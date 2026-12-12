@@ -1,6 +1,6 @@
 # Play-test checklist: injury Phase 2 (amputation)
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-8200d77d5d55`) in a **Survival** world with cheats on.
+Play **GTmod** in the Horizon launcher (`native-11cd443-f6ea021bf13b`) in a **Survival** world with cheats on.
 Creative works too now: missing limbs slow you there as well, but bleeding and pain don't
 happen in Creative. If it crashes, send the newest file in
 `%APPDATA%\horizon\instances\gtmod\crash-reports\` and `logs\latest.log`.
@@ -29,7 +29,8 @@ happen in Creative. If it crashes, send the newest file in
       and the body is drawn sitting low.
       **(This is the riskiest bit: tell me if the body vanishes or looks wrong.)**
 - [ ] Left undressed, a stump keeps draining VITAL and can kill you. Bandaging stops that.
-- [ ] `/injury reset` restores every limb.
+- [ ] `/injury reset` restores every limb, and the box is full height again at once (**F3+B**)
+      with normal speed and view height.
 
 ## 2. Real amputations
 
@@ -42,8 +43,8 @@ happen in Creative. If it crashes, send the newest file in
       crunch sound. Sometimes both legs go.
 - [ ] **In your skin.** The limb flies off tumbling, then lies flat on the ground as a Minecraft
       arm or leg block **in the owner's skin** (sleeve or trouser pixels included), with a bloody
-      cut end. **(New and the riskiest bit: tell me if limbs are invisible, upright, or a plain
-      skin tone.)**
+      cut end. **(New and the riskiest bit: if limbs are invisible, upright, or a plain skin tone,
+      run `/injury diagnostics` with a limb nearby and send me the last line, `Limb shells: …`.)**
 - [ ] **On the ground:**
   - [ ] the limb lies there and walking over it does **not** pick it up;
   - [ ] looking at it shows "Right click: pick up …" under the crosshair, and right-click puts it

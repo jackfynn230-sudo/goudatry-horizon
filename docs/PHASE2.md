@@ -1,9 +1,41 @@
 # Injuries, Phase 2: amputation
 
-Status: first play-test fixes (commit `1442f49`) built into GTmod (`native-11cd443-8200d77d5d55`, Dec 6 SDK). It
-compiles cleanly and the unit tests pass. The fixes themselves are **not play-tested yet**. The
+Status: second round of play-test fixes (commit `08badf2`) built into GTmod
+(`native-11cd443-f6ea021bf13b`, Dec 6 SDK). It compiles cleanly and the unit tests pass. The fixes
+themselves are **not play-tested yet**. The
 checklist is [PLAYTEST_PHASE2.md](PLAYTEST_PHASE2.md). The Java rules this ports are in
 [JAVA_PHASE2_SPEC.md](JAVA_PHASE2_SPEC.md).
+
+## Jack's second play-test (Dec 11) and what changed
+
+1. **"The limbs are not visible on the ground."** The saved world had the limb item but no shell
+   entity. Horizon's `start_riding` takes only mobs, boats, minecarts and seats (armour stand,
+   display, marker, interaction) as vehicles, never an item, so each shell failed to mount and
+   was discarded at once. Now:
+   - **Following, not riding.** The shell stands on its own (`NoGravity`) and the server
+     teleports it to its item every tick. The client draws the limb at the nearest limb carrier
+     (within 2 blocks), so it doesn't trail.
+   - **Fallback.** If `summon("minecraft:mannequin")` fails, the shell is an invisible marker
+     armour stand instead. The skin then comes from the local player, or the hash for others.
+   - **Upkeep.** Unclaimed shells (from a reloaded chunk) are adopted by a shell-less limb within
+     1.5 blocks, or removed.
+2. **"`/injury reset` doesn't reset the hitbox."** The game only asks `entity_size` again on a pose
+   or scale change. Now any stance change (a cut, reset, death, or logging in legless) adds a
+   1e-4 `minecraft:scale` modifier for one tick and removes it the next, so both sides ask again.
+3. **Audit of what reset restores** (`/injury reset`):
+   - **Already worked:** the whole body (limbs, wounds, blood, bandages and splints), full
+     health, the penalties (recomputed next tick), the stumps and hidden armour (the next
+     appearance sync), and the HUD.
+   - **Fixed now:** the box, and the faint or concussion daze effects (nausea, slowness and mining
+     fatigue that we put on; the same effects from potions are left).
+   - **By design:** limbs already lying around belong to the old body. They retire and vanish 10
+     minutes later.
+4. **`/injury diagnostics`** now also prints:
+   - the stance drop and the server box size;
+   - `Limb shells: shelled/limbs | made N mannequins, N armour stands, N failed | drawn N frames
+     here`.
+
+   If ground limbs are still invisible, these numbers say which step fails.
 
 ## Jack's first play-test (Dec 11, Creative) and what changed
 
@@ -112,14 +144,14 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
     over end for its first second, and has the decay tint. The skin is the local player's own
     (`local_player_arm_skin`) when it's their limb; otherwise it's `player_skin(shell)` matched
     to a sprite name as for remote stumps.
-  - **On the server,** the item stays the authority for physics, saving and pickup. The shell
-    rides it (`start_riding`, forced).
+  - **On the server,** the item stays the authority for physics, saving and pickup. The shell is
+    teleported to it every tick. It can't ride the item: Horizon refuses items as vehicles.
   - **Upkeep:**
-    - A carrier re-adopted from a reloaded chunk finds its shell among its passengers.
+    - A shell left over from a reloaded chunk is adopted by a shell-less limb within 1.5 blocks,
+      or removed.
     - Every 10 ticks a limb with no shell riding it gets a new one from its stack's
       `minecraft:profile` and custom data. This covers limbs from before shells and shells a
       Creative player punched away.
-    - A shell riding nothing when it joins is discarded.
     - Pickup, expiry and loss of the item discard its shell.
 - **Sounds.** `goudatry:injury.sever` plays on every cut; `goudatry:injury.crush` is added for
   crushes.
@@ -194,9 +226,11 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
 - **Stump pulses** use a fixed 12-tick interval, not the Java interval that scales with health.
 - **Skin shells are the new riskiest guess.** Untested points, in the order to suspect them if
   ground limbs are **invisible**:
-  1. `summon("minecraft:mannequin")` works.
-  2. `render_living_pre` is asked for mannequins, including invisible ones. If it isn't, drop the
-     Invisibility effect: you'd then see a whole lying body, which proves the shell exists.
+  1. `summon("minecraft:mannequin")` works (otherwise the armour stand fallback). Check with
+     `/injury diagnostics`.
+  2. `render_living_pre` is asked for mannequins (or armour stands), including invisible ones.
+     "drawn 0 frames" with shells made means it isn't. Then drop the Invisibility effect: you'd
+     see a whole lying body, which proves the shell exists.
   3. The draw is posed only by the body's turn, not the sleeping pose. If it is, limbs show
      standing upright or sideways; drop `pose: sleeping`.
   4. The mannequin NBT field names (`profile`, `pose`, `hide_description`, `immovable`) are the
