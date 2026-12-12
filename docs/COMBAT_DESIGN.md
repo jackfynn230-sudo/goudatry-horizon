@@ -136,6 +136,8 @@ Pass 3 is play-tested ("things look good"), so pass 4 (other hostiles) is next.
 | Endermen | **Blink strikes.** Mid-fight, an enderman teleports behind or beside you after a short telegraph, then throws a fast two-hit combo. Rolling away or turning to face it is the counter. |
 | Ranged shots (blazes, ghasts, guardians, breeze) | **All four counters:** a timed parry deflects a shot back at its shooter; a roll's invulnerability frames dodge it (a blast's radius still applies); a raised shield stops it fully, for stamina; and every shot is telegraphed by a 3D charge-up glow and a sound. |
 
+Pass 4 is built (awaiting play-test); see [COMBAT_PASS4.md](COMBAT_PASS4.md).
+
 ## Pass 3 decisions (Jack, Dec 12)
 
 Pass 2 and 2b are play-tested, so pass 3 (player movesets) is next. Already decided above: a
