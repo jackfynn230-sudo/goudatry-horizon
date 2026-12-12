@@ -7,5 +7,6 @@
   "subtitles.goudatry.injury.heartbeat": "Heart pounds",
   "subtitles.goudatry.injury.set_bone": "Bone is set",
   "death.attack.goudatry.bleeding": "%1$s bled out",
-  "death.attack.goudatry.bleeding.player": "%1$s bled out while fighting %2$s"
+  "death.attack.goudatry.bleeding.player": "%1$s bled out while fighting %2$s",
+  "generator.goudatry.wild_overworld": "Wild Overworld"
 }

@@ -4,9 +4,21 @@ A rewrite of GoudaTry's Wild Overworld terrain. It's a clean slate: no old world
 
 The Nether belongs to Juiceter, so only the Overworld (and later the End Gate) is ours. Effects must be 3-D meshes, and everything must be server-authoritative.
 
-## Status: first slice, compiled only
+## Status: first slice, built into GTmod, awaiting play-test
 
-Branch `terrain`. It passes `cargo check` with no warnings against SDK `11cd443`. **Nothing has been built into GTmod, launched or play-tested.**
+It passes `cargo check` with no warnings against SDK `11cd443`. It was merged into `main` on Dec 11 together with injury Phase 1, and that merged main was built into the GTmod instance as `native-11cd443-*` (`horizon-launcher --json instance list` shows the exact version). **Not launched or play-tested yet.**
+
+### Play-test
+
+1. In the Horizon launcher, play **GTmod**.
+2. Create a new world, and under World Type pick **Wild Overworld**. If it isn't offered, the preset data didn't load; that's question 1 below.
+3. Fly around in Creative and look for:
+   - wide oceans with shelves and deep basins;
+   - plains rising to foothills, with some huge ranges and snow above roughly Y 750;
+   - rivers that widen downstream, reach the sea with sandy estuary arms, and have lakes;
+   - generation speed, and whether distant terrain shows.
+
+Existing worlds and other world types don't use this generator, so the injury test is unaffected unless the mod fails to load.
 
 | File | What |
 |---|---|
