@@ -4,7 +4,16 @@ The design is [COMBAT_DESIGN.md](COMBAT_DESIGN.md); Jack's pass 1 answers are in
 decisions" table. This page records what pass 1 built, the numbers it starts from, and what it
 leaves for later. The play-test steps are in [PLAYTEST_COMBAT1.md](PLAYTEST_COMBAT1.md).
 
-Build: GTmod `native-11cd443-b82a36022bda` (Dec 12). Play-test 1 fixes built; second play-test pending.
+Build: GTmod `native-11cd443-b82a36022bda` (Dec 12). Jack's play-tests (Dec 12) confirmed:
+- zombie and husk hits land;
+- stamina, including the sprint drain;
+- the dodge roll;
+- the telegraphs;
+- the first-person arm;
+- fist blood wrapping round the hand;
+- smooth lock-on.
+
+The husk head and the held items mid-move are not yet confirmed.
 
 ## Files
 
