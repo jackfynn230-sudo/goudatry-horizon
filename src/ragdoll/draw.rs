@@ -252,11 +252,19 @@ fn rigid_frame(top: V3, bottom: V3, side: V3) -> [V3; 3] {
 
 // ---- drawing --------------------------------------------------------------------------------------
 
-/// A downed body this client draws itself: draw it, and cancel vanilla's.
+/// A downed body this client draws itself: draw it, and cancel vanilla's. Also a corpse shell
+/// (its death ragdoll), and a mob dying (its corpse draws it instead of vanilla's tip-over).
 pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bool {
     let m = e.entity;
+    if let Some(tag) = m.custom_name.and_then(super::server::CorpseTag::parse) {
+        draw_corpse(host, e, &tag);
+        return true;
+    }
     if m.baby {
         return false;
+    }
+    if m.death_time > 0 && m.kind != "minecraft:player" && look(m.kind).is_some() && !client::client().failed.contains(m.kind) {
+        return true;
     }
     let (rag, state, local) = {
         let c = client::client();
@@ -312,6 +320,42 @@ pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
         client::client().failed.insert(m.kind.to_string());
     }
     true
+}
+
+fn draw_corpse(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>, tag: &super::server::CorpseTag) {
+    let m = e.entity;
+    if client::client().failed.contains(&tag.kind) {
+        return;
+    }
+    let Some(feet) = host.entity(m.id).and_then(|en| en.position(host)) else { return };
+    let Some(rag) = client::corpse(m.id, tag, feet) else { return };
+    let partial = f64::from(m.partial);
+    let now = host.clock().map_or(tag.died, |c| c.game_time);
+    // It sinks into the ground over its last moments.
+    let age = (now - tag.died) as f64 + partial;
+    let sink = ((age - (super::server::CORPSE_TICKS - super::server::SINK) as f64) / super::server::SINK as f64).clamp(0.0, 1.0);
+    let depth = sink * sink * 0.9 * rag.size.max(0.6);
+    let rel: Vec<V3> = rag.joints(partial).iter().map(|j| sub(*j, add(feet, [0.0, depth, 0.0]))).collect();
+    let draw = &mut *e.draw;
+    draw.push();
+    draw.rotate_about([0.0, 1.0, 0.0], m.body_yaw, [0.0; 3]);
+    let ok = match rag.look {
+        Look::Humanoid { layer, texture, .. } => with_baked(host, layer, false, |b| match b {
+            Baked::Split(s) => draw_rig(draw, s, &rel, rag.size, texture, WHITE, None),
+            Baked::Whole(_) => false,
+        })
+        .unwrap_or(false),
+        Look::Rigid { layer, texture, .. } => with_baked(host, layer, true, |b| match b {
+            Baked::Whole(root) => draw_box(draw, root, &rel, texture, WHITE),
+            Baked::Split(_) => false,
+        })
+        .unwrap_or(false),
+        Look::Player { .. } => false,
+    };
+    draw.pop();
+    if !ok {
+        client::client().failed.insert(tag.kind.clone());
+    }
 }
 
 /// Whether `entity` is drawn as a ragdoll (its vanilla post-draw extras are skipped too).

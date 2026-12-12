@@ -5,7 +5,7 @@
 use super::knock::{self, Down, Kind, Press, Step};
 use super::net::{self, KnockState};
 use crate::math::*;
-use mod_api::{AttributeModifier, AttributeOperation, EntityRef, Identifier, ModifierLifetime, PlayerRef, ServerHost};
+use mod_api::{AttributeModifier, AttributeOperation, Compound, EntityRef, Identifier, ModifierLifetime, PlayerRef, ServerHost, Tag};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -46,6 +46,12 @@ pub struct State {
     watch: HashMap<u32, (i64, Option<V3>)>,
     /// Bodies that flew off fast last tick, waiting for the launch to commit: the move.
     launched: HashMap<u32, V3>,
+    /// Mobs that died this tick, to leave a corpse.
+    deaths: Vec<u32>,
+    /// Corpse shells, and the tick each goes.
+    corpses: HashMap<u32, i64>,
+    /// Frogs that joined a level: a stray corpse shell (from a save) is cleared.
+    frogs: Vec<u32>,
     rng: Option<Rng>,
     tick: u64,
 }
@@ -94,6 +100,18 @@ pub fn forget(entity: u32) {
     s.downed.remove(&entity);
     s.watch.remove(&entity);
     s.launched.remove(&entity);
+}
+
+/// A mob died: it leaves a ragdoll corpse (if it has a look).
+pub fn on_death(entity: u32, kind: &str) {
+    if kind != "minecraft:player" && super::draw::look(kind).is_some() {
+        state().deaths.push(entity);
+    }
+}
+
+/// A frog joined a level (a corpse shell is a frog, as a severed limb's is).
+pub fn on_frog_join(entity: u32) {
+    state().frogs.push(entity);
 }
 
 /// The lying box: width, height, eye height.
@@ -174,6 +192,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     // Every body that is down: the gate, the rise, the end.
     let ids: Vec<u32> = state().downed.keys().copied().collect();
     let mut up: Vec<u32> = Vec::new();
+    let mut crawl: Vec<(u32, V3, f64)> = Vec::new();
     for id in ids {
         let Some(e) = host.entity(id) else {
             state().downed.remove(&id);
@@ -196,6 +215,23 @@ pub fn tick(host: &mut dyn ServerHost) {
         if d.down.tick(now, moving, contact, can_stand) == Step::Up {
             up.push(id);
         }
+        if d.player.is_none() && d.down.pinned(now) {
+            d.down.unpin();
+            crawl.push((id, pos, stand));
+        }
+    }
+    // Mobs pinned without headroom crawl out to the nearest room within 6 blocks.
+    for (id, pos, stand) in crawl {
+        let Some(e) = host.entity(id) else { continue };
+        let Some(level) = e.level(&*host) else { continue };
+        let fits = |p: V3| -> bool {
+            let free = level.has_collisions(&*host, standing_box(p, stand)) == Some(false);
+            let floor = level.has_collisions(&*host, [p[0] - 0.2, p[1] - 0.3, p[2] - 0.2, p[0] + 0.2, p[1] - 0.01, p[2] + 0.2]) == Some(true);
+            free && floor
+        };
+        if let Some(to) = crawl_spots(pos).into_iter().find(|p| fits(*p)) {
+            e.teleport_to(host, to, None);
+        }
     }
     for id in &up {
         let d = state().downed.remove(id);
@@ -207,6 +243,8 @@ pub fn tick(host: &mut dyn ServerHost) {
             send(host, *id, &d, KnockState { entity: *id as i32, kind: net::UP, ..KnockState::default() }, true);
         }
     }
+
+    corpses(host, now);
 
     // Launches: a body just hit that flies off fast. The launch commits the next tick if the body
     // touches terrain or still carries a fifth of that speed the same way; a one-tick jump (a
@@ -273,6 +311,125 @@ pub fn tick(host: &mut dyn ServerHost) {
     }
 }
 
+/// Where a pinned mob may crawl to, nearest first: block centres in rings out to 6 blocks, at
+/// its own level, one up and one down.
+pub fn crawl_spots(at: V3) -> Vec<V3> {
+    let base = [at[0].floor(), at[1].floor(), at[2].floor()];
+    let mut out = Vec::new();
+    for r in 1..=6i32 {
+        for dx in -r..=r {
+            for dz in -r..=r {
+                if dx.abs().max(dz.abs()) != r {
+                    continue;
+                }
+                for dy in [0, 1, -1] {
+                    out.push([base[0] + f64::from(dx) + 0.5, base[1] + f64::from(dy), base[2] + f64::from(dz) + 0.5]);
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        let d = |p: &V3| (p[0] - at[0]).powi(2) + (p[2] - at[2]).powi(2) + (p[1] - at[1]).abs() * 0.5;
+        d(a).total_cmp(&d(b))
+    });
+    out
+}
+
+// ---- corpses ------------------------------------------------------------------------------------
+
+/// What a corpse shell's custom name starts with: `goudatry_corpse|kind|entity|died|kx|ky|kz|seed|yaw`.
+pub const CORPSE_PREFIX: &str = "goudatry_corpse|";
+/// Ticks a corpse lies (it sinks away over the last `SINK`).
+pub const CORPSE_TICKS: i64 = 70;
+pub const SINK: i64 = 22;
+
+/// A corpse as its shell's name tells the clients.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CorpseTag {
+    pub kind: String,
+    /// The mob that died (a client that had it down carries its ragdoll on).
+    pub entity: u32,
+    pub died: i64,
+    pub kick: V3,
+    pub seed: u32,
+    pub yaw: f32,
+}
+
+impl CorpseTag {
+    pub fn name(&self) -> String {
+        format!(
+            "{CORPSE_PREFIX}{}|{}|{}|{:.3}|{:.3}|{:.3}|{}|{:.1}",
+            self.kind, self.entity, self.died, self.kick[0], self.kick[1], self.kick[2], self.seed, self.yaw
+        )
+    }
+    pub fn parse(name: &str) -> Option<CorpseTag> {
+        let mut it = name.strip_prefix(CORPSE_PREFIX)?.split('|');
+        let kind = it.next()?.to_string();
+        let entity = it.next()?.parse().ok()?;
+        let died = it.next()?.parse().ok()?;
+        let kick = [it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?];
+        let seed = it.next()?.parse().ok()?;
+        let yaw = it.next()?.parse().ok()?;
+        Some(CorpseTag { kind, entity, died, kick, seed, yaw })
+    }
+}
+
+/// Leave corpses for the mobs that died, and clear them (and strays) away.
+fn corpses(host: &mut dyn ServerHost, now: i64) {
+    let (deaths, frogs) = {
+        let mut s = state();
+        (std::mem::take(&mut s.deaths), std::mem::take(&mut s.frogs))
+    };
+    for id in deaths {
+        let Some(e) = host.entity(id) else { continue };
+        let Some(living) = host.living(e) else { continue };
+        if living.baby(&*host).unwrap_or(false) {
+            continue;
+        }
+        let (Some(pos), Some(kind)) = (e.position(&*host), e.kind(&*host).map(|k| k.id(&*host))) else { continue };
+        // The dimension, from a player in the same level (nobody there sees it anyway).
+        let level = e.level(&*host);
+        let Some(dimension) = host.players().server_players().into_iter().find(|p| p.entity().level(&*host) == level).and_then(|p| p.dimension(&*host))
+        else {
+            continue;
+        };
+        let yaw = e.rotation(&*host).map_or(0.0, |r| r[0]);
+        let kick = e.velocity(&*host).unwrap_or([0.0; 3]);
+        let seed = {
+            let mut s = state();
+            s.rng.get_or_insert_with(|| Rng::new(now as u64 ^ 0xC0_4F5E)).next_u64() as u32
+        };
+        let tag = CorpseTag { kind, entity: id, died: now, kick, seed, yaw };
+        let mut nbt = Compound::new();
+        nbt.insert("CustomName".into(), Tag::String(tag.name().as_str().into()));
+        nbt.insert("CustomNameVisible".into(), Tag::Byte(0));
+        nbt.insert("Invulnerable".into(), Tag::Byte(1));
+        nbt.insert("Silent".into(), Tag::Byte(1));
+        nbt.insert("NoGravity".into(), Tag::Byte(1));
+        nbt.insert("NoAI".into(), Tag::Byte(1));
+        if let Some(shell) = host.summon(&dimension.to_string(), crate::injury::limbs::SHELL_KIND, pos, nbt) {
+            state().corpses.insert(shell, now + CORPSE_TICKS);
+        }
+    }
+    // Strays: a corpse shell nobody tracks (saved with its chunk) goes at once.
+    for f in frogs {
+        let Some(e) = host.entity(f) else { continue };
+        if state().corpses.contains_key(&f) {
+            continue;
+        }
+        if e.name(&*host).is_some_and(|n| n.starts_with(CORPSE_PREFIX)) {
+            e.discard(host);
+        }
+    }
+    let gone: Vec<u32> = state().corpses.iter().filter(|(_, t)| now >= **t).map(|(id, _)| *id).collect();
+    for id in gone {
+        state().corpses.remove(&id);
+        if let Some(e) = host.entity(id) {
+            e.discard(host);
+        }
+    }
+}
+
 /// A move this long in a tick is a teleport, not a launch.
 const TELEPORT: f64 = 12.0;
 
@@ -323,6 +480,22 @@ fn hold_still(host: &mut dyn ServerHost, e: EntityRef, on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corpse_tags_round_trip() {
+        let t = CorpseTag { kind: "minecraft:zombie".into(), entity: 4711, died: 123_456, kick: [0.25, -0.125, 1.5], seed: 99, yaw: -37.5 };
+        assert_eq!(CorpseTag::parse(&t.name()), Some(t));
+        assert_eq!(CorpseTag::parse("goudatry_limb|x"), None);
+    }
+
+    #[test]
+    fn crawl_spots_go_nearest_first_out_to_six() {
+        let s = crawl_spots([10.3, 64.0, -4.7]);
+        assert_eq!(s.len(), (13 * 13 - 1) * 3);
+        let d = |p: &V3| ((p[0] - 10.3).powi(2) + (p[2] + 4.7).powi(2)).sqrt();
+        assert!(d(&s[0]) < 1.5);
+        assert!(s.iter().all(|p| d(p) < 6.0 * 1.5 + 1.0));
+    }
 
     #[test]
     fn a_launch_commits_on_terrain_or_carried_speed() {

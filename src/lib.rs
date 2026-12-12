@@ -13,7 +13,7 @@ use mod_api::{
     PlayerTickPreEvent, RenderLivingPostEvent, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
     EntitySizeEvent, Flow, GuiDraw, Hand, HealthHudEvent, HearsProjectileImpactsEvent, Hooks, Host, HostSide,
     InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
-    KeyMappingPreEvent, LeftClickBlockEvent, LevelRandomHost, LivingDamagePreEvent, LivingIncomingDamageEvent,
+    KeyMappingPreEvent, LeftClickBlockEvent, LivingDeathEvent, LevelRandomHost, LivingDamagePreEvent, LivingIncomingDamageEvent,
     MovementInputEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, PlayerRespawnedEvent, PlayerTotemEvent,
     ProjectileImpactEvent, RegisterRangeSelectItemModelPropertyEvent, RegisterSelectItemModelPropertyEvent,
     Registrar, RegisterCommandsEvent, RegistrationContext, RenderArmEvent, RenderHandEvent, RenderPlayerPostEvent,
@@ -156,6 +156,9 @@ impl Hooks for GoudaTry {
             injury::limbs::on_entity_join(event.entity);
         } else if matches!(event.kind, "minecraft:frog" | "minecraft:mannequin" | "minecraft:armor_stand") {
             injury::limbs::on_shell_join(event.entity);
+            if event.kind == "minecraft:frog" {
+                ragdoll::server::on_frog_join(event.entity);
+            }
         }
         Flow::Continue
     }
@@ -186,6 +189,12 @@ impl Hooks for GoudaTry {
         if let Some(s) = size {
             *event.size = s;
         }
+    }
+
+    fn living_death(&self, _host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+        // Mobs ragdoll on death (injury Phase 3).
+        ragdoll::server::on_death(event.entity, event.kind);
+        Flow::Continue
     }
 
     fn player_totem(&self, _host: &mut dyn ServerHost, event: &mut PlayerTotemEvent<'_>) {

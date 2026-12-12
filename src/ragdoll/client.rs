@@ -7,6 +7,7 @@ use super::draw::{self, Look};
 use super::knock::GET_UP;
 use super::net::{self, EscapeKey, KnockState};
 use super::rig;
+use super::server::CorpseTag;
 use super::verlet::{Body, Solid};
 use crate::math::*;
 use mod_api::{BlockFace, CameraPoseEvent, CameraType, ClientHost, ClipBlock, ClipFluid, DrawContext, LevelRef, MovementInputEvent};
@@ -60,6 +61,10 @@ pub struct Client {
     /// When each was last heard of (client ticks).
     heard: HashMap<u32, i64>,
     pub rags: HashMap<u32, Rag>,
+    /// Ragdolls of bodies that just got up or died, kept a moment for a corpse to carry on.
+    recent: HashMap<u32, (Rag, i64)>,
+    /// Death ragdolls, by their corpse shell's id.
+    pub corpses: HashMap<u32, (Rag, CorpseTag)>,
     pub tick: i64,
     pub local: Option<u32>,
     /// The frame's partial tick (from `render_frame_pre`).
@@ -159,6 +164,8 @@ pub fn tick(host: &mut dyn ClientHost) {
     let Some(player) = player else {
         c.downed.clear();
         c.rags.clear();
+        c.recent.clear();
+        c.corpses.clear();
         c.heard.clear();
         c.black_from = None;
         c.wake_from = None;
@@ -193,7 +200,13 @@ pub fn tick(host: &mut dyn ClientHost) {
     let Some(level) = player.level(host) else { return };
     let world = World { host, level };
     let ids: Vec<u32> = c.downed.keys().copied().collect();
-    c.rags.retain(|id, _| ids.contains(id));
+    let ended: Vec<u32> = c.rags.keys().copied().filter(|id| !ids.contains(id)).collect();
+    for id in ended {
+        if let Some(r) = c.rags.remove(&id) {
+            c.recent.insert(id, (r, tick));
+        }
+    }
+    c.recent.retain(|_, (_, at)| tick - *at < 40);
     for id in ids {
         let Some(e) = host.entity(id) else { continue };
         let Some(feet) = e.position(host) else { continue };
@@ -235,6 +248,43 @@ pub fn tick(host: &mut dyn ClientHost) {
         }
         rag.body.step(&world);
     }
+
+    // Death ragdolls: loose, falling where they will, until their shell goes.
+    c.corpses.retain(|id, _| host.entity(*id).is_some());
+    for (rag, _) in c.corpses.values_mut() {
+        rag.prev = rag.body.points.iter().map(|p| p.pos).collect();
+        rag.body.anchor = None;
+        rag.body.step(&world);
+    }
+}
+
+/// The ragdoll for corpse shell `shell`, made on first sight: the dead mob's own if this client
+/// had it down, else a fresh one falling from where it died.
+pub fn corpse(shell: u32, tag: &CorpseTag, feet: V3) -> Option<Rag> {
+    let mut c = client();
+    if let Some((r, _)) = c.corpses.get(&shell) {
+        return Some(r.clone());
+    }
+    let rag = match c.recent.remove(&tag.entity).or_else(|| c.rags.remove(&tag.entity).map(|r| (r, 0))) {
+        Some((mut r, _)) => {
+            // Drawn from the shell now, which stands where the mob died.
+            r.feet = (feet, feet);
+            r
+        }
+        None => {
+            let look = draw::look(&tag.kind)?;
+            let s = KnockState {
+                kick_x: tag.kick[0] as f32,
+                kick_y: tag.kick[1] as f32,
+                kick_z: tag.kick[2] as f32,
+                seed: tag.seed as i32,
+                ..KnockState::default()
+            };
+            new_rag(look, feet, f64::from(tag.yaw), &s)
+        }
+    };
+    c.corpses.insert(shell, (rag.clone(), tag.clone()));
+    Some(rag)
 }
 
 fn new_rag(look: Look, feet: V3, yaw: f64, s: &KnockState) -> Rag {

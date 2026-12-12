@@ -14,6 +14,8 @@ pub const GET_UP: i64 = 14;
 pub const LAUNCH_SPEED: f64 = 1.15;
 /// Escape keys in a sequence.
 pub const ESCAPE_KEYS: usize = 4;
+/// Ticks a mob lies ready to rise but pinned (no room to stand) before it crawls out.
+pub const CRAWL_AFTER: i64 = 40;
 /// Ticks a wrong key locks the escape.
 const WRONG_LOCK: i64 = 3;
 
@@ -79,6 +81,8 @@ pub struct Down {
     /// The momentum gate: no rise before this (contacts and movement push it on).
     pub gate: i64,
     last_contact: i64,
+    /// Since when it has been ready to rise with no room to stand.
+    pinned_since: Option<i64>,
     /// When the get-up began, while it runs.
     pub rising: Option<i64>,
     pub escape: Escape,
@@ -100,7 +104,7 @@ pub enum Step {
 
 impl Down {
     pub fn new(kind: Kind, now: i64, ticks: i64, rng: &mut Rng) -> Down {
-        Down { kind, since: now, wake_at: now + ticks, gate: now, last_contact: i64::MIN / 2, rising: None, escape: Escape::new(rng, now) }
+        Down { kind, since: now, wake_at: now + ticks, gate: now, last_contact: i64::MIN / 2, pinned_since: None, rising: None, escape: Escape::new(rng, now) }
     }
 
     /// Another knock while already down: a medical knockout turns a knockdown medical (waking at
@@ -142,7 +146,13 @@ impl Down {
                 }
             }
             None => {
-                if now >= self.wake_at && now >= self.gate && can_stand {
+                let ready = now >= self.wake_at && now >= self.gate;
+                if ready && !can_stand {
+                    self.pinned_since.get_or_insert(now);
+                } else {
+                    self.pinned_since = None;
+                }
+                if ready && can_stand {
                     self.rising = Some(now);
                     Step::Rising
                 } else {
@@ -150,6 +160,16 @@ impl Down {
                 }
             }
         }
+    }
+
+    /// Ready to rise but pinned for `CRAWL_AFTER` ticks: a mob crawls out (`server.rs`).
+    pub fn pinned(&self, now: i64) -> bool {
+        self.pinned_since.is_some_and(|s| now - s >= CRAWL_AFTER)
+    }
+
+    /// Crawled out: the wait starts again.
+    pub fn unpin(&mut self) {
+        self.pinned_since = None;
     }
 
     /// 0 lying .. 1 standing, through the get-up.
@@ -248,5 +268,26 @@ mod tests {
         assert_eq!(d.tick(22, false, false, false), Step::Fell);
         assert_eq!(d.tick(23, false, false, true), Step::Rising);
         assert_eq!(d.tick(37, false, false, true), Step::Up);
+    }
+
+    #[test]
+    fn a_mob_pinned_without_headroom_crawls_after_forty_ticks() {
+        let mut r = rng();
+        let mut d = Down::new(Kind::Knockdown, 0, 10, &mut r);
+        for t in 0..10 {
+            d.tick(t, false, false, false);
+        }
+        assert!(!d.pinned(10), "not ready yet");
+        for t in 10..49 {
+            d.tick(t, false, false, false);
+        }
+        assert!(!d.pinned(49));
+        d.tick(50, false, false, false);
+        assert!(d.pinned(50));
+        d.unpin();
+        assert!(!d.pinned(50));
+        // Room again: no longer pinned, and it rises.
+        assert_eq!(d.tick(51, false, false, true), Step::Rising);
+        assert!(!d.pinned(200));
     }
 }
