@@ -1,4 +1,5 @@
-//! Combat pass 4: the other hostiles. Their families, movesets and choices; `moves` holds the
+//! Combat pass 4: the other hostiles; pass 5: the defenders (iron golems), the neutral animals
+//! that fight (wolves, polar bears, pandas, bees) and the evoker's and illusioner's shove. Their families, movesets and choices; `moves` holds the
 //! shared types and dispatches here for these families.
 //!
 //! Most of them strike with their body (a bite, a ram, a tusk toss, a crush): `Side::Body`
@@ -10,7 +11,14 @@
 use super::moves::{arm, leg, pose, w, Family, Move, MoveId, Pose, Side, StrikeKind, BASE};
 
 /// The families' kinds (the goal registration walks them).
-pub const KINDS: [&str; 19] = [
+pub const KINDS: [&str; 26] = [
+    "minecraft:iron_golem",
+    "minecraft:wolf",
+    "minecraft:polar_bear",
+    "minecraft:panda",
+    "minecraft:bee",
+    "minecraft:evoker",
+    "minecraft:illusioner",
     "minecraft:spider",
     "minecraft:cave_spider",
     "minecraft:creeper",
@@ -53,6 +61,13 @@ pub fn family_of(kind: &str) -> Option<Family> {
         "minecraft:guardian" => Family::Guardian,
         "minecraft:elder_guardian" => Family::ElderGuardian,
         "minecraft:breeze" => Family::Breeze,
+        "minecraft:iron_golem" => Family::IronGolem,
+        "minecraft:wolf" => Family::Wolf,
+        "minecraft:polar_bear" => Family::PolarBear,
+        "minecraft:panda" => Family::Panda,
+        "minecraft:bee" => Family::Bee,
+        "minecraft:evoker" => Family::Evoker,
+        "minecraft:illusioner" => Family::Illusioner,
         _ => return None,
     })
 }
@@ -95,6 +110,13 @@ pub fn info(f: Family) -> Info {
         Family::Guardian => i("minecraft:guardian#main", "entity/guardian", 0xFFD060, "minecraft:entity.guardian.attack", 1.0, 1.0, (60, 20)),
         Family::ElderGuardian => i("minecraft:elder_guardian#main", "entity/guardian_elder", 0xFFD060, "minecraft:entity.elder_guardian.ambient", 2.35, 1.0, (60, 20)),
         Family::Breeze => i("minecraft:breeze#main", "entity/breeze/breeze", 0x9FE8FF, "minecraft:entity.breeze.charge", 1.0, 1.0, (30, 30)),
+        Family::IronGolem => i("minecraft:iron_golem#main", "entity/iron_golem/iron_golem", 0xFFE0B0, "minecraft:entity.iron_golem.attack", 1.0, 1.0, (14, 14)),
+        Family::Wolf => i("minecraft:wolf#main", "entity/wolf/wolf_angry", 0xFFD27A, "minecraft:entity.wolf.growl", 1.0, 1.0, (8, 12)),
+        Family::PolarBear => i("minecraft:polar_bear#main", "entity/bear/polarbear", 0xD8F0FF, "minecraft:entity.polar_bear.warning", 1.0, 1.0, (14, 16)),
+        Family::Panda => i("minecraft:panda#main", "entity/panda/aggressive_panda", 0xFFFFFF, "minecraft:entity.panda.aggressive_ambient", 1.0, 1.0, (16, 16)),
+        Family::Bee => i("minecraft:bee#main", "entity/bee/bee_angry", 0xFFD040, "minecraft:entity.bee.loop_aggressive", 1.0, 1.0, (30, 30)),
+        Family::Evoker => i("minecraft:evoker#main", "entity/illager/evoker", 0xC8A0FF, "minecraft:entity.evoker.prepare_attack", 1.0, 1.0, (20, 20)),
+        Family::Illusioner => i("minecraft:illusioner#main", "entity/illager/illusioner", 0x7AA8FF, "minecraft:entity.illusioner.prepare_mirror", 1.0, 1.0, (20, 20)),
         _ => i("", "", 0xFFFFFF, "", 1.0, 1.0, (8, 14)),
     }
 }
@@ -105,6 +127,8 @@ pub fn on_hit(f: Family) -> Option<(&'static str, i32, i32)> {
     match f {
         Family::CaveSpider => Some(("minecraft:poison", 140, 0)),
         Family::Warden => Some(("minecraft:darkness", 120, 0)),
+        // Pass 5: a bee's sting poisons, as vanilla's (Normal).
+        Family::Bee => Some(("minecraft:poison", 200, 0)),
         _ => None,
     }
 }
@@ -343,6 +367,148 @@ pub static CREAKING_SWING: Move = Move {
     ..BASE
 };
 
+// ---- pass 5 ----
+
+// Iron golem: both arms raised high, then brought down together, flinging what they hit up as
+// vanilla's swing does; and the ground-pound, arms higher and longer, against a crowd. Its arms
+// are posed (`beastdraw`): the front channel raises them.
+static SMASH_KEYS: [(f32, Pose); 5] = [(0.0, STILL), (10.0, bp(0.0, 0.0, 2.6)), (12.0, bp(0.0, 0.0, 2.7)), (14.0, bp(0.0, 0.0, 0.2)), (24.0, STILL)];
+static POUND_KEYS: [(f32, Pose); 5] = [(0.0, STILL), (15.0, bp(0.0, 0.0, 3.0)), (17.0, bp(0.0, 0.0, 3.1)), (20.0, bp(0.0, 0.0, -0.1)), (32.0, STILL)];
+pub static GOLEM_SMASH: Move = Move {
+    id: MoveId::GolemSmash,
+    keys: &SMASH_KEYS,
+    windows: &[body(12.0, 15.0, 16, 17)],
+    damage: 1.0,
+    poise: 40.0,
+    kind: StrikeKind::Blunt,
+    range: (0.0, 2.6),
+    lunge: 0.25,
+    shove: 0.45,
+    toss: 0.75,
+    drawn: false,
+    ..BASE
+};
+pub static GOLEM_POUND: Move = Move {
+    id: MoveId::GolemPound,
+    keys: &POUND_KEYS,
+    windows: &[body(17.0, 20.0, 6, 14)],
+    damage: 1.1,
+    poise: 50.0,
+    kind: StrikeKind::Blunt,
+    range: (0.0, 3.2),
+    quake: 2.4,
+    toss: 0.5,
+    shove: 0.6,
+    drawn: false,
+    ..BASE
+};
+
+// Wolf: a quick bite, and a leaping bite from a few blocks.
+static WBITE_KEYS: [(f32, Pose); 2] = [(0.0, STILL), (14.0, STILL)];
+static WLEAP_KEYS: [(f32, Pose); 2] = [(0.0, STILL), (22.0, STILL)];
+pub static WOLF_BITE: Move = Move {
+    id: MoveId::WolfBite,
+    keys: &WBITE_KEYS,
+    windows: &[body(7.0, 10.0, 4, 10)],
+    damage: 1.0,
+    poise: 10.0,
+    fast: true,
+    kind: StrikeKind::Cut,
+    range: (0.0, 1.8),
+    lunge: 0.35,
+    drawn: false,
+    ..BASE
+};
+pub static WOLF_LEAP: Move = Move {
+    id: MoveId::WolfLeap,
+    keys: &WLEAP_KEYS,
+    windows: &[body(10.0, 16.0, 5, 10)],
+    damage: 1.2,
+    poise: 16.0,
+    kind: StrikeKind::Cut,
+    range: (2.2, 5.0),
+    lunge: 0.9,
+    leap: 0.36,
+    drawn: false,
+    ..BASE
+};
+
+// Polar bear: a claw swipe, and the maul: it rears up, then crashes down, shaking the ground.
+static BSWIPE_KEYS: [(f32, Pose); 2] = [(0.0, STILL), (24.0, STILL)];
+static MAUL_KEYS: [(f32, Pose); 2] = [(0.0, STILL), (34.0, STILL)];
+pub static BEAR_SWIPE: Move = Move {
+    id: MoveId::BearSwipe,
+    keys: &BSWIPE_KEYS,
+    windows: &[body(12.0, 15.0, 11, 15)],
+    damage: 1.0,
+    poise: 28.0,
+    kind: StrikeKind::Cut,
+    range: (0.0, 2.4),
+    lunge: 0.3,
+    drawn: false,
+    ..BASE
+};
+pub static BEAR_MAUL: Move = Move {
+    id: MoveId::BearMaul,
+    keys: &MAUL_KEYS,
+    windows: &[body(19.0, 22.0, 8, 16)],
+    damage: 1.3,
+    poise: 42.0,
+    kind: StrikeKind::Blunt,
+    range: (0.0, 2.8),
+    lunge: 0.2,
+    quake: 1.5,
+    drawn: false,
+    ..BASE
+};
+
+// Panda: an angry one's heavy swat.
+static SWAT_KEYS: [(f32, Pose); 2] = [(0.0, STILL), (24.0, STILL)];
+pub static PANDA_SWAT: Move = Move {
+    id: MoveId::PandaSwat,
+    keys: &SWAT_KEYS,
+    windows: &[body(12.0, 15.0, 7, 14)],
+    damage: 1.0,
+    poise: 26.0,
+    kind: StrikeKind::Blunt,
+    range: (0.0, 2.2),
+    lunge: 0.25,
+    shove: 0.6,
+    drawn: false,
+    ..BASE
+};
+
+// Bee: it hangs and lines up, then darts down its locked line (the vex's dash). One sting.
+static STING_KEYS: [(f32, Pose); 2] = [(0.0, STILL), (20.0, STILL)];
+pub static BEE_STING: Move = Move {
+    id: MoveId::BeeSting,
+    keys: &STING_KEYS,
+    damage: 1.0,
+    poise: 4.0,
+    kind: StrikeKind::Stab,
+    range: (0.6, 5.0),
+    stand: true,
+    dash: Some((10.0, 17.0)),
+    drawn: false,
+    ..BASE
+};
+
+// Evoker and illusioner: up close, a telegraphed push that throws you back out of reach.
+static REPEL_KEYS: [(f32, Pose); 2] = [(0.0, STILL), (20.0, STILL)];
+pub static REPEL: Move = Move {
+    id: MoveId::Repel,
+    keys: &REPEL_KEYS,
+    windows: &[body(10.0, 13.0, 12, 11)],
+    damage: 0.5,
+    poise: 12.0,
+    kind: StrikeKind::Blunt,
+    range: (0.0, 2.2),
+    shove: 1.3,
+    toss: 0.35,
+    drawn: false,
+    ..BASE
+};
+
 pub fn get(id: MoveId) -> Option<&'static Move> {
     Some(match id {
         MoveId::SpiderBite => &SPIDER_BITE,
@@ -361,6 +527,15 @@ pub fn get(id: MoveId) -> Option<&'static Move> {
         MoveId::WardenSwipe => &WARDEN_SWIPE,
         MoveId::WardenSlam => &WARDEN_SLAM,
         MoveId::CreakingSwing => &CREAKING_SWING,
+        MoveId::GolemSmash => &GOLEM_SMASH,
+        MoveId::GolemPound => &GOLEM_POUND,
+        MoveId::WolfBite => &WOLF_BITE,
+        MoveId::WolfLeap => &WOLF_LEAP,
+        MoveId::BearSwipe => &BEAR_SWIPE,
+        MoveId::BearMaul => &BEAR_MAUL,
+        MoveId::PandaSwat => &PANDA_SWAT,
+        MoveId::BeeSting => &BEE_STING,
+        MoveId::Repel => &REPEL,
         _ => return None,
     })
 }
@@ -374,6 +549,12 @@ pub fn special_cooldown(id: MoveId) -> Option<i64> {
         MoveId::TuskCharge => Some(90),
         MoveId::RavagerRam => Some(110),
         MoveId::WardenSlam => Some(80),
+        MoveId::GolemPound => Some(100),
+        MoveId::WolfLeap => Some(60),
+        MoveId::BearMaul => Some(90),
+        // A bee that missed tries again; one that stung is spent (`server`).
+        MoveId::BeeSting => Some(60),
+        MoveId::Repel => Some(60),
         _ => None,
     }
 }
@@ -393,6 +574,12 @@ pub fn decide_range(f: Family) -> f64 {
         Family::Phantom => far(&PHANTOM_SWOOP),
         Family::Warden => far(&WARDEN_SLAM),
         Family::Creaking => far(&CREAKING_SWING),
+        Family::IronGolem => far(&GOLEM_POUND),
+        Family::Wolf => far(&WOLF_LEAP),
+        Family::PolarBear => far(&BEAR_MAUL),
+        Family::Panda => far(&PANDA_SWAT),
+        Family::Bee => far(&BEE_STING),
+        Family::Evoker | Family::Illusioner => far(&REPEL),
         _ => 0.0,
     }
 }
@@ -430,6 +617,13 @@ pub fn choose(f: Family, dist: f64, roll: f32, special_ready: bool, target_down:
             }
         }
         Family::Creaking => in_range(&CREAKING_SWING).then_some(MoveId::CreakingSwing),
+        Family::IronGolem => pick(&GOLEM_POUND, &GOLEM_SMASH, 0.35),
+        Family::Wolf => pick(&WOLF_LEAP, &WOLF_BITE, 0.7),
+        Family::PolarBear => pick(&BEAR_MAUL, &BEAR_SWIPE, 0.4),
+        Family::Panda => in_range(&PANDA_SWAT).then_some(MoveId::PandaSwat),
+        Family::Bee => (special_ready && in_range(&BEE_STING)).then_some(MoveId::BeeSting),
+        // Its spells stay vanilla's; up close it pushes you off first.
+        Family::Evoker | Family::Illusioner => (special_ready && in_range(&REPEL)).then_some(MoveId::Repel),
         _ => None,
     }
 }
@@ -456,7 +650,7 @@ mod tests {
         for k in KINDS {
             assert!(Family::of(k).is_some(), "{k}");
         }
-        for id in 70u8..=85 {
+        for id in 70u8..=94 {
             let m = MoveId::from_u8(id).unwrap_or_else(|| panic!("{id}"));
             assert_eq!(super::super::moves::get(m).id, m);
         }
@@ -472,13 +666,19 @@ mod tests {
         assert_eq!(choose(Family::Enderman, 6.0, 0.1, true, false), Some(MoveId::EnderBlink));
         assert_eq!(choose(Family::Ravager, 5.0, 0.1, true, false), Some(MoveId::RavagerRam));
         assert_eq!(choose(Family::Slime, 1.0, 0.1, false, true), Some(MoveId::SlimeCrush));
+        assert_eq!(choose(Family::IronGolem, 1.5, 0.9, true, false), Some(MoveId::GolemSmash));
+        assert_eq!(choose(Family::IronGolem, 3.0, 0.1, true, false), Some(MoveId::GolemPound));
+        assert_eq!(choose(Family::Wolf, 3.0, 0.1, true, false), Some(MoveId::WolfLeap));
+        assert_eq!(choose(Family::Bee, 2.0, 0.5, false, false), None);
+        assert_eq!(choose(Family::Evoker, 1.0, 0.5, true, false), Some(MoveId::Repel));
+        assert_eq!(choose(Family::Evoker, 4.0, 0.5, true, false), None);
     }
 
     #[test]
     fn every_body_strike_reaches_a_player_at_its_near_range() {
         use crate::combat::anim::{self, Frame};
         let mut misses = Vec::new();
-        for id in 70u8..=85 {
+        for id in 70u8..=94 {
             let m = super::super::moves::get(MoveId::from_u8(id).unwrap());
             if !m.windows.iter().any(|w| matches!(w.side, Side::Body { .. })) {
                 continue;

@@ -435,7 +435,7 @@ fn strike(s: &mut Combat, now: i64, r: &Ready, sw: &mut Swing, n: &Near, mv: &mo
         }
         return;
     }
-    if is_hostile(&n.kind) {
+    if crate::combat::server::has_poise(&n.kind) {
         let m = s.mobs.entry(n.id).or_insert_with(|| MobCombat::new(&n.kind));
         if m.poise.hit(poise_dmg, now, poise::MOB_STAGGER) {
             m.stagger(now);

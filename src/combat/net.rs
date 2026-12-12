@@ -86,6 +86,8 @@ pub const FLASH_BLINK: u8 = 10;
 pub const FLASH_CHARGE: u8 = 11;
 /// Pass 4: a warden charging its sonic boom (vanilla's: the boom comes 34 ticks after).
 pub const FLASH_SONIC: u8 = 12;
+/// Pass 5: a goat lowering its head to ram.
+pub const FLASH_RAM: u8 = 13;
 /// How long a flash is drawn (ticks).
 pub fn flash_life(kind: u8) -> i64 {
     if kind == FLASH_SONIC { 36 } else { 20 }

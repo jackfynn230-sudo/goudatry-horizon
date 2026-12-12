@@ -38,6 +38,8 @@ fn parts(f: Family) -> &'static [&'static str] {
         Family::Creeper => &["head", "body", "right_hind_leg", "left_hind_leg", "right_front_leg", "left_front_leg"],
         Family::Hoglin | Family::Zoglin => &["head", "body", "right_front_leg", "left_front_leg", "right_hind_leg", "left_hind_leg"],
         Family::Ravager => &["neck", "body", "right_hind_leg", "left_hind_leg", "right_front_leg", "left_front_leg"],
+        // Pass 5: a golem's arms, raised for its smash and pound.
+        Family::IronGolem => &["right_arm", "left_arm"],
         _ => &[],
     }
 }
@@ -130,6 +132,9 @@ pub fn post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
             (Family::Spider | Family::CaveSpider, "right_middle_front_leg") => set(&mut part, [0.0, -fan, -splay + front * 0.8]),
             (Family::Spider | Family::CaveSpider, "left_middle_front_leg") => set(&mut part, [0.0, fan, splay - front * 0.8]),
             (Family::Creeper, "head") => set(&mut part, [head_pitch, head_yaw, 0.0]),
+            // Raised over its head (vanilla's swing reaches -2), a little apart.
+            (Family::IronGolem, "right_arm") => set(&mut part, [-front, 0.0, front * 0.08]),
+            (Family::IronGolem, "left_arm") => set(&mut part, [-front, 0.0, -front * 0.08]),
             (Family::Hoglin | Family::Zoglin, "head") => turn(&mut part, [head, head_yaw, 0.0]),
             (Family::Ravager, "neck") => {
                 if let Some(h) = part.get_child_mut("head") {
@@ -177,7 +182,7 @@ mod tests {
 
     #[test]
     fn every_posed_family_hides_at_most_eight_parts() {
-        for f in [Family::Spider, Family::CaveSpider, Family::Creeper, Family::Hoglin, Family::Zoglin, Family::Ravager] {
+        for f in [Family::Spider, Family::CaveSpider, Family::Creeper, Family::Hoglin, Family::Zoglin, Family::Ravager, Family::IronGolem] {
             assert!(!parts(f).is_empty() && parts(f).len() <= 8, "{f:?}");
         }
     }

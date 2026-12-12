@@ -334,6 +334,9 @@ pub const HOSTILES: &[&str] = &[
     "minecraft:ghast",
     "minecraft:guardian",
     "minecraft:elder_guardian",
+    // Pass 5.
+    "minecraft:shulker",
+    "minecraft:illusioner",
 ];
 
 /// What a zombie's arc may hit besides players and its own target.
@@ -341,6 +344,12 @@ const PREY: &[&str] = &["minecraft:villager", "minecraft:wandering_trader", "min
 
 pub fn is_hostile(kind: &str) -> bool {
     HOSTILES.contains(&kind)
+}
+
+/// Whether it has poise and can be staggered: every hostile, and the defenders and animals that
+/// fight with a moveset (pass 5). Aim assist and lock-on still look only for hostiles.
+pub fn has_poise(kind: &str) -> bool {
+    is_hostile(kind) || Family::of(kind).is_some()
 }
 
 /// A shove's velocity: straight away from `from` (horizontally), `strength` blocks a tick, a
@@ -425,6 +434,12 @@ pub fn fang_bite(now: i64, warmup: i64) -> i64 {
 pub fn on_sonic_charge(at: V3) {
     let mut s = combat();
     s.flashes.push(Flash { kind: net::FLASH_SONIC, x: at[0], y: at[1] + 1.9, z: at[2] });
+}
+
+/// A goat began its ram (pass 5): its horns glow through the wind-up.
+pub fn on_goat_ram(at: V3) {
+    let mut s = combat();
+    s.flashes.push(Flash { kind: net::FLASH_RAM, x: at[0], y: at[1] + 0.9, z: at[2] });
 }
 
 /// An evoker's fang joined a level (`entity_join_level`): its crack is drawn from the next tick.
@@ -613,7 +628,7 @@ pub fn on_incoming(event: &mut LivingIncomingDamageEvent<'_>) -> bool {
         return false;
     }
     // A mob.
-    if !is_hostile(event.kind) {
+    if !has_poise(event.kind) {
         return false;
     }
     let by_player = s.by_entity.contains_key(&causing) || s.by_entity.contains_key(&direct);
@@ -1312,8 +1327,27 @@ pub fn tick(host: &mut dyn ServerHost) {
                         s.flashes.push(Flash { kind: net::FLASH_QUAKE, x: at[0], y: at[1] + 0.05, z: at[2] });
                         s.sounds.push(Sound::At { pos: at, sound: "minecraft:block.anvil.land", volume: 0.8, pitch: 0.5 });
                         s.sounds.push(Sound::At { pos: at, sound: "minecraft:entity.generic.explode", volume: 0.45, pitch: 1.5 });
+                        // Pass 5: a defender's quake spares players it isn't fighting, and catches
+                        // the mob it is (a golem's pound under a zombie).
+                        let bystanders = family.is_none_or(Family::hits_bystanders);
+                        if let (Some((tid, _, _)), Some(tb)) = (sn.target, sn.target_box) {
+                            let feet = [(tb[0][0] + tb[1][0]) * 0.5, tb[0][1], (tb[0][2] + tb[1][2]) * 0.5];
+                            if !a.hit[wi].contains(&tid) && in_quake(at, feet, mv.quake, (feet[1] - at[1]).abs() < 0.4) {
+                                a.hit[wi].insert(tid);
+                                let amount = attack * mv.damage * QUAKE_SHARE;
+                                let up = norm(add(sub([feet[0], at[1], feet[2]], at), [0.0, 0.6, 0.0]));
+                                let mut hit = Hit::melee(tid, id, amount, StrikeContact { point: add(feet, [0.0, 0.15, 0.0]), dir: up, kind: StrikeKind::Blunt, force: amount });
+                                let mut v = shove_velocity(at, feet, 0.45);
+                                v[1] = v[1].max(mv.toss);
+                                hit.shove = Some(v);
+                                hits.push(hit);
+                            }
+                        }
                         for &(pid, uuid, _, ppos, grounded) in &player_boxes {
                             if a.hit[wi].contains(&pid) || !in_quake(at, ppos, mv.quake, grounded) {
+                                continue;
+                            }
+                            if !bystanders && sn.target.map(|t| t.0) != Some(pid) {
                                 continue;
                             }
                             let Some(p) = s.players.get_mut(&uuid) else { continue };
@@ -1430,6 +1464,10 @@ pub fn tick(host: &mut dyn ServerHost) {
                 }
                 if let Some(cool) = super::beasts::special_cooldown(a.mv) {
                     m.special_ready = now + cool;
+                }
+                // Pass 5: a bee that stung is spent, as vanilla's.
+                if a.mv == MoveId::BeeSting && a.hit.iter().any(|h| !h.is_empty()) {
+                    m.special_ready = i64::MAX;
                 }
                 // A pillager's flight: still close at its end means cornered, and it looks again
                 // straight away; a shove spends that.

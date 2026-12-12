@@ -33,6 +33,13 @@ pub fn mob_max(kind: &str, baby: bool, armor: f64) -> f32 {
         "minecraft:piglin" | "minecraft:pillager" => 30.0,
         "minecraft:vex" => 12.0,
         "minecraft:ravager" | "minecraft:iron_golem" | "minecraft:warden" | "minecraft:hoglin" | "minecraft:zoglin" => 120.0,
+        // Pass 5: the animals and the illagers' casters.
+        "minecraft:wolf" => 20.0,
+        "minecraft:bee" => 8.0,
+        "minecraft:polar_bear" => 70.0,
+        "minecraft:panda" => 60.0,
+        "minecraft:evoker" | "minecraft:illusioner" => 26.0,
+        "minecraft:shulker" => 40.0,
         _ => 35.0,
     };
     let base = if baby { base * 0.5 } else { base };

@@ -151,6 +151,16 @@ pub enum MoveId {
     WardenSwipe = 83,
     WardenSlam = 84,
     CreakingSwing = 85,
+    // ---- pass 5 (`beasts`): defenders, neutral animals, the evoker and illusioner ----
+    GolemSmash = 86,
+    GolemPound = 87,
+    WolfBite = 88,
+    WolfLeap = 89,
+    BearSwipe = 90,
+    BearMaul = 91,
+    PandaSwat = 92,
+    BeeSting = 93,
+    Repel = 94,
 }
 
 impl MoveId {
@@ -218,6 +228,15 @@ impl MoveId {
             83 => WardenSwipe,
             84 => WardenSlam,
             85 => CreakingSwing,
+            86 => GolemSmash,
+            87 => GolemPound,
+            88 => WolfBite,
+            89 => WolfLeap,
+            90 => BearSwipe,
+            91 => BearMaul,
+            92 => PandaSwat,
+            93 => BeeSting,
+            94 => Repel,
             _ => return None,
         })
     }
@@ -1032,6 +1051,14 @@ pub enum Family {
     Guardian,
     ElderGuardian,
     Breeze,
+    // ---- pass 5 ----
+    IronGolem,
+    Wolf,
+    PolarBear,
+    Panda,
+    Bee,
+    Evoker,
+    Illusioner,
 }
 
 impl Family {
@@ -1046,7 +1073,7 @@ impl Family {
     }
     /// A defender or a neutral animal (pass 5).
     pub fn defender(self) -> bool {
-        false
+        matches!(self, Family::IronGolem | Family::Wolf | Family::PolarBear | Family::Panda | Family::Bee)
     }
     /// Drawn (and ragdolled) as a humanoid: the earlier passes' families, and the enderman.
     pub fn humanoid(self) -> bool {
@@ -1129,6 +1156,8 @@ impl Family {
     pub fn max_rise(self) -> f64 {
         match self {
             Family::Vex => 4.5,
+            // Pass 5: a bee dives from above.
+            Family::Bee => 4.0,
             // Pass 4: a phantom swoops from high up; shooters fire from wherever they are.
             Family::Phantom => 20.0,
             Family::Blaze | Family::Ghast | Family::Breeze | Family::Guardian | Family::ElderGuardian => 16.0,
@@ -1533,7 +1562,7 @@ mod tests {
             assert!(f.decide_range() > 0.0);
             assert!(f.layer(false).ends_with("#main"), "{k}");
         }
-        assert_eq!(Family::of("minecraft:evoker"), None);
+        assert_eq!(Family::of("minecraft:evoker"), Some(Family::Evoker));
         assert_eq!(Family::of("minecraft:cow"), None);
         assert!(!Family::Witch.redrawn());
         assert!(Family::Brute.redrawn());

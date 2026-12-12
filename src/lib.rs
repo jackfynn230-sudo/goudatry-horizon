@@ -125,6 +125,20 @@ impl Hooks for GoudaTry {
         Flow::Continue
     }
 
+    fn play_level_sound_at_entity(&self, host: HostSide, event: &mut mod_api::PlayLevelSoundAtEntityEvent<'_>) -> Flow {
+        // Combat pass 5: a goat lowering its head to ram glows at the horns (its ram stays
+        // vanilla's, guarded and parried like any other hit).
+        if let HostSide::Server(server) = host {
+            let sound = event.sound.to_string();
+            if sound == "minecraft:entity.goat.prepare_ram" || sound == "minecraft:entity.goat.screaming.prepare_ram" {
+                if let Some(at) = event.entity.position(&*server) {
+                    combat::server::on_goat_ram(at);
+                }
+            }
+        }
+        Flow::Continue
+    }
+
     fn player_tick_pre(&self, host: HostSide, event: &mut PlayerTickPreEvent) {
         if let HostSide::Server(server) = host {
             combat::server::refund_sprint(server, event.player);
