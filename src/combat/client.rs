@@ -7,7 +7,7 @@ use super::net::{self, Fang, Flash, MobMove, SelfState};
 use super::stamina;
 use crate::math::*;
 use mod_api::{
-    CalculatePlayerTurnEvent, ClientHost, ClipBlock, ClipFluid, EntityRef, LevelRef, GuiDraw, Hand, Host, KeyRegistration, MouseScrollingEvent,
+    CalculatePlayerTurnEvent, ClientHost, ClipBlock, ClipFluid, CrosshairTarget, EntityRef, LevelRef, GuiDraw, Hand, Host, KeyRegistration, MouseScrollingEvent,
     MovementInputEvent, PlayerRef, Registrar, Text,
 };
 use std::collections::HashMap;
@@ -83,6 +83,12 @@ pub struct Client {
     pick_checked: bool,
     // HUD
     shown_stamina: Option<f32>,
+    // pass 3: the attack key, taken over for the movesets
+    /// The client tick it went down, while it is held.
+    attack_down: Option<i64>,
+    /// A heavy's charge was sent for this press.
+    heavy_sent: bool,
+    attack_target: i32,
 }
 
 pub fn client() -> MutexGuard<'static, Client> {
@@ -153,6 +159,60 @@ pub fn on_flashes(list: Vec<Flash>) {
 
 fn local(host: &dyn ClientHost) -> Option<PlayerRef> {
     host.local_player()
+}
+
+/// A move's timeline ticks at game time `now` plus `partial`: held at `hold` while the server
+/// holds it (a player's charging heavy, a plunge still in the air).
+pub fn timeline(mv: &MobMove, now: i64, partial: f32) -> f32 {
+    let t = ((now - mv.started) as f32 + partial) / mv.stretch.max(0.1);
+    if mv.hold > 0.0 { t.min(mv.hold) } else { t }
+}
+
+/// The attack key (pass 3): a press is ours unless the crosshair is on a block (mining stays
+/// vanilla's) or on something that isn't alive (a boat, an item frame, an armour stand), or the
+/// main hand holds a GoudaTry item (its own attack). True: cancel vanilla's.
+pub fn attack_key(host: &mut dyn ClientHost, pressed: bool) -> bool {
+    let tick = client().tick;
+    if !pressed {
+        let (down, heavy, target) = {
+            let mut c = client();
+            let v = (c.attack_down.take(), c.heavy_sent, c.attack_target);
+            c.heavy_sent = false;
+            v
+        };
+        if down.is_some() {
+            send_attack(host, if heavy { super::server::pswing::RELEASE } else { super::server::pswing::LIGHT }, target);
+        }
+        return false;
+    }
+    let Some(player) = local(&*host) else { return false };
+    if !host.playing() || super::pmoves::class_of(item_id(&*host, player, Hand::Main).as_deref()).is_none() {
+        return false;
+    }
+    let target = match host.crosshair_target() {
+        Some(CrosshairTarget::Block { .. }) => return false,
+        Some(CrosshairTarget::Entity { entity, .. }) => {
+            let kind = entity.kind(&*host).map(|k| k.id(&*host)).unwrap_or_default();
+            if host.living(entity).is_none() || kind == "minecraft:armor_stand" {
+                return false;
+            }
+            entity.id() as i32
+        }
+        // Nothing under the crosshair: the lock-on target, if any.
+        _ => client().lock.map_or(-1, |id| id as i32),
+    };
+    let mut c = client();
+    c.attack_down = Some(tick);
+    c.heavy_sent = false;
+    c.attack_target = target;
+    true
+}
+
+fn send_attack(host: &mut dyn ClientHost, phase: u8, target: i32) {
+    let pitch = local(&*host).and_then(|p| p.entity().rotation(&*host)).map_or(0.0, |r| r[1]);
+    if let Some(sync) = net::ATTACK.get() {
+        let _ = sync.send(&mut *host, &net::AttackInput { phase, target, pitch });
+    }
 }
 
 /// The client world's game time. (`EntityRef::level` is server-only; the clock works here.)
@@ -271,7 +331,7 @@ pub fn tick(host: &mut dyn ClientHost) {
         c.fangs.retain(|f| now <= f.bite + 12);
         c.moves.retain(|&id, s| {
             let m = moves::get(MoveId::from_u8(s.mv.id).unwrap_or(MoveId::Swipe));
-            let t = (now - s.mv.started) as f32 / s.mv.stretch.max(0.1);
+            let t = timeline(&s.mv, now, 0.0);
             t < m.length() + 4.0 && host.entity(id).is_some()
         });
     }
@@ -332,6 +392,25 @@ pub fn tick(host: &mut dyn ClientHost) {
         c.guard_sent = Some(state);
         if let Some(sync) = net::GUARD.get() {
             let _ = sync.send(&mut *host, &net::GuardInput { up: state.0, shield: state.1 });
+        }
+    }
+
+    // The attack key held past a tap: a heavy's charge. Should the game stop taking input (a
+    // screen opened) the release never comes, so it is let go here.
+    if let Some(down) = c.attack_down {
+        if !host.playing() {
+            c.attack_down = None;
+            let (heavy, target) = (c.heavy_sent, c.attack_target);
+            c.heavy_sent = false;
+            drop(c);
+            send_attack(host, if heavy { super::server::pswing::RELEASE } else { super::server::pswing::LIGHT }, target);
+            c = client();
+        } else if !c.heavy_sent && tick - down >= super::pmoves::HOLD {
+            c.heavy_sent = true;
+            let target = c.attack_target;
+            drop(c);
+            send_attack(host, super::server::pswing::HEAVY, target);
+            c = client();
         }
     }
 

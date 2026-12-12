@@ -44,6 +44,9 @@ pub struct MobMove {
     pub mark_x: f64,
     pub mark_y: f64,
     pub mark_z: f64,
+    /// The timeline waits at this tick (a player's heavy charging, a plunge in the air); 0 for
+    /// none.
+    pub hold: f32,
 }
 
 /// Server -> nearby players: moves that started or stopped.
@@ -102,6 +105,15 @@ pub struct Roll {
     pub dz: f32,
 }
 
+/// Client -> server: the attack key (pass 3): `pswing::LIGHT`, `HEAVY` or `RELEASE`, with the
+/// living thing under the crosshair (-1 for none) and the view pitch.
+#[derive(PayloadCodec)]
+pub struct AttackInput {
+    pub phase: u8,
+    pub target: i32,
+    pub pitch: f32,
+}
+
 /// Client -> server: the guard went up or down.
 #[derive(PayloadCodec)]
 pub struct GuardInput {
@@ -122,6 +134,7 @@ pub static FANGS: OnceLock<ToClient<Fangs>> = OnceLock::new();
 pub static ROLL: OnceLock<ToServer<Roll>> = OnceLock::new();
 pub static GUARD: OnceLock<ToServer<GuardInput>> = OnceLock::new();
 pub static STRUGGLE: OnceLock<ToServer<Struggle>> = OnceLock::new();
+pub static ATTACK: OnceLock<ToServer<AttackInput>> = OnceLock::new();
 
 pub fn register(r: &mut dyn Registrar) {
     let mut payloads = r.payload_handlers();
@@ -164,4 +177,10 @@ pub fn register(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = STRUGGLE.set(struggle);
+    let attack = view.play_to_server_typed::<AttackInput>(PayloadId("goudatry:combat_attack".into()), |value, cx: &mut dyn IPayloadContext| {
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        super::server::pswing::on_attack(player, value.phase, value.target, value.pitch);
+        Ok(())
+    });
+    let _ = ATTACK.set(attack);
 }

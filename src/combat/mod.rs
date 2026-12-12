@@ -9,6 +9,7 @@ pub mod defense;
 pub mod goal;
 pub mod moves;
 pub mod net;
+pub mod pmoves;
 pub mod poise;
 pub mod render;
 pub mod server;

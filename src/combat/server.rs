@@ -21,6 +21,9 @@ use mod_api::{
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+#[path = "pswing.rs"]
+pub mod pswing;
+
 /// Roll timing, in ticks from the request: invulnerable until `ROLL_IFRAMES`, rolling until
 /// `ROLL_TICKS`, the next roll from `ROLL_COOLDOWN`.
 pub const ROLL_IFRAMES: i64 = 9;
@@ -69,6 +72,10 @@ pub struct PlayerCombat {
     last_tick_pos: Option<V3>,
     last_sent: Option<SelfState>,
     last_pos: Option<V3>,
+    /// Pass 3: the move they are making, attack presses waiting, and what was last sent.
+    pub swing: Option<pswing::Swing>,
+    pending: Vec<pswing::Input>,
+    sent_swing: Option<(u8, i64, i32, bool)>,
 }
 
 impl PlayerCombat {
@@ -89,6 +96,9 @@ impl PlayerCombat {
             last_tick_pos: None,
             last_sent: None,
             last_pos: None,
+            swing: None,
+            pending: Vec::new(),
+            sent_swing: None,
         }
     }
     fn busy(&self, now: i64) -> bool {
@@ -798,6 +808,15 @@ pub fn tick(host: &mut dyn ServerHost) {
         }
     }
 
+    // ---- the players' own swings (pass 3) ----
+    let ready = pswing::read(&*host, &snaps);
+    let swings = if ready.is_empty() {
+        pswing::Out::default()
+    } else {
+        let mut s = combat();
+        pswing::run(&mut s, now, &ready)
+    };
+
     // ---- mobs: read the world for each moving mob, then decide under the lock ----
     struct MobSnap {
         id: u32,
@@ -1341,6 +1360,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     mark_x: a.mark.map_or(0.0, |p| p[0]),
                     mark_y: a.mark.map_or(0.0, |p| p[1]),
                     mark_z: a.mark.map_or(0.0, |p| p[2]),
+                    hold: 0.0,
                 },
                 None => MobMove { entity: id as i32, ..MobMove::default() },
             };
@@ -1379,6 +1399,14 @@ pub fn tick(host: &mut dyn ServerHost) {
     for hit in hits {
         land(host, &snaps, hit);
     }
+    let pswing::Out { hits: swing_hits, pushes, moves: swing_moves } = swings;
+    for (player, v) in pushes {
+        player.set_velocity(host, v);
+    }
+    for hit in swing_hits {
+        land(host, &snaps, hit);
+    }
+    moves_out.extend(swing_moves);
     // ---- evoker fangs: where and when each bites, for the cracks drawn ahead of it ----
     let fresh = std::mem::take(&mut combat().fangs_new);
     let mut fangs: Vec<(net::Fang, Option<mod_api::LevelRef>)> = Vec::new();

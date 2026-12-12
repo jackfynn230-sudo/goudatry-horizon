@@ -107,7 +107,7 @@ fn drawn(host: &dyn ClientHost, id: u32, kind: &str, baby: bool) -> Option<(Fami
 fn move_t(host: &dyn ClientHost, seen: &Seen, partial: f32) -> Option<(MoveId, f32)> {
     let id = MoveId::from_u8(seen.mv.id)?;
     let now = client::game_time(host)?;
-    Some((id, ((now - seen.mv.started) as f32 + partial) / seen.mv.stretch.max(0.1)))
+    Some((id, client::timeline(&seen.mv, now, partial)))
 }
 
 /// Before a mob is drawn: a moveset mob mid-move has its vanilla body hidden (we draw ours in
@@ -566,16 +566,23 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
             continue;
         }
         let mv = moves::get(mv_id);
-        let t = ((now - seen.mv.started) as f32 + partial) / seen.mv.stretch.max(0.1);
+        let t = client::timeline(&seen.mv, now, partial);
         let en = host.entity(id);
         let kind = en.and_then(|en| en.kind(host)).map(|k| k.id(host)).unwrap_or_default();
+        let player = kind == "minecraft:player";
         // Babies aren't redrawn (and a client can't read another mob's age), so this is a grown one.
-        let size = Family::of(&kind).map_or(1.0, Family::render_scale);
+        let size = if player { super::pmoves::PLAYER_SCALE } else { Family::of(&kind).map_or(1.0, Family::render_scale) };
         let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * partial;
         let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size, drop: seen.mv.drop };
         let blade = f64::from(seen.mv.blade);
         let reach = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
-        let glow = if mv.unblockable { UNBLOCKABLE } else { Family::of(&kind).map_or(0xFF_FFFF, |f| f.glow()) };
+        let glow = if mv.unblockable {
+            UNBLOCKABLE
+        } else if player {
+            super::pmoves::class_of(Some(&seen.mv.held)).map_or(0xFF_FFFF, |c| c.glow())
+        } else {
+            Family::of(&kind).map_or(0xFF_FFFF, |f| f.glow())
+        };
 
         // A witch's throw: the flask and the ring where it lands, no arcs.
         if let Some(throw) = mv.throw {

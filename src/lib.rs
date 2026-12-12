@@ -274,12 +274,19 @@ impl Hooks for GoudaTry {
         Flow::Continue
     }
 
-    fn attack_entity(&self, host: &mut dyn ServerHost, _event: &mut AttackEntityEvent<'_>) -> Flow {
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
         if matches!(main_hand_blocked(host), Flow::Cancel) {
             return Flow::Cancel;
         }
         // Swings cost stamina, and none land while staggered, grabbed or rolling.
         let Some(player) = host.players().acting_player() else { return Flow::Continue };
+        // Pass 3: a living thing hit with a moveset's item takes our arcs, not vanilla's blow
+        // (GoudaTry's own weapons keep vanilla's).
+        let held = host.living(player.entity()).and_then(|l| l.hand_item(&*host, Hand::Main)).filter(|st| st.count() > 0).map(|st| st.item().id(&*host));
+        let living = event.kind != "minecraft:armor_stand" && host.entity(event.entity as u32).and_then(|e| host.living(e)).is_some();
+        if living && combat::pmoves::class_of(held.as_deref()).is_some() {
+            return Flow::Cancel;
+        }
         if combat::server::on_player_attack(player.uuid()) { Flow::Continue } else { Flow::Cancel }
     }
 
@@ -318,6 +325,9 @@ impl Hooks for GoudaTry {
             return Flow::Cancel;
         }
         if event.mapping == "key.use" && injury::client::use_key(host, event.pressed) {
+            return Flow::Cancel;
+        }
+        if event.mapping == "key.attack" && combat::client::attack_key(host, event.pressed) {
             return Flow::Cancel;
         }
         Flow::Continue

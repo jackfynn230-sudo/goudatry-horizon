@@ -35,13 +35,13 @@ pub struct Pose {
     pub left_leg: Leg,
 }
 
-const fn arm(pitch: f32, yaw: f32, roll: f32, elbow: f32) -> Arm {
+pub(crate) const fn arm(pitch: f32, yaw: f32, roll: f32, elbow: f32) -> Arm {
     Arm { pitch, yaw, roll, elbow }
 }
-const fn leg(hip: f32, knee: f32) -> Leg {
+pub(crate) const fn leg(hip: f32, knee: f32) -> Leg {
     Leg { hip, knee }
 }
-const fn pose(right: Arm, left: Arm, twist: f32, lean: f32, right_leg: Leg, left_leg: Leg) -> Pose {
+pub(crate) const fn pose(right: Arm, left: Arm, twist: f32, lean: f32, right_leg: Leg, left_leg: Leg) -> Pose {
     Pose { right, left, twist, lean, right_leg, left_leg }
 }
 
@@ -107,6 +107,28 @@ pub enum MoveId {
     CrossbowShove = 21,
     /// A vex's charge: it halts and glows, a line shows where it will strike, then it dashes.
     VexCharge = 22,
+    // ---- combat pass 3: the player's moves (`pmoves`) ----
+    PJab = 40,
+    PCross = 41,
+    PHook = 42,
+    PFistHeavy = 43,
+    PSword1 = 44,
+    PSword2 = 45,
+    PSword3 = 46,
+    PSwordHeavy = 47,
+    PAxe1 = 48,
+    PAxe2 = 49,
+    PAxeHeavy = 50,
+    PSpear1 = 51,
+    PSpear2 = 52,
+    PSpear3 = 53,
+    PSpearHeavy = 54,
+    PMace1 = 55,
+    PMace2 = 56,
+    PMaceHeavy = 57,
+    PPlunge = 58,
+    PFinishStab = 59,
+    PFinishSmash = 60,
 }
 
 impl MoveId {
@@ -135,6 +157,27 @@ impl MoveId {
             20 => Flee,
             21 => CrossbowShove,
             22 => VexCharge,
+            40 => PJab,
+            41 => PCross,
+            42 => PHook,
+            43 => PFistHeavy,
+            44 => PSword1,
+            45 => PSword2,
+            46 => PSword3,
+            47 => PSwordHeavy,
+            48 => PAxe1,
+            49 => PAxe2,
+            50 => PAxeHeavy,
+            51 => PSpear1,
+            52 => PSpear2,
+            53 => PSpear3,
+            54 => PSpearHeavy,
+            55 => PMace1,
+            56 => PMace2,
+            57 => PMaceHeavy,
+            58 => PPlunge,
+            59 => PFinishStab,
+            60 => PFinishSmash,
             _ => return None,
         })
     }
@@ -187,13 +230,16 @@ pub struct Move {
     /// handle for them, so an axe leads with its edge on the way back across instead of the back
     /// of its head. It turns over the `WRIST_TURN` ticks before and back over those after.
     pub backhand: &'static [(f32, f32)],
+    /// A player's heavy: the timeline holds at this tick (the wind-up's top) while the attack
+    /// key stays held, charging it; 0 for a move that doesn't charge.
+    pub charge: f32,
 }
 
 /// How long the wrist takes to turn the held item over for a backhand (timeline ticks).
 pub const WRIST_TURN: f32 = 3.0;
 
 /// The defaults the moves fill in from.
-const BASE: Move = Move {
+pub(crate) const BASE: Move = Move {
     id: MoveId::Stagger,
     keys: &[],
     windows: &[],
@@ -217,6 +263,7 @@ const BASE: Move = Move {
     flee: false,
     drawn: true,
     backhand: &[],
+    charge: 0.0,
 };
 
 impl Move {
@@ -334,13 +381,13 @@ const fn mirror_arm(a: Arm) -> Arm {
 
 // ---- the moves --------------------------------------------------------------------------------
 
-const STANCE: (Leg, Leg) = (leg(-0.25, 0.35), leg(0.3, 0.25));
+pub(crate) const STANCE: (Leg, Leg) = (leg(-0.25, 0.35), leg(0.3, 0.25));
 
 // Swipe: a right-arm hook from its right to its left. Wind-up 14, strike 14..18, recovery to 30.
-const SWIPE_COCK: Pose = pose(arm(-1.5, 1.2, 0.0, -1.2), arm(-1.2, -0.25, 0.0, -0.3), 0.45, 0.0, STANCE.0, STANCE.1);
-const SWIPE_HOLD: Pose = pose(arm(-1.55, 1.35, 0.0, -1.3), arm(-1.15, -0.3, 0.0, -0.35), 0.5, 0.05, STANCE.0, STANCE.1);
-const SWIPE_END: Pose = pose(arm(-1.55, -1.1, 0.0, -0.35), arm(-1.3, -0.1, 0.0, -0.2), -0.45, 0.1, STANCE.0, STANCE.1);
-const SWIPE_FOLLOW: Pose = pose(arm(-1.35, -1.25, 0.0, -0.5), arm(-1.4, 0.0, 0.0, -0.1), -0.35, 0.08, STANCE.0, STANCE.1);
+pub(crate) const SWIPE_COCK: Pose = pose(arm(-1.5, 1.2, 0.0, -1.2), arm(-1.2, -0.25, 0.0, -0.3), 0.45, 0.0, STANCE.0, STANCE.1);
+pub(crate) const SWIPE_HOLD: Pose = pose(arm(-1.55, 1.35, 0.0, -1.3), arm(-1.15, -0.3, 0.0, -0.35), 0.5, 0.05, STANCE.0, STANCE.1);
+pub(crate) const SWIPE_END: Pose = pose(arm(-1.55, -1.1, 0.0, -0.35), arm(-1.3, -0.1, 0.0, -0.2), -0.45, 0.1, STANCE.0, STANCE.1);
+pub(crate) const SWIPE_FOLLOW: Pose = pose(arm(-1.35, -1.25, 0.0, -0.5), arm(-1.4, 0.0, 0.0, -0.1), -0.35, 0.08, STANCE.0, STANCE.1);
 static SWIPE_KEYS: [(f32, Pose); 6] = [(0.0, REST), (10.0, SWIPE_COCK), (14.0, SWIPE_HOLD), (18.0, SWIPE_END), (22.0, SWIPE_FOLLOW), (30.0, REST)];
 
 // The chained backhand with the left arm: quicker (a fast attack), wind-up 8.
@@ -348,36 +395,36 @@ static SWIPE_BACK_KEYS: [(f32, Pose); 5] =
     [(0.0, SWIPE_FOLLOW), (8.0, mirror(SWIPE_HOLD)), (11.0, mirror(SWIPE_END)), (15.0, mirror(SWIPE_FOLLOW)), (24.0, REST)];
 
 // Slam: both arms high over the head, then down. Wind-up 22, strike 22..26, recovery to 46.
-const SLAM_UP: Pose = pose(arm(-2.85, 0.15, 0.1, -0.45), arm(-2.85, -0.15, -0.1, -0.45), 0.0, -0.12, leg(-0.1, 0.2), leg(0.1, 0.2));
-const SLAM_TOP: Pose = pose(arm(-3.0, 0.12, 0.1, -0.5), arm(-3.0, -0.12, -0.1, -0.5), 0.0, -0.15, leg(-0.15, 0.25), leg(0.15, 0.25));
-const SLAM_DOWN: Pose = pose(arm(-0.6, 0.12, 0.0, -0.1), arm(-0.6, -0.12, 0.0, -0.1), 0.0, 0.15, leg(-0.35, 0.55), leg(0.3, 0.45));
-const SLAM_LOW: Pose = pose(arm(-0.55, 0.15, 0.0, -0.2), arm(-0.55, -0.15, 0.0, -0.2), 0.0, 0.12, leg(-0.3, 0.5), leg(0.25, 0.4));
+pub(crate) const SLAM_UP: Pose = pose(arm(-2.85, 0.15, 0.1, -0.45), arm(-2.85, -0.15, -0.1, -0.45), 0.0, -0.12, leg(-0.1, 0.2), leg(0.1, 0.2));
+pub(crate) const SLAM_TOP: Pose = pose(arm(-3.0, 0.12, 0.1, -0.5), arm(-3.0, -0.12, -0.1, -0.5), 0.0, -0.15, leg(-0.15, 0.25), leg(0.15, 0.25));
+pub(crate) const SLAM_DOWN: Pose = pose(arm(-0.6, 0.12, 0.0, -0.1), arm(-0.6, -0.12, 0.0, -0.1), 0.0, 0.15, leg(-0.35, 0.55), leg(0.3, 0.45));
+pub(crate) const SLAM_LOW: Pose = pose(arm(-0.55, 0.15, 0.0, -0.2), arm(-0.55, -0.15, 0.0, -0.2), 0.0, 0.12, leg(-0.3, 0.5), leg(0.25, 0.4));
 static SLAM_KEYS: [(f32, Pose); 6] = [(0.0, REST), (14.0, SLAM_UP), (22.0, SLAM_TOP), (26.0, SLAM_DOWN), (38.0, SLAM_LOW), (46.0, REST)];
 
 // Grab: arms pulled back and wide, then a lunge with both arms closing. Wind-up 16, strike
 // 16..22, a stumbling recovery to 46 when it misses.
-const GRAB_COIL: Pose = pose(arm(-1.15, 0.75, 0.25, -1.05), arm(-1.15, -0.75, -0.25, -1.05), 0.0, -0.1, leg(0.15, 0.6), leg(0.25, 0.55));
-const GRAB_REACH: Pose = pose(arm(-1.6, -0.25, 0.0, -0.15), arm(-1.6, 0.25, 0.0, -0.15), 0.0, 0.15, leg(-0.45, 0.2), leg(0.4, 0.3));
-const GRAB_MISS: Pose = pose(arm(-0.7, 0.1, 0.0, -0.25), arm(-0.7, -0.1, 0.0, -0.25), 0.0, 0.15, leg(-0.3, 0.4), leg(0.3, 0.3));
+pub(crate) const GRAB_COIL: Pose = pose(arm(-1.15, 0.75, 0.25, -1.05), arm(-1.15, -0.75, -0.25, -1.05), 0.0, -0.1, leg(0.15, 0.6), leg(0.25, 0.55));
+pub(crate) const GRAB_REACH: Pose = pose(arm(-1.6, -0.25, 0.0, -0.15), arm(-1.6, 0.25, 0.0, -0.15), 0.0, 0.15, leg(-0.45, 0.2), leg(0.4, 0.3));
+pub(crate) const GRAB_MISS: Pose = pose(arm(-0.7, 0.1, 0.0, -0.25), arm(-0.7, -0.1, 0.0, -0.25), 0.0, 0.15, leg(-0.3, 0.4), leg(0.3, 0.3));
 static GRAB_KEYS: [(f32, Pose); 6] = [(0.0, REST), (12.0, GRAB_COIL), (16.0, GRAB_COIL), (22.0, GRAB_REACH), (32.0, GRAB_MISS), (46.0, REST)];
 
 // Hold: arms locked around the victim, the bite at 30, let go by 44.
-const HUG: Pose = pose(arm(-1.45, -0.45, 0.0, -1.25), arm(-1.45, 0.45, 0.0, -1.25), 0.0, 0.1, leg(-0.2, 0.3), leg(0.2, 0.3));
-const BITE: Pose = pose(arm(-1.35, -0.5, 0.0, -1.4), arm(-1.35, 0.5, 0.0, -1.4), 0.0, 0.15, leg(-0.25, 0.4), leg(0.2, 0.35));
+pub(crate) const HUG: Pose = pose(arm(-1.45, -0.45, 0.0, -1.25), arm(-1.45, 0.45, 0.0, -1.25), 0.0, 0.1, leg(-0.2, 0.3), leg(0.2, 0.3));
+pub(crate) const BITE: Pose = pose(arm(-1.35, -0.5, 0.0, -1.4), arm(-1.35, 0.5, 0.0, -1.4), 0.0, 0.15, leg(-0.25, 0.4), leg(0.2, 0.35));
 static HOLD_KEYS: [(f32, Pose); 5] = [(0.0, GRAB_REACH), (4.0, HUG), (28.0, HUG), (31.0, BITE), (44.0, REST)];
 /// The bite lands this many ticks into the hold.
 pub const BITE_AT: f32 = 30.0;
 
 // Thrust (a drowned's trident): drawn back, then straight out. Wind-up 16, strike 16..19,
 // recovery to 34.
-const THRUST_BACK: Pose = pose(arm(-1.1, 0.35, 0.1, -1.45), arm(-1.3, -0.3, 0.0, -0.4), 0.4, -0.05, STANCE.0, STANCE.1);
-const THRUST_OUT: Pose = pose(arm(-1.62, -0.05, 0.0, 0.0), arm(-1.1, -0.35, 0.0, -0.5), -0.2, 0.15, leg(-0.4, 0.45), leg(0.35, 0.2));
+pub(crate) const THRUST_BACK: Pose = pose(arm(-1.1, 0.35, 0.1, -1.45), arm(-1.3, -0.3, 0.0, -0.4), 0.4, -0.05, STANCE.0, STANCE.1);
+pub(crate) const THRUST_OUT: Pose = pose(arm(-1.62, -0.05, 0.0, 0.0), arm(-1.1, -0.35, 0.0, -0.5), -0.2, 0.15, leg(-0.4, 0.45), leg(0.35, 0.2));
 static THRUST_KEYS: [(f32, Pose); 5] = [(0.0, REST), (12.0, THRUST_BACK), (16.0, THRUST_BACK), (19.0, THRUST_OUT), (34.0, REST)];
 
 // Flail (a zombie villager): arms up and out, then three wild alternating swipes. Fast.
-const FLAIL_UP: Pose = pose(arm(-2.4, 0.5, 0.2, -0.9), arm(-2.4, -0.5, -0.2, -0.9), 0.0, -0.05, leg(-0.1, 0.2), leg(0.1, 0.2));
-const FLAIL_R: Pose = pose(arm(-0.95, -0.55, -0.1, -0.3), arm(-2.5, -0.5, -0.2, -0.9), -0.3, 0.1, STANCE.0, STANCE.1);
-const FLAIL_L: Pose = mirror(FLAIL_R);
+pub(crate) const FLAIL_UP: Pose = pose(arm(-2.4, 0.5, 0.2, -0.9), arm(-2.4, -0.5, -0.2, -0.9), 0.0, -0.05, leg(-0.1, 0.2), leg(0.1, 0.2));
+pub(crate) const FLAIL_R: Pose = pose(arm(-0.95, -0.55, -0.1, -0.3), arm(-2.5, -0.5, -0.2, -0.9), -0.3, 0.1, STANCE.0, STANCE.1);
+pub(crate) const FLAIL_L: Pose = mirror(FLAIL_R);
 static FLAIL_KEYS: [(f32, Pose); 9] = [
     (0.0, REST),
     (12.0, FLAIL_UP),
@@ -391,18 +438,18 @@ static FLAIL_KEYS: [(f32, Pose); 9] = [
 ];
 
 // Stagger: arms flung up and back, the torso rocked back.
-const RECOIL: Pose = pose(arm(-2.6, 0.7, 0.4, -0.4), arm(-2.4, -0.8, -0.4, -0.5), 0.15, -0.15, leg(0.3, 0.5), leg(-0.2, 0.3));
-const SLUMP: Pose = pose(arm(-0.6, 0.3, 0.2, -0.3), arm(-0.5, -0.3, -0.2, -0.3), 0.0, 0.15, leg(0.0, 0.4), leg(0.0, 0.4));
+pub(crate) const RECOIL: Pose = pose(arm(-2.6, 0.7, 0.4, -0.4), arm(-2.4, -0.8, -0.4, -0.5), 0.15, -0.15, leg(0.3, 0.5), leg(-0.2, 0.3));
+pub(crate) const SLUMP: Pose = pose(arm(-0.6, 0.3, 0.2, -0.3), arm(-0.5, -0.3, -0.2, -0.3), 0.0, 0.15, leg(0.0, 0.4), leg(0.0, 0.4));
 static STAGGER_KEYS: [(f32, Pose); 4] = [(0.0, REST), (4.0, RECOIL), (20.0, SLUMP), (36.0, REST)];
 
 // Stomp (a body down at its feet): the right knee drawn high, leaning back on the other leg,
 // held, then the foot driven down onto the body. Wind-up 16, strike 16..20, recovery to 38.
-const STOMP_LIFT: Pose = pose(arm(-1.15, 0.45, 0.2, -0.35), arm(-1.15, -0.45, -0.2, -0.35), 0.1, -0.12, leg(-1.35, 1.6), leg(0.1, 0.15));
-const STOMP_TOP: Pose = pose(arm(-1.25, 0.5, 0.25, -0.4), arm(-1.25, -0.5, -0.25, -0.4), 0.12, -0.16, leg(-1.5, 1.75), leg(0.12, 0.2));
-const STOMP_DOWN: Pose = pose(arm(-0.85, 0.35, 0.1, -0.2), arm(-0.85, -0.35, -0.1, -0.2), 0.0, 0.2, leg(-0.5, 0.0), leg(0.25, 0.35));
+pub(crate) const STOMP_LIFT: Pose = pose(arm(-1.15, 0.45, 0.2, -0.35), arm(-1.15, -0.45, -0.2, -0.35), 0.1, -0.12, leg(-1.35, 1.6), leg(0.1, 0.15));
+pub(crate) const STOMP_TOP: Pose = pose(arm(-1.25, 0.5, 0.25, -0.4), arm(-1.25, -0.5, -0.25, -0.4), 0.12, -0.16, leg(-1.5, 1.75), leg(0.12, 0.2));
+pub(crate) const STOMP_DOWN: Pose = pose(arm(-0.85, 0.35, 0.1, -0.2), arm(-0.85, -0.35, -0.1, -0.2), 0.0, 0.2, leg(-0.5, 0.0), leg(0.25, 0.35));
 static STOMP_KEYS: [(f32, Pose); 6] = [(0.0, REST), (10.0, STOMP_LIFT), (16.0, STOMP_TOP), (20.0, STOMP_DOWN), (28.0, STOMP_DOWN), (38.0, REST)];
 
-const fn w(from: f32, to: f32, side: Side) -> Window {
+pub(crate) const fn w(from: f32, to: f32, side: Side) -> Window {
     Window { from, to, side }
 }
 
@@ -558,21 +605,21 @@ pub static STOMP: Move = Move {
 // Strays and bogged the same.
 
 /// A skeleton's ready pose: the bow arm forward, the other hand by the string.
-const SKEL_REST: Pose = pose(arm(-1.4, -0.1, 0.0, -0.15), arm(-1.35, 0.45, 0.0, -0.35), 0.0, 0.0, leg(0.0, 0.0), leg(0.0, 0.0));
+pub(crate) const SKEL_REST: Pose = pose(arm(-1.4, -0.1, 0.0, -0.15), arm(-1.35, 0.45, 0.0, -0.35), 0.0, 0.0, leg(0.0, 0.0), leg(0.0, 0.0));
 
 // Bow-bash: the bow drawn back past its right shoulder, then hooked across into you. Quick:
 // wind-up 10, strike 10..13, recovery to 24.
-const BASH_COCK: Pose = pose(arm(-1.3, 1.15, 0.15, -1.35), arm(-1.1, -0.3, 0.0, -0.4), 0.5, -0.05, STANCE.0, STANCE.1);
-const BASH_HOLD: Pose = pose(arm(-1.35, 1.3, 0.2, -1.45), arm(-1.05, -0.35, 0.0, -0.45), 0.55, -0.05, STANCE.0, STANCE.1);
-const BASH_END: Pose = pose(arm(-1.55, -0.8, 0.0, -0.25), arm(-1.25, -0.1, 0.0, -0.2), -0.4, 0.12, leg(-0.4, 0.45), leg(0.35, 0.2));
-const BASH_FOLLOW: Pose = pose(arm(-1.4, -1.0, 0.0, -0.4), arm(-1.3, 0.0, 0.0, -0.15), -0.3, 0.06, STANCE.0, STANCE.1);
+pub(crate) const BASH_COCK: Pose = pose(arm(-1.3, 1.15, 0.15, -1.35), arm(-1.1, -0.3, 0.0, -0.4), 0.5, -0.05, STANCE.0, STANCE.1);
+pub(crate) const BASH_HOLD: Pose = pose(arm(-1.35, 1.3, 0.2, -1.45), arm(-1.05, -0.35, 0.0, -0.45), 0.55, -0.05, STANCE.0, STANCE.1);
+pub(crate) const BASH_END: Pose = pose(arm(-1.55, -0.8, 0.0, -0.25), arm(-1.25, -0.1, 0.0, -0.2), -0.4, 0.12, leg(-0.4, 0.45), leg(0.35, 0.2));
+pub(crate) const BASH_FOLLOW: Pose = pose(arm(-1.4, -1.0, 0.0, -0.4), arm(-1.3, 0.0, 0.0, -0.15), -0.3, 0.06, STANCE.0, STANCE.1);
 static BASH_KEYS: [(f32, Pose); 6] = [(0.0, SKEL_REST), (7.0, BASH_COCK), (10.0, BASH_HOLD), (13.0, BASH_END), (16.0, BASH_FOLLOW), (24.0, SKEL_REST)];
 
 // Kick: the right knee chambered high, leaning back with the arms out, then the foot driven
 // straight out into your middle. Wind-up 11, strike 11..15, recovery to 28.
-const KICK_CHAMBER: Pose = pose(arm(-1.0, 0.45, 0.25, -0.5), arm(-0.95, -0.55, -0.25, -0.5), 0.05, -0.15, leg(-1.45, 1.85), leg(0.1, 0.2));
-const KICK_HOLD: Pose = pose(arm(-1.05, 0.5, 0.3, -0.55), arm(-1.0, -0.6, -0.3, -0.55), 0.08, -0.2, leg(-1.6, 1.95), leg(0.12, 0.25));
-const KICK_OUT: Pose = pose(arm(-0.8, 0.55, 0.35, -0.3), arm(-0.75, -0.65, -0.35, -0.3), 0.0, -0.3, leg(-1.65, 0.05), leg(0.18, 0.3));
+pub(crate) const KICK_CHAMBER: Pose = pose(arm(-1.0, 0.45, 0.25, -0.5), arm(-0.95, -0.55, -0.25, -0.5), 0.05, -0.15, leg(-1.45, 1.85), leg(0.1, 0.2));
+pub(crate) const KICK_HOLD: Pose = pose(arm(-1.05, 0.5, 0.3, -0.55), arm(-1.0, -0.6, -0.3, -0.55), 0.08, -0.2, leg(-1.6, 1.95), leg(0.12, 0.25));
+pub(crate) const KICK_OUT: Pose = pose(arm(-0.8, 0.55, 0.35, -0.3), arm(-0.75, -0.65, -0.35, -0.3), 0.0, -0.3, leg(-1.65, 0.05), leg(0.18, 0.3));
 static KICK_KEYS: [(f32, Pose); 6] = [(0.0, SKEL_REST), (8.0, KICK_CHAMBER), (11.0, KICK_HOLD), (14.0, KICK_OUT), (18.0, KICK_OUT), (28.0, SKEL_REST)];
 
 pub static BOW_BASH: Move = Move {
@@ -607,17 +654,17 @@ pub static KICK: Move = Move {
 // player (see `anim::tests`): blows land on the shoulders and upper chest.
 
 /// The sword held low and ready.
-const W_REST: Pose = pose(arm(-0.7, 0.1, 0.0, -0.35), arm(-0.35, -0.1, 0.0, -0.2), 0.0, 0.0, leg(0.0, 0.0), leg(0.0, 0.0));
+pub(crate) const W_REST: Pose = pose(arm(-0.7, 0.1, 0.0, -0.35), arm(-0.35, -0.1, 0.0, -0.2), 0.0, 0.0, leg(0.0, 0.0), leg(0.0, 0.0));
 // Slash: raised beside the head over the right shoulder, then down across to the left hip.
-const W_COCK: Pose = pose(arm(-1.2, 0.5, -0.4, -0.9), arm(-1.0, -0.35, 0.0, -0.4), 0.4, -0.08, STANCE.0, STANCE.1);
-const W_COCK_HOLD: Pose = pose(arm(-1.3, 0.6, -0.5, -1.0), arm(-0.95, -0.4, 0.0, -0.45), 0.5, -0.1, STANCE.0, STANCE.1);
-const W_SLASH_END: Pose = pose(arm(-0.6, -0.3, 0.0, -0.2), arm(-0.9, -0.1, 0.0, -0.2), -0.35, 0.15, leg(-0.4, 0.45), leg(0.35, 0.2));
-const W_FOLLOW: Pose = pose(arm(-0.45, -0.45, 0.0, -0.3), arm(-0.7, 0.0, 0.0, -0.2), -0.3, 0.08, STANCE.0, STANCE.1);
+pub(crate) const W_COCK: Pose = pose(arm(-1.2, 0.5, -0.4, -0.9), arm(-1.0, -0.35, 0.0, -0.4), 0.4, -0.08, STANCE.0, STANCE.1);
+pub(crate) const W_COCK_HOLD: Pose = pose(arm(-1.3, 0.6, -0.5, -1.0), arm(-0.95, -0.4, 0.0, -0.45), 0.5, -0.1, STANCE.0, STANCE.1);
+pub(crate) const W_SLASH_END: Pose = pose(arm(-0.6, -0.3, 0.0, -0.2), arm(-0.9, -0.1, 0.0, -0.2), -0.35, 0.15, leg(-0.4, 0.45), leg(0.35, 0.2));
+pub(crate) const W_FOLLOW: Pose = pose(arm(-0.45, -0.45, 0.0, -0.3), arm(-0.7, 0.0, 0.0, -0.2), -0.3, 0.08, STANCE.0, STANCE.1);
 static W_SLASH_KEYS: [(f32, Pose); 6] = [(0.0, W_REST), (8.0, W_COCK), (12.0, W_COCK_HOLD), (16.0, W_SLASH_END), (21.0, W_FOLLOW), (30.0, W_REST)];
 // Combo: the slash, a backslash from the left hip out to the right, then (delayed) the slash
 // again from the top.
-const W_BACK_COCK: Pose = pose(arm(-0.9, -1.05, -0.2, -0.3), arm(-0.85, 0.0, 0.0, -0.2), -0.5, 0.1, STANCE.0, STANCE.1);
-const W_BACK_END: Pose = pose(arm(-1.0, 0.9, 0.15, -0.3), arm(-1.0, -0.3, 0.0, -0.3), 0.5, 0.05, leg(-0.35, 0.4), leg(0.3, 0.25));
+pub(crate) const W_BACK_COCK: Pose = pose(arm(-0.9, -1.05, -0.2, -0.3), arm(-0.85, 0.0, 0.0, -0.2), -0.5, 0.1, STANCE.0, STANCE.1);
+pub(crate) const W_BACK_END: Pose = pose(arm(-1.0, 0.9, 0.15, -0.3), arm(-1.0, -0.3, 0.0, -0.3), 0.5, 0.05, leg(-0.35, 0.4), leg(0.3, 0.25));
 static W_COMBO_KEYS: [(f32, Pose); 11] = [
     (0.0, W_REST),
     (8.0, W_COCK),
@@ -632,8 +679,8 @@ static W_COMBO_KEYS: [(f32, Pose); 11] = [
     (56.0, W_REST),
 ];
 // Thrust: drawn back, then a lunge with the blade straight out, angled down at the chest.
-const W_TH_BACK: Pose = pose(arm(-1.0, 0.05, 0.1, -1.5), arm(-1.1, -0.3, 0.0, -0.4), 0.2, -0.05, STANCE.0, STANCE.1);
-const W_TH_OUT: Pose = pose(arm(-2.1, -0.05, 0.0, 0.0), arm(-0.9, -0.35, 0.0, -0.5), -0.25, 0.2, leg(-0.5, 0.5), leg(0.4, 0.2));
+pub(crate) const W_TH_BACK: Pose = pose(arm(-1.0, 0.05, 0.1, -1.5), arm(-1.1, -0.3, 0.0, -0.4), 0.2, -0.05, STANCE.0, STANCE.1);
+pub(crate) const W_TH_OUT: Pose = pose(arm(-2.1, -0.05, 0.0, 0.0), arm(-0.9, -0.35, 0.0, -0.5), -0.25, 0.2, leg(-0.5, 0.5), leg(0.4, 0.2));
 static W_THRUST_KEYS: [(f32, Pose); 6] = [(0.0, W_REST), (10.0, W_TH_BACK), (14.0, W_TH_BACK), (17.0, W_TH_OUT), (23.0, W_TH_OUT), (34.0, W_REST)];
 
 pub static SWORD_SLASH: Move = Move {
@@ -680,17 +727,17 @@ pub static SWORD_THRUST: Move = Move {
 // dodged: a mini-boss.
 
 /// The axe held low, shoulders forward.
-const B_REST: Pose = pose(arm(-0.8, 0.15, 0.0, -0.4), arm(-0.55, -0.2, 0.0, -0.35), 0.0, 0.05, leg(-0.1, 0.15), leg(0.1, 0.15));
+pub(crate) const B_REST: Pose = pose(arm(-0.8, 0.15, 0.0, -0.4), arm(-0.55, -0.2, 0.0, -0.35), 0.0, 0.05, leg(-0.1, 0.15), leg(0.1, 0.15));
 // The chop: the axe raised beside the head over the right shoulder, then down across to the
 // left hip.
-const B_COCK: Pose = pose(arm(-1.35, 0.5, -0.3, -0.9), arm(-1.05, -0.4, 0.0, -0.5), 0.4, -0.1, STANCE.0, STANCE.1);
-const B_COCK_HOLD: Pose = pose(arm(-1.5, 0.6, -0.4, -1.0), arm(-1.0, -0.45, 0.0, -0.55), 0.5, -0.12, STANCE.0, STANCE.1);
-const B_CHOP_END: Pose = pose(arm(-0.6, -0.3, 0.0, -0.2), arm(-0.9, -0.1, 0.0, -0.3), -0.35, 0.2, leg(-0.45, 0.5), leg(0.4, 0.25));
-const B_CHOP_LOW: Pose = pose(arm(-0.45, -0.45, 0.0, -0.3), arm(-0.8, -0.1, 0.0, -0.3), -0.3, 0.15, leg(-0.4, 0.45), leg(0.35, 0.25));
+pub(crate) const B_COCK: Pose = pose(arm(-1.35, 0.5, -0.3, -0.9), arm(-1.05, -0.4, 0.0, -0.5), 0.4, -0.1, STANCE.0, STANCE.1);
+pub(crate) const B_COCK_HOLD: Pose = pose(arm(-1.5, 0.6, -0.4, -1.0), arm(-1.0, -0.45, 0.0, -0.55), 0.5, -0.12, STANCE.0, STANCE.1);
+pub(crate) const B_CHOP_END: Pose = pose(arm(-0.6, -0.3, 0.0, -0.2), arm(-0.9, -0.1, 0.0, -0.3), -0.35, 0.2, leg(-0.45, 0.5), leg(0.4, 0.25));
+pub(crate) const B_CHOP_LOW: Pose = pose(arm(-0.45, -0.45, 0.0, -0.3), arm(-0.8, -0.1, 0.0, -0.3), -0.3, 0.15, leg(-0.4, 0.45), leg(0.35, 0.25));
 // The reverse sweep: from the left hip out to the right, waist high.
-const B_SWEEP_COCK: Pose = pose(arm(-0.9, -1.05, -0.2, -0.3), arm(-0.85, 0.05, 0.0, -0.25), -0.55, 0.12, STANCE.0, STANCE.1);
-const B_SWEEP_END: Pose = pose(arm(-1.0, 0.9, 0.15, -0.3), arm(-1.0, -0.35, 0.0, -0.35), 0.55, 0.05, leg(-0.35, 0.4), leg(0.35, 0.25));
-const B_SWEEP_FOLLOW: Pose = pose(arm(-0.85, 1.05, 0.15, -0.4), arm(-0.9, -0.3, 0.0, -0.35), 0.45, 0.0, STANCE.0, STANCE.1);
+pub(crate) const B_SWEEP_COCK: Pose = pose(arm(-0.9, -1.05, -0.2, -0.3), arm(-0.85, 0.05, 0.0, -0.25), -0.55, 0.12, STANCE.0, STANCE.1);
+pub(crate) const B_SWEEP_END: Pose = pose(arm(-1.0, 0.9, 0.15, -0.3), arm(-1.0, -0.35, 0.0, -0.35), 0.55, 0.05, leg(-0.35, 0.4), leg(0.35, 0.25));
+pub(crate) const B_SWEEP_FOLLOW: Pose = pose(arm(-0.85, 1.05, 0.15, -0.4), arm(-0.9, -0.3, 0.0, -0.35), 0.45, 0.0, STANCE.0, STANCE.1);
 // Chop: wind-up 20, the chop 20..24, a 7-tick turn of the wrists, the reverse sweep 31..35,
 // recovery to 54.
 static B_CHOP_KEYS: [(f32, Pose); 8] = [
@@ -720,10 +767,10 @@ static B_COMBO_KEYS: [(f32, Pose); 11] = [
 ];
 // Slam: both hands on the haft, high overhead through a long red wind-up (28), down 28..32 into
 // the ground in front, stuck there (the punish window), recovery to 64.
-const B_SLAM_UP: Pose = pose(arm(-2.6, 0.0, 0.25, -0.6), arm(-2.6, 0.0, -0.25, -0.6), 0.0, -0.18, leg(-0.15, 0.25), leg(0.15, 0.25));
-const B_SLAM_TOP: Pose = pose(arm(-2.8, 0.0, 0.3, -0.7), arm(-2.8, 0.0, -0.3, -0.7), 0.0, -0.22, leg(-0.2, 0.3), leg(0.2, 0.3));
-const B_SLAM_DOWN: Pose = pose(arm(-0.9, -0.1, -0.35, -0.05), arm(-0.9, 0.1, 0.35, -0.05), 0.0, 0.3, leg(-0.5, 0.7), leg(0.4, 0.55));
-const B_SLAM_STUCK: Pose = pose(arm(-0.8, -0.1, -0.35, -0.15), arm(-0.8, 0.1, 0.35, -0.15), 0.0, 0.28, leg(-0.45, 0.65), leg(0.35, 0.5));
+pub(crate) const B_SLAM_UP: Pose = pose(arm(-2.6, 0.0, 0.25, -0.6), arm(-2.6, 0.0, -0.25, -0.6), 0.0, -0.18, leg(-0.15, 0.25), leg(0.15, 0.25));
+pub(crate) const B_SLAM_TOP: Pose = pose(arm(-2.8, 0.0, 0.3, -0.7), arm(-2.8, 0.0, -0.3, -0.7), 0.0, -0.22, leg(-0.2, 0.3), leg(0.2, 0.3));
+pub(crate) const B_SLAM_DOWN: Pose = pose(arm(-0.9, -0.1, -0.35, -0.05), arm(-0.9, 0.1, 0.35, -0.05), 0.0, 0.3, leg(-0.5, 0.7), leg(0.4, 0.55));
+pub(crate) const B_SLAM_STUCK: Pose = pose(arm(-0.8, -0.1, -0.35, -0.15), arm(-0.8, 0.1, 0.35, -0.15), 0.0, 0.28, leg(-0.45, 0.65), leg(0.35, 0.5));
 static B_SLAM_KEYS: [(f32, Pose); 6] = [(0.0, B_REST), (16.0, B_SLAM_UP), (28.0, B_SLAM_TOP), (32.0, B_SLAM_DOWN), (48.0, B_SLAM_STUCK), (64.0, B_REST)];
 
 pub static AXE_CHOP: Move = Move {
@@ -888,6 +935,8 @@ pub fn get(id: MoveId) -> &'static Move {
         MoveId::Flee => &FLEE,
         MoveId::CrossbowShove => &CROSSBOW_SHOVE,
         MoveId::VexCharge => &VEX_CHARGE,
+        // A player's move: always there for the player ids.
+        player => super::pmoves::get(player).unwrap_or(&STAGGER),
     }
 }
 
@@ -1346,6 +1395,7 @@ mod tests {
         }
         assert_eq!(MoveId::from_u8(0), None);
         assert_eq!(MoveId::from_u8(23), None);
+        assert_eq!(MoveId::from_u8(61), None);
     }
 
     #[test]
