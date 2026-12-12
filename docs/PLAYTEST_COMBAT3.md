@@ -1,6 +1,6 @@
 # Play-test checklist: combat pass 3 (player movesets)
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-f25b83b1a7c0`), in a **Survival** world with cheats on.
+Play **GTmod** in the Horizon launcher (`native-11cd443-1b138b1627c0`), in a **Survival** world with cheats on.
 If the game crashes, send these files:
 - the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;
 - `logs\latest.log`.
