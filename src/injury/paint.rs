@@ -404,8 +404,62 @@ pub fn paint(body: &Body, faces: &Faces, slim: bool, covered: u16, bare_head: bo
                 paint_splat(&mut c, &m, s, slim, level, now);
             }
         }
+        if matches!(r, Region::RightForearm | Region::LeftForearm) {
+            paint_fist_coat(&mut c, faces, r, slim, level, &splats, now);
+        }
     }
     c
+}
+
+/// Punching something that bleeds coats the fist all the way round: a ragged band on all four
+/// sides of the hand end and the knuckles themselves, climbing the forearm with every bloody
+/// punch (a splat stays on its own face, so the coat is what wraps the corners).
+fn paint_fist_coat(c: &mut Canvas, faces: &Faces, r: Region, slim: bool, level: u8, splats: &[Splat], now: i64) {
+    // Each bare-fisted hit on a bleeder leaves one smear at the hand end.
+    let punches: Vec<&Splat> = splats.iter().filter(|s| s.kind == SplatKind::Smear && s.site.v >= 190).collect();
+    let Some(newest) = punches.iter().max_by_key(|s| s.born) else { return };
+    let depth = (1.0 + 0.6 * punches.len() as f32 + 0.15 * f32::from(level)).min(4.5);
+    let base = blood_colour(newest.rgb, now - newest.born, level);
+    let seed = newest.seed;
+    let b = site::segment_box(r, slim);
+    for (fi, face) in [Face::Front, Face::Back, Face::NegX, Face::PosX, Face::Bottom].into_iter().enumerate() {
+        let Some(m) = face_map(faces, r, face) else { continue };
+        let plane = face.plane_box(b);
+        let clip = m.texels();
+        let (x0, x1) = (plane.0[0], plane.1[0]);
+        let (y0, y1) = (plane.0[1], plane.1[1]);
+        let step = 0.25;
+        let mut x = x0;
+        let mut col = 0;
+        while x < x1 {
+            // A ragged top edge per column, with the odd drip running higher.
+            let n = site::hash01(seed, fi as i32, col / 2, 0);
+            let drip = site::hash01(seed, fi as i32 + 7, col / 2, 1);
+            let reach = if face == Face::Bottom {
+                y1 - y0
+            } else {
+                depth * (0.7 + 0.4 * n) + if drip > 0.88 { 1.2 * drip } else { 0.0 }
+            };
+            let top = if face == Face::Bottom { y0 } else { (y1 - reach).max(y0) };
+            let mut y = top;
+            let mut row = 0;
+            while y < y1 {
+                let uv = m.uv(x + step / 2.0, y + step / 2.0);
+                let (px, py) = ((uv[0] * W as f32).floor() as i32, (uv[1] * W as f32).floor() as i32);
+                // Thinner towards the top edge.
+                let thin = if face == Face::Bottom { 0.0 } else { ((y - top) / reach.max(0.01)).clamp(0.0, 1.0) };
+                let speck = site::hash01(seed, fi as i32 + 13, px, py);
+                if speck < 0.55 + 0.45 * thin {
+                    c.put(px, py, shade(base, 0.82 + 0.3 * site::hash01(seed, 3, px, py)), 1, clip);
+                }
+                y += step;
+                row += 1;
+            }
+            let _ = row;
+            x += step;
+            col += 1;
+        }
+    }
 }
 
 /// What the painting depends on, to repaint only on a change: marks, scars, stains (and their

@@ -49,6 +49,7 @@ pub struct PlayerCombat {
     /// Where they faced last tick (horizontal), for the guard's front.
     pub facing: [f64; 2],
     slowed: bool,
+    last_tick_pos: Option<V3>,
     last_sent: Option<SelfState>,
     last_pos: Option<V3>,
 }
@@ -68,6 +69,7 @@ impl PlayerCombat {
             creative: false,
             facing: [0.0, 1.0],
             slowed: false,
+            last_tick_pos: None,
             last_sent: None,
             last_pos: None,
         }
@@ -98,6 +100,8 @@ pub struct Active {
     pub victim: Option<u32>,
     /// The hold was broken by struggling.
     pub broken: bool,
+    /// Where the target stands, while the wind-up still tracks it (for the goal to walk in).
+    pub aim: Option<V3>,
 }
 
 impl Active {
@@ -116,6 +120,7 @@ impl Active {
             sounded: 0,
             victim: None,
             broken: false,
+            aim: None,
         }
     }
     /// Timeline ticks at game time `now`.
@@ -133,7 +138,7 @@ pub struct MobCombat {
     pub active: Option<Active>,
     pub next_ready: i64,
     pub grab_ready: i64,
-    sent: Option<(u8, i64)>,
+    sent: Option<(u8, i64, i32)>,
 }
 
 impl MobCombat {
@@ -475,6 +480,7 @@ struct PlayerSnap {
     bbox: [V3; 2],
     look: V3,
     sprinting: bool,
+    on_ground: bool,
     food: i32,
     armor: f64,
     creative: bool,
@@ -504,6 +510,7 @@ fn player_snap(host: &dyn mod_api::Host, player: PlayerRef) -> Option<PlayerSnap
         bbox: entity.bounding_box(host)?,
         look: entity.view_vector(host).unwrap_or([0.0, 0.0, 1.0]),
         sprinting: entity.is_sprinting(host).unwrap_or(false),
+        on_ground: entity.on_ground(host).unwrap_or(false),
         food: player.food(host).map_or(20, |f| f.level),
         armor: living.attribute_value(host, "minecraft:armor").unwrap_or(0.0),
         creative: matches!(mode, Some(GameMode::Creative | GameMode::Spectator)),
@@ -595,8 +602,12 @@ pub fn tick(host: &mut dyn ServerHost) {
                 p.stamina.winded = false;
             } else {
                 let rate = stamina::hunger_rate(sn.food) * if p.guard.since.is_some() { 0.35 } else { 1.0 };
-                let sprint = sn.sprinting && sn.pos != p.last_pos.unwrap_or(sn.pos);
-                p.stamina.tick(rate, sn.sprinting || sprint);
+                // The sprint flag, or (should the flag not reach the server) moving on the ground
+                // faster than a walk.
+                let speed = p.last_tick_pos.map_or(0.0, |l| ((sn.pos[0] - l[0]).powi(2) + (sn.pos[2] - l[2]).powi(2)).sqrt());
+                let running = sn.on_ground && speed > 0.25 && speed < 1.0;
+                p.last_tick_pos = Some(sn.pos);
+                p.stamina.tick(rate, sn.sprinting || running);
                 if p.stamina.winded && sn.sprinting {
                     unsprint.push(sn.entity);
                 }
@@ -644,10 +655,21 @@ pub fn tick(host: &mut dyn ServerHost) {
         attack: f32,
         armor: f64,
         level: Option<mod_api::LevelRef>,
+        /// Its current target: entity id and feet.
+        target: Option<(u32, V3)>,
+        wet: bool,
+        trident: bool,
     }
     let ids: Vec<(u32, bool)> = {
         let s = combat();
-        s.mobs.iter().map(|(&id, m)| (id, m.active.is_some() || !m.sized || s.tick % 100 == 0)).collect()
+        // Moving mobs, family mobs ready to pick a move, and a periodic look at the rest.
+        s.mobs
+            .iter()
+            .map(|(&id, m)| {
+                let deciding = m.family.is_some() && now >= m.next_ready && !m.staggered(now);
+                (id, m.active.is_some() || deciding || !m.sized || s.tick % 100 == 0)
+            })
+            .collect()
     };
     let mut gone: Vec<u32> = Vec::new();
     let mut mob_snaps: HashMap<u32, MobSnap> = HashMap::new();
@@ -682,6 +704,13 @@ pub fn tick(host: &mut dyn ServerHost) {
                 attack: living.attribute_value(&*host, "minecraft:attack_damage").unwrap_or(3.0) as f32,
                 armor: living.attribute_value(&*host, "minecraft:armor").unwrap_or(0.0),
                 level: entity.level(&*host),
+                target: host.mob(entity).and_then(|mb| mb.target(&*host)).and_then(|t| {
+                    let e = t.entity();
+                    let alive = host.living(e).and_then(|l| l.health(&*host)).unwrap_or(0.0) > 0.0;
+                    alive.then(|| e.position(&*host).map(|p| (e.id(), p))).flatten()
+                }),
+                wet: entity.is_in_water(&*host).unwrap_or(false),
+                trident: held.as_deref() == Some("minecraft:trident"),
             },
         );
     }
@@ -717,6 +746,33 @@ pub fn tick(host: &mut dyn ServerHost) {
                 m.sized = true;
             }
             let family = m.family;
+            // Pick a move: the family's choice from the distance to its target.
+            if m.active.is_none() {
+                if let (Some(f), Some((tid, tpos))) = (family, sn.target) {
+                    if now >= m.next_ready && !m.staggered(now) {
+                        let dist = ((tpos[0] - sn.pos[0]).powi(2) + (tpos[2] - sn.pos[2]).powi(2)).sqrt();
+                        if dist <= moves::DECIDE_RANGE && (tpos[1] - sn.pos[1]).abs() <= 2.0 {
+                            let roll = s.rng.get_or_insert_with(|| Rng::new(now as u64)).f() as f32;
+                            let Some(m) = s.mobs.get_mut(&id) else { continue };
+                            match moves::choose(f, dist, roll, now >= m.grab_ready, sn.trident) {
+                                Some(mv) => {
+                                    let mut stretch = f.slowness();
+                                    if f == Family::Drowned && sn.wet {
+                                        stretch *= 0.8;
+                                    }
+                                    if sn.baby {
+                                        stretch *= 0.75;
+                                    }
+                                    m.active = Some(Active::new(mv, now, yaw_towards(sn.pos, tpos), tid, stretch));
+                                }
+                                // Nothing from here: think again in half a second.
+                                None => m.next_ready = now + 10,
+                            }
+                        }
+                    }
+                }
+            }
+            let Some(m) = s.mobs.get_mut(&id) else { continue };
             let Some(mut a) = m.active.take() else { continue };
             let mv = moves::get(a.mv);
             if a.blade.is_none() {
@@ -726,6 +782,14 @@ pub fn tick(host: &mut dyn ServerHost) {
             let reach = Reach { blade: f64::from(a.blade.unwrap_or(0.0)), along: mv.item_pitch != 0.0 && a.blade.unwrap_or(0.0) > 0.0 };
             let t1 = a.t(now);
             let t0 = a.t(now - 1).max(0.0);
+            // Through most of the wind-up it keeps turning to its target; then it commits.
+            a.aim = None;
+            if !matches!(a.mv, MoveId::Stagger | MoveId::Hold) && t1 < mv.strike_at() - 3.0 {
+                if let Some((_, tpos)) = sn.target {
+                    a.facing = yaw_towards(sn.pos, tpos);
+                    a.aim = Some(tpos);
+                }
+            }
             let scale_ = if sn.baby { 0.5 } else { 1.0 };
             let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_ };
             let eye = add(sn.pos, [0.0, 1.6 * scale_, 0.0]);
@@ -744,7 +808,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 a.sounded = 2;
                 s.sounds.push(Sound::At { pos: eye, sound: "minecraft:entity.player.attack.sweep", volume: 0.7, pitch: 0.65 });
             }
-            if !a.lunged && mv.lunge > 0.0 && t1 >= mv.strike_at() {
+            if !a.lunged && mv.lunge > 0.0 && t1 >= mv.strike_at() - 2.0 {
                 a.lunged = true;
                 lunges.push((sn.entity, scale(frame.forward(), mv.lunge)));
             }
@@ -882,9 +946,10 @@ pub fn tick(host: &mut dyn ServerHost) {
         }
         // Who needs to hear about which move.
         for (&id, m) in s.mobs.iter_mut() {
-            let current = m.active.as_ref().map(|a| (a.mv as u8, a.start));
-            let current_or_none = current.unwrap_or((0, 0));
-            if m.sent.unwrap_or((0, 0)) == current_or_none {
+            // Facing in 4-degree steps, so a tracking wind-up keeps the client's pose turned.
+            let current = m.active.as_ref().map(|a| (a.mv as u8, a.start, (a.facing / 4.0).round() as i32));
+            let current_or_none = current.unwrap_or((0, 0, 0));
+            if m.sent.unwrap_or((0, 0, 0)) == current_or_none {
                 continue;
             }
             m.sent = Some(current_or_none);
@@ -1035,39 +1100,15 @@ pub fn worn(host: &dyn mod_api::Host, entity: EntityRef) -> [bool; 2] {
 
 /// What a goal wants to know about its mob this tick.
 pub struct GoalView {
-    pub active: Option<(MoveId, f32, f32)>,
-    pub ready: bool,
-    pub grab_ready: bool,
+    /// The move, its timeline tick, its facing, and the target's feet while it still tracks.
+    pub active: Option<(MoveId, f32, f32, Option<V3>)>,
 }
 
 pub fn goal_view(id: u32, kind: &str, now: i64) -> GoalView {
     let mut s = combat();
     let m = s.mobs.entry(id).or_insert_with(|| MobCombat::new(kind));
     GoalView {
-        active: m.active.as_ref().map(|a| (a.mv, a.t(now), a.facing)),
-        ready: now >= m.next_ready && !m.staggered(now),
-        grab_ready: now >= m.grab_ready,
-    }
-}
-
-pub fn goal_start(id: u32, mv: MoveId, now: i64, facing: f32, target: u32, stretch: f32) {
-    let mut s = combat();
-    if let Some(m) = s.mobs.get_mut(&id) {
-        m.active = Some(Active::new(mv, now, facing, target, stretch));
-    }
-}
-
-pub fn goal_wait(id: u32, until: i64) {
-    let mut s = combat();
-    if let Some(m) = s.mobs.get_mut(&id) {
-        m.next_ready = m.next_ready.max(until);
-    }
-}
-
-pub fn goal_face(id: u32, facing: f32) {
-    let mut s = combat();
-    if let Some(a) = s.mobs.get_mut(&id).and_then(|m| m.active.as_mut()) {
-        a.facing = facing;
+        active: m.active.as_ref().map(|a| (a.mv, a.t(now), a.facing, a.aim)),
     }
 }
 

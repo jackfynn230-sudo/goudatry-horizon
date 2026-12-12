@@ -7,7 +7,7 @@ use super::net::{self, Flash, MobMove, SelfState};
 use super::stamina;
 use crate::math::*;
 use mod_api::{
-    CalculatePlayerTurnEvent, ClientHost, EntityRef, GuiDraw, Hand, Host, KeyRegistration, MouseScrollingEvent,
+    CalculatePlayerTurnEvent, ClientHost, ClipBlock, ClipFluid, EntityRef, LevelRef, GuiDraw, Hand, Host, KeyRegistration, MouseScrollingEvent,
     MovementInputEvent, PlayerRef, Registrar, Text,
 };
 use std::collections::HashMap;
@@ -141,8 +141,28 @@ fn local(host: &dyn ClientHost) -> Option<PlayerRef> {
     host.local_player()
 }
 
+/// The client world's game time. (`EntityRef::level` is server-only; the clock works here.)
 pub fn game_time(host: &dyn ClientHost) -> Option<i64> {
-    local(host)?.entity().level(host)?.game_time(host)
+    host.clock().map(|c| c.game_time)
+}
+
+/// The level the local player is in, as the client holds it.
+fn local_level(host: &dyn ClientHost) -> Option<LevelRef> {
+    local(host)?.level(host)
+}
+
+/// Whether nothing solid stands between two points (the client's own clip; the level's
+/// line-of-sight read is server-only).
+fn clear_between(host: &dyn ClientHost, level: LevelRef, a: V3, b: V3) -> bool {
+    level.clip(host, a, b, ClipBlock::Collider, ClipFluid::None).is_none_or(|h| h.miss)
+}
+
+/// Standing on something: a short ray down from the feet meets a collider.
+fn grounded(host: &dyn ClientHost, me: EntityRef) -> bool {
+    let (Some(level), Some(p)) = (local_level(host), me.position(host)) else { return false };
+    level
+        .clip(host, add(p, [0.0, 0.05, 0.0]), sub(p, [0.0, 0.2, 0.0]), ClipBlock::Collider, ClipFluid::None)
+        .is_some_and(|h| !h.miss)
 }
 
 fn item_id(host: &dyn Host, player: PlayerRef, hand: Hand) -> Option<String> {
@@ -286,6 +306,9 @@ pub fn tick(host: &mut dyn ClientHost) {
             c.lock = None;
         } else if let (Some(eye), Some(rot)) = (eye, rot) {
             c.lock = pick_target(&*host, me, eye, rot[0], None, 0);
+            if c.lock.is_none() {
+                let _ = host.show_action_bar(Text::literal("No target to lock on to"));
+            }
             c.blind = 0;
             c.set_yaw = None;
         }
@@ -295,7 +318,7 @@ pub fn tick(host: &mut dyn ClientHost) {
         let aim = target.and_then(|e| aim_point(&*host, e));
         match (target, aim) {
             (Some(t), Some(aim)) if len(sub(aim, eye)) < LOCK_BREAK => {
-                let seen = me.level(&*host).and_then(|l| l.line_of_sight(&*host, eye, aim)).unwrap_or(true);
+                let seen = local_level(&*host).is_none_or(|l| clear_between(&*host, l, eye, aim));
                 c.blind = if seen { 0 } else { c.blind + 1 };
                 if c.blind > LOCK_BLIND {
                     c.lock = None;
@@ -335,8 +358,8 @@ fn is_melee(id: &str) -> bool {
 
 /// The target to lock: inside the cone nearest the crosshair (hostiles first); or, switching
 /// from `from`, the nearest one on side `dir` (+1 right, -1 left) of it.
-fn pick_target(host: &dyn Host, me: EntityRef, eye: V3, yaw: f32, from: Option<EntityRef>, dir: i32) -> Option<u32> {
-    let level = me.level(host)?;
+fn pick_target(host: &dyn ClientHost, me: EntityRef, eye: V3, yaw: f32, from: Option<EntityRef>, dir: i32) -> Option<u32> {
+    let level = local_level(host)?;
     let r = LOCK_RANGE;
     let list = level.entities_in(host, sub(eye, [r, r, r]), add(eye, [r, r, r]))?;
     let base = from.and_then(|f| aim_point(host, f)).map_or(yaw, |p| yaw_to(eye, p));
@@ -354,7 +377,7 @@ fn pick_target(host: &dyn Host, me: EntityRef, eye: V3, yaw: f32, from: Option<E
         if d > r {
             continue;
         }
-        if !level.line_of_sight(host, eye, aim).unwrap_or(true) {
+        if !clear_between(host, level, eye, aim) {
             continue;
         }
         let off = f64::from(wrap(yaw_to(eye, aim) - base));
@@ -447,7 +470,7 @@ fn try_roll(host: &dyn ClientHost, c: &mut Client, key: usize) {
     }
     let Some(player) = local(host) else { return };
     let me = player.entity();
-    if !me.on_ground(host).unwrap_or(false) {
+    if !grounded(host, me) {
         return;
     }
     let Some(rot) = me.rotation(host) else { return };

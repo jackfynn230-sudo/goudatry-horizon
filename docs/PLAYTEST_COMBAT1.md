@@ -25,6 +25,8 @@ too slow or too fast: all of it is tunable.
 
 ## 2. Dodge roll
 
+- [ ] Hold sprint and run: the green bar **drains**, and refills a moment after you stop (the first play-test only drained when punching).
+
 - [ ] Double-tap **S**, **A** or **D**: you dash about 3 blocks that way, and the bar drops by a fifth.
 - [ ] Double-tap **W** without lock-on: vanilla sprint, no roll.
 - [ ] Roll through a zombie's swipe as it lands: no damage.
@@ -47,8 +49,12 @@ too slow or too fast: all of it is tunable.
   - [ ] you get far away;
   - [ ] it stays behind a wall for over a second.
 - [ ] Controls: **Lock on** is listed under **GoudaTry** and can be rebound.
+- [ ] Middle mouse with nothing in front of you: the action bar says **No target to lock on to**.
 
 ## 4. Zombie moves (plain zombie)
+
+- [ ] Let a zombie reach you in Survival: its swings **hurt you**, and the injury panel marks the
+  part they hit (the first play-test took no damage).
 
 Stand still in front of a zombie in third person (**F5**) and watch several attacks.
 
@@ -62,7 +68,7 @@ Stand still in front of a zombie in third person (**F5**) and watch several atta
   - [ ] it brings them down hard;
   - [ ] the hit lands harder than a swipe.
 - [ ] **Grab:**
-  - [ ] from a few blocks away it pulls its arms back;
+  - [ ] from about two blocks away it pulls its arms back;
   - [ ] its body flushes red, a red diamond pulses over its head, and a bell rings;
   - [ ] it lunges forward with both arms.
 - [ ] **Caught by the grab:**
@@ -144,3 +150,8 @@ Stand still in front of a zombie in third person (**F5**) and watch several atta
 - [ ] Each player's stamina is their own.
 - [ ] With a **shader pack** on: ribbons, flashes, diamonds and redrawn zombies all draw, and none of
   them shows a square sprite.
+
+## 9. Injury first person (play-test 1 fixes)
+
+- [ ] Get a wound on your right forearm (`/injury wound right_forearm slash`): the first-person arm sits where vanilla's does, not low in the corner.
+- [ ] Punch a zombie bare-handed several times: blood coats the **whole** fist, on all four sides and the knuckles. Each punch takes it a little further up the forearm. Look at it in first person and in **F5**.

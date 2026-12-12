@@ -4,7 +4,7 @@ The design is [COMBAT_DESIGN.md](COMBAT_DESIGN.md); Jack's pass 1 answers are in
 decisions" table. This page records what pass 1 built, the numbers it starts from, and what it
 leaves for later. The play-test steps are in [PLAYTEST_COMBAT1.md](PLAYTEST_COMBAT1.md).
 
-Build: GTmod `native-11cd443-b784a2f0728f` (Dec 12). Not play-tested yet.
+Build: GTmod `native-11cd443-b784a2f0728f` (Dec 12). Play-test 1 fixes built; second play-test pending.
 
 ## Files
 
@@ -123,17 +123,39 @@ Edited outside `src/combat/`:
 
 ### The zombie family's movesets
 
-The moves are goals at priority 0, above vanilla's melee goal. They hold MOVE and LOOK from the
-wind-up to the end of the recovery. Between moves, vanilla's goal chases. Its own melee hits are
-cancelled in `living_incoming_damage`, so only the arcs hurt.
+`server::tick` picks the move. Every tick, for each family mob that is ready, it reads the mob's
+target and measures the distance from feet to feet, then chooses from the table below. A goal
+only sees other entities through the mob tick's snapshot, so it can't do this itself. The goal
+(priority 0, above vanilla's melee goal) then runs the move:
+
+- During the wind-up, until 3 ticks before the strike, the mob keeps turning to its target and
+  walks in to striking distance.
+- It then commits to that facing. The goal holds MOVE and LOOK from the wind-up to the end of the
+  recovery.
+
+Between moves, vanilla's goal chases. Its own melee hits are cancelled in `living_incoming_damage`,
+so only the arcs hurt.
+
+**Ranges are measured** (Dec 12 fix). Each range's far end is what the arc plus its lunge
+really reaches: about 1.0 block for an arm, 2.5 for a trident. The first ranges went out to 2.6
+and 5 blocks, so a zombie standing at range swung at the air. The test
+`every_move_reaches_its_range` keeps them honest.
+
+| Move | Chosen from (blocks) |
+| --- | --- |
+| Swipe | 0 to 1.4 (backhand to 1.3) |
+| Slam | 0 to 1.5 |
+| Grab | 1.3 to 2.6 |
+| Thrust | 1.0 to 2.3 |
+| Flail | 0 to 1.4 |
 
 | Move | Wind-up (ticks) | Hits | Notes |
 | --- | --- | --- | --- |
 | Swipe | 14 | right arm, 14-18 | 1.0x attack damage; 40% chance to chain a backhand swipe (fast, 8-11) |
 | Slam | 22 | both arms, 22-26 | 1.6x, heavy poise, blunt, doubles the block cost |
-| Grab | 16 | both arms, 16-22, lunges | unblockable, red flash and a bell; from 2 to 5 blocks; 6 s cooldown |
+| Grab | 16 | both arms, 16-22, lunges | unblockable, red flash and a bell; lunges in from 1.3 to 2.6 blocks; 6 s cooldown |
 | Hold | — | bite at tick 30 | pins about 1.5 s, then bites (stab, bleeding); 8 taps of movement or jump break free and stagger the zombie |
-| Thrust (drowned with a trident) | 16 | right arm, 16-19 | 1.5x, stab, reach 3.6 |
+| Thrust (drowned with a trident) | 16 | right arm, 16-19 | 1.5x, stab, reach about 2.5 |
 | Flail (zombie villager) | 12 | three hits, 12-27 | fast, 0.6x each, instead of the slam |
 
 - **Husk:** its moves take 15% longer, it hits 15% harder, and its bite drains hunger.
@@ -183,9 +205,32 @@ cancelled in `living_incoming_damage`, so only the arcs hurt.
 - **Late joiners:** a player who comes into range mid-move sees it from the next move.
 - **Shields** take no durability damage (see Block and parry).
 
+## Play-test 1 fixes (Dec 12)
+
+Jack's first play-test, and what each problem turned out to be:
+
+- **Zombies and husks did no damage.** The goal picked moves from the goal's snapshot view and
+  the ranges were too long, so arcs swept empty air. Fixed by moving the choice into
+  `server::tick` and measuring the ranges (see the moveset section above).
+- **Rolls, lock-on and every telegraph did nothing on the client.** The client used three
+  server-only reads: `EntityRef::level`, `EntityRef::on_ground` and `LevelRef::line_of_sight`.
+  Each read answered None on the client, so:
+  - the game time was always missing, which stopped every telegraph and the move poses;
+  - the roll's ground check always failed;
+  - lock-on never found a level.
+
+  The client now uses `host.clock()` for game time and `PlayerRef::level` (both sides) for the
+  level. Sight and ground checks are a `LevelRef::clip` ray. Lock-on now says
+  "No target to lock on to" on the action bar when nothing qualifies.
+- **Sprinting didn't drain stamina.** As well as the server's sprint flag, moving on the ground
+  faster than a walk (0.25 to 1 block a tick) now counts as sprinting.
+- **The first-person arm sat low when the injury system drew it.** The fixes are in
+  `injury::visuals`; see `PHASE_VISUALS.md`.
+- **Fist blood stayed on one face.** Also fixed in `injury::visuals`; see `PHASE_VISUALS.md`.
+
 ## Checks run
 
-- `cargo check` and `cargo test --lib` pass on the Dec 6 SDK: 54 tests, 25 of them combat.
+- `cargo check` and `cargo test --lib` pass on the Dec 6 SDK: 56 tests (54 at first build; the play-test fixes added the reach and fist-blood tests).
   - The combat tests cover the stamina, poise and guard numbers and the move timelines.
   - They also cover the arm maths: rest pose at shoulder height, the swipe crossing right to left,
     the slam coming down, and a body in front hit while one behind is not.

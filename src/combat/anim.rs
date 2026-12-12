@@ -217,6 +217,30 @@ mod tests {
 
     const SOUTH: Frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: 1.0 };
 
+    /// Every move reaches the far end of the range it is chosen from: its arc, plus the ground
+    /// its lunge covers (a push of v blocks a tick slides about 2.1 v on the ground).
+    #[test]
+    fn every_move_reaches_its_range() {
+        use super::super::moves::MoveId::*;
+        for id in [Swipe, SwipeBack, Slam, Grab, Thrust, Flail] {
+            let m = moves::get(id);
+            let blades: &[f64] = if id == Thrust { &[24.0] } else { &[0.0, 13.0] };
+            for &blade in blades {
+                let r = Reach { blade, along: m.item_pitch != 0.0 && blade > 0.0 };
+                let mut reach = 0.0;
+                for i in 0..80 {
+                    let d = f64::from(i) * 0.05;
+                    let bx = [[-0.3, 64.0, d - 0.3], [0.3, 65.8, d + 0.3]];
+                    if m.windows.iter().any(|w| first_contact(&sweep(m, w, w.from, w.to, &SOUTH, r), bx, 0.1).is_some()) {
+                        reach = d;
+                    }
+                }
+                let total = reach + m.lunge * 2.1;
+                assert!(total + 0.05 >= m.range.1, "{id:?} blade {blade}: reaches {total:.2}, chosen up to {}", m.range.1);
+            }
+        }
+    }
+
     #[test]
     fn rest_arms_reach_forward_at_shoulder_height() {
         let r = limb(&SOUTH, &REST, true, Reach::BARE);

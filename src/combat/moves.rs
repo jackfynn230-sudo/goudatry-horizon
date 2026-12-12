@@ -257,8 +257,8 @@ pub static SWIPE: Move = Move {
     unblockable: false,
     grab: false,
     kind: StrikeKind::Blunt,
-    range: (0.0, 2.6),
-    lunge: 0.12,
+    range: (0.0, 1.4),
+    lunge: 0.25,
     item_pitch: 0.0,
 };
 pub static SWIPE_BACK: Move = Move {
@@ -272,8 +272,8 @@ pub static SWIPE_BACK: Move = Move {
     unblockable: false,
     grab: false,
     kind: StrikeKind::Blunt,
-    range: (0.0, 2.8),
-    lunge: 0.1,
+    range: (0.0, 1.3),
+    lunge: 0.2,
     item_pitch: 0.0,
 };
 pub static SLAM: Move = Move {
@@ -287,8 +287,8 @@ pub static SLAM: Move = Move {
     unblockable: false,
     grab: false,
     kind: StrikeKind::Blunt,
-    range: (0.0, 2.4),
-    lunge: 0.08,
+    range: (0.0, 1.5),
+    lunge: 0.2,
     item_pitch: 0.0,
 };
 pub static GRAB: Move = Move {
@@ -302,8 +302,8 @@ pub static GRAB: Move = Move {
     unblockable: true,
     grab: true,
     kind: StrikeKind::Stab,
-    range: (2.0, 5.0),
-    lunge: 0.55,
+    range: (1.3, 2.6),
+    lunge: 0.8,
     item_pitch: 0.0,
 };
 pub static HOLD: Move = Move {
@@ -332,8 +332,8 @@ pub static THRUST: Move = Move {
     unblockable: false,
     grab: false,
     kind: StrikeKind::Stab,
-    range: (1.5, 3.6),
-    lunge: 0.2,
+    range: (1.0, 2.3),
+    lunge: 0.25,
     item_pitch: -1.57,
 };
 pub static FLAIL: Move = Move {
@@ -347,8 +347,8 @@ pub static FLAIL: Move = Move {
     unblockable: false,
     grab: false,
     kind: StrikeKind::Blunt,
-    range: (0.0, 2.5),
-    lunge: 0.06,
+    range: (0.0, 1.4),
+    lunge: 0.2,
     item_pitch: 0.0,
 };
 pub static STAGGER: Move = Move {
@@ -449,6 +449,9 @@ impl Family {
 
 /// What a family member picks at `dist` from its target: `roll` is a uniform draw 0..1,
 /// `grab_ready` whether its grab cooldown is over, `trident` whether it holds one.
+/// How far (horizontally, feet to feet) a family mob looks for a move: the grab's far end.
+pub const DECIDE_RANGE: f64 = 2.6;
+
 pub fn choose(family: Family, dist: f64, roll: f32, grab_ready: bool, trident: bool) -> Option<MoveId> {
     let in_range = |m: &Move| dist >= m.range.0 && dist <= m.range.1;
     if family == Family::Drowned && trident && in_range(&THRUST) && roll < 0.55 {
@@ -505,12 +508,13 @@ mod tests {
 
     #[test]
     fn choices_follow_distance() {
-        assert_eq!(choose(Family::Zombie, 4.0, 0.1, true, false), Some(MoveId::Grab));
-        assert_eq!(choose(Family::Zombie, 4.0, 0.5, true, false), None);
-        assert_eq!(choose(Family::Zombie, 4.0, 0.1, false, false), None);
-        assert_eq!(choose(Family::Zombie, 1.5, 0.3, false, false), Some(MoveId::Swipe));
-        assert_eq!(choose(Family::Zombie, 1.5, 0.9, false, false), Some(MoveId::Slam));
-        assert_eq!(choose(Family::Villager, 1.5, 0.9, false, false), Some(MoveId::Flail));
-        assert_eq!(choose(Family::Drowned, 3.0, 0.2, false, true), Some(MoveId::Thrust));
+        assert_eq!(choose(Family::Zombie, 2.2, 0.1, true, false), Some(MoveId::Grab));
+        assert_eq!(choose(Family::Zombie, 2.2, 0.5, true, false), None);
+        assert_eq!(choose(Family::Zombie, 2.2, 0.1, false, false), None);
+        assert_eq!(choose(Family::Zombie, 3.5, 0.1, true, false), None);
+        assert_eq!(choose(Family::Zombie, 1.0, 0.3, false, false), Some(MoveId::Swipe));
+        assert_eq!(choose(Family::Zombie, 1.0, 0.9, false, false), Some(MoveId::Slam));
+        assert_eq!(choose(Family::Villager, 1.0, 0.9, false, false), Some(MoveId::Flail));
+        assert_eq!(choose(Family::Drowned, 2.0, 0.2, false, true), Some(MoveId::Thrust));
     }
 }

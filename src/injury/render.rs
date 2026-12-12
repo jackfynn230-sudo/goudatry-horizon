@@ -633,11 +633,12 @@ pub fn arm(host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> Flow {
     if !body.missing(upper) {
         let (sprite, slim) = host.local_player_arm_skin().map_or((FALLBACK_SKIN.to_string(), false), |(s, sl)| (s.to_string(), sl));
         let draw = &mut *event.draw;
-        if !draw_piece(draw, Piece::Stump(lower, slim), PartPose::ZERO, &sprite) {
-            draw_piece(draw, Piece::Stump(lower, slim), PartPose::ZERO, FALLBACK_SKIN);
+        let pose = super::visuals::first_person_arm_pose(event.left, slim);
+        if !draw_piece(draw, Piece::Stump(lower, slim), pose, &sprite) {
+            draw_piece(draw, Piece::Stump(lower, slim), pose, FALLBACK_SKIN);
         }
         let open = body.open_stump_mask() & bit(lower) != 0;
-        draw_piece(draw, Piece::Cut(lower, slim, open), PartPose::ZERO, STUMP_SHEET);
+        draw_piece(draw, Piece::Cut(lower, slim, open), pose, STUMP_SHEET);
     }
     Flow::Cancel
 }

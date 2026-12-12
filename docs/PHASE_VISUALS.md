@@ -113,6 +113,10 @@ Stains stay visible, drawn over the armour.
 
 **First person.** `visuals::arm` draws the local arm with its holes, overlay, dressings and elbow bend. There is no shoulder hang in first person.
 
+The arm is posed as vanilla's first-person arm is: at its shoulder pivot (x ±5 texels, y 2, or 2.5 for slim arms), tipped 0.1 rad outwards (`visuals::first_person_arm_pose`; the stump uses it too). The `render_arm` pose stack starts at the model's origin. Before this fix the arm was drawn at zero and sat low and too far in (Jack's play-test, Dec 12).
+
+**Fist blood wraps the hand.** Each bloody bare-fisted punch leaves a smear at the hand end, and a splat stays on its own face. So `paint::paint_fist_coat` also paints a ragged band all the way round the hand end: on the four sides and the knuckles. The band climbs the forearm with every punch, up to 4.5 texels, with an odd drip higher. Its colour and drying follow the newest punch.
+
 ## Commands
 
 - `/injury wound <part> <kind> [damage]`:

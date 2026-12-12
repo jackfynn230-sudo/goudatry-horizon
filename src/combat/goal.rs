@@ -1,12 +1,12 @@
-//! The mob goals. The zombie family's `Attack` picks a move when its target is in range and holds
-//! the MOVE and LOOK locks through wind-up, strike and recovery (and through a stagger), above
+//! The mob goals. The zombie family's `Attack` runs the move the server picked and holds the
+//! MOVE and LOOK locks through wind-up, strike and recovery (and through a stagger), above
 //! vanilla's melee goal. Other hostiles get `Staggered`, which only holds them still while their
 //! poise is broken. The goals decide; `server::tick` sweeps the arcs and writes to the world.
 
-use super::moves::{self, Family, MoveId};
+use super::moves::{Family, MoveId};
 use super::server;
 use crate::math::*;
-use mod_api::{EntityPart, Goal, GoalContext, GoalFlags, GoalRegistrar, Hand, RandomSource};
+use mod_api::{EntityPart, Goal, GoalContext, GoalFlags, GoalRegistrar};
 
 /// Above every vanilla goal of these mobs (a drowned's go-to-water goal is 1).
 const PRIORITY: i32 = 0;
@@ -38,20 +38,13 @@ fn game_time(cx: &GoalContext<'_>) -> i64 {
     cx.mob().entity().level(host).and_then(|l| l.game_time(host)).unwrap_or_else(|| server::combat().now + 1)
 }
 
+/// Carries out the move the server picked (`server::tick` decides from the distance to the
+/// target, with the full world to read; a goal only sees other entities through the tick's
+/// snapshot). Holds MOVE and LOOK from the wind-up to the end of the recovery.
 pub struct Attack {
+    #[allow(dead_code)]
     family: Family,
     kind: String,
-}
-
-impl Attack {
-    fn target_at(cx: &GoalContext<'_>) -> Option<(u32, V3, V3)> {
-        let host = cx.host();
-        let target = cx.mob().target(host)?;
-        let e = target.entity();
-        let pos = e.position(host)?;
-        let eye = e.eye_position(host).unwrap_or(add(pos, [0.0, 1.6, 0.0]));
-        Some((e.id(), pos, eye))
-    }
 }
 
 impl Goal for Attack {
@@ -71,47 +64,12 @@ impl Goal for Attack {
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
         let id = cx.mob().entity().id();
         let now = game_time(cx);
-        let view = server::goal_view(id, &self.kind, now);
-        if view.active.is_some() {
-            return true;
-        }
-        if !view.ready {
-            return false;
-        }
-        let host = cx.host();
-        let Some(pos) = cx.mob().entity().position(host) else { return false };
-        let Some((target, tpos, _)) = Self::target_at(cx) else { return false };
-        let dist = ((tpos[0] - pos[0]).powi(2) + (tpos[2] - pos[2]).powi(2)).sqrt();
-        if dist > 5.5 || (tpos[1] - pos[1]).abs() > 2.5 {
-            return false;
-        }
-        let living = host.living(cx.mob().entity());
-        let trident = living
-            .and_then(|l| l.hand_item(host, Hand::Main))
-            .is_some_and(|st| st.count() > 0 && st.item().id(host) == "minecraft:trident");
-        let baby = living.and_then(|l| l.baby(host)).unwrap_or(false);
-        let wet = cx.mob().entity().is_in_water(host).unwrap_or(false);
-        let roll = cx.random().next_float();
-        let Some(mv) = moves::choose(self.family, dist, roll, view.grab_ready, trident) else {
-            // Nothing from here: think again in half a second.
-            server::goal_wait(id, now + 10);
-            return false;
-        };
-        let mut stretch = self.family.slowness();
-        if self.family == Family::Drowned && wet {
-            stretch *= 0.8;
-        }
-        if baby {
-            stretch *= 0.75;
-        }
-        server::goal_start(id, mv, now, server::yaw_to(pos, tpos), target, stretch);
-        true
+        // Also registers the mob with the server's registry on its first call.
+        server::goal_view(id, &self.kind, now).active.is_some()
     }
 
     fn can_continue(&mut self, cx: &mut GoalContext<'_>) -> bool {
-        let id = cx.mob().entity().id();
-        let now = game_time(cx);
-        server::goal_view(id, &self.kind, now).active.is_some()
+        self.can_use(cx)
     }
 
     fn start(&mut self, cx: &mut GoalContext<'_>) {
@@ -121,23 +79,23 @@ impl Goal for Attack {
     fn tick(&mut self, cx: &mut GoalContext<'_>) {
         let id = cx.mob().entity().id();
         let now = game_time(cx);
-        let Some((mv, t, facing)) = server::goal_view(id, &self.kind, now).active else { return };
-        cx.stop_navigation();
+        let Some((mv, _t, facing, aim)) = server::goal_view(id, &self.kind, now).active else { return };
         let host = cx.host();
         let Some(pos) = cx.mob().entity().position(host) else { return };
-        let m = moves::get(mv);
-        // Track the target through most of the wind-up, then commit.
-        let tracking = !matches!(mv, MoveId::Stagger | MoveId::Hold) && t < m.strike_at() - 3.0;
-        if tracking {
-            if let Some((_, tpos, teye)) = Self::target_at(cx) {
-                server::goal_face(id, server::yaw_to(pos, tpos));
-                cx.look_at(teye);
-                return;
+        if let (Some(aim), false) = (aim, matches!(mv, MoveId::Stagger | MoveId::Hold)) {
+            // Still tracking: close in to striking distance, eyes on the target.
+            let dist = ((aim[0] - pos[0]).powi(2) + (aim[2] - pos[2]).powi(2)).sqrt();
+            if dist > 0.9 {
+                cx.move_to(aim, 1.0);
+            } else {
+                cx.stop_navigation();
             }
+            cx.look_at(add(aim, [0.0, 1.5, 0.0]));
+            return;
         }
+        cx.stop_navigation();
         let y = f64::from(facing).to_radians();
-        let ahead = [pos[0] - y.sin() * 3.0, pos[1] + 1.5, pos[2] + y.cos() * 3.0];
-        cx.look_at(ahead);
+        cx.look_at([pos[0] - y.sin() * 3.0, pos[1] + 1.5, pos[2] + y.cos() * 3.0]);
     }
 }
 
@@ -161,7 +119,7 @@ impl Goal for Staggered {
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
         let id = cx.mob().entity().id();
         let now = game_time(cx);
-        matches!(server::goal_view(id, &self.kind, now).active, Some((MoveId::Stagger, _, _)))
+        matches!(server::goal_view(id, &self.kind, now).active, Some((MoveId::Stagger, _, _, _)))
     }
     fn start(&mut self, cx: &mut GoalContext<'_>) {
         cx.stop_navigation();

@@ -857,8 +857,17 @@ pub fn arm(host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> bool {
     let draw = &mut *event.draw;
     let partial = draw.partial();
     let time = draw.game_time();
-    draw_part(draw, id, part, PartPose::ZERO, true, &sprite, slim, cov, worn, partial, time, true);
+    draw_part(draw, id, part, first_person_arm_pose(event.left, slim), true, &sprite, slim, cov, worn, partial, time, true);
     true
+}
+
+/// Vanilla's first-person arm pose (`AvatarRenderer.renderHand`: the arm's reset pose, at its
+/// shoulder pivot, tipped 0.1 rad outwards). The hook's pose stack starts at the model's origin,
+/// so the pivot has to come from here; at zero the arm sat low and too far in (Jack's
+/// play-test, Dec 12).
+pub fn first_person_arm_pose(left: bool, slim: bool) -> PartPose {
+    let side = if left { 1.0 } else { -1.0 };
+    PartPose::offset_and_rotation(side * 5.0, if slim { 2.5 } else { 2.0 }, 0.0, 0.0, 0.0, -side * 0.1)
 }
 
 /// For `/injury diagnostics`.
@@ -900,6 +909,36 @@ mod tests {
         let place = HitPlace { site: Some(Site { face: Face::Front, u: 128, v: 128 }), seed: 77 };
         body.injure(&tissue, 20.0, Impact::Sharp, Some(MarkKind::Slash), Some(Region::RightForearm), 0.0, place);
         body
+    }
+
+    /// Bloody punches coat the fist on every side and the knuckles, not just the face hit.
+    #[test]
+    fn fist_blood_wraps_the_whole_hand() {
+        use crate::injury::stains::{self, Striker};
+        struct Half;
+        impl stains::Roll for Half {
+            fn f(&mut self) -> f64 {
+                0.5
+            }
+        }
+        let mut body = Body::fresh(1);
+        for _ in 0..3 {
+            stains::struck_bleeder(&mut body, Striker::Fists, 5.0, crate::injury::body::RED_BLOOD, &mut Half, 0);
+        }
+        let faces = faces(false);
+        let canvas = paint::paint(&body, &faces, false, 0, false, 1, 20);
+        for face in [Face::Front, Face::Back, Face::NegX, Face::PosX, Face::Bottom] {
+            let m = faces[&Region::RightForearm].iter().find(|m| m.face == face).copied().unwrap();
+            let t = m.texels();
+            let mut painted = 0;
+            for y in t[1]..t[3] {
+                for x in t[0]..t[2] {
+                    let k = (((y + paint::W as i32) as usize) * paint::W + x as usize) * 4;
+                    painted += usize::from(canvas.px[k + 3] > 0);
+                }
+            }
+            assert!(painted > 4, "{face:?} of the fist has no blood ({painted} texels)");
+        }
     }
 
     #[test]
