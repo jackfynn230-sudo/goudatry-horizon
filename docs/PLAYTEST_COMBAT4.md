@@ -1,6 +1,6 @@
 # Play-test: combat pass 4 (other hostiles)
 
-Build: GTmod `BUILD_ID`. Creative is fine for spawning, but test the hits in Survival.
+Build: GTmod `native-11cd443-ef5fda53918e`. Creative is fine for spawning, but test the hits in Survival.
 
 ## 1. Spiders
 - [ ] A spider bites with a short lunge. Its head dips and its front legs lift a little, and the
