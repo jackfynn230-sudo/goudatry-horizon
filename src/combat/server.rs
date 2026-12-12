@@ -11,6 +11,7 @@ use super::contact::{self, StrikeContact, StrikeKind};
 use super::defense::{self, Defense, Guard};
 use super::moves::{self, Family, MoveId};
 use super::net::{self, Flash, MobMove, MobMoves, SelfState};
+use super::pmoves;
 use super::poise::{self, Poise};
 use super::stamina::{self, Stamina};
 use crate::math::*;
@@ -78,6 +79,8 @@ pub struct PlayerCombat {
     pub swing: Option<pswing::Swing>,
     pending: Vec<pswing::Input>,
     sent_swing: Option<(u8, i64, i32, bool)>,
+    /// The last light swing that ended: its class, its move and when (a combo carries on).
+    last_combo: Option<(pmoves::Class, MoveId, i64)>,
 }
 
 impl PlayerCombat {
@@ -102,6 +105,7 @@ impl PlayerCombat {
             swing: None,
             pending: Vec::new(),
             sent_swing: None,
+            last_combo: None,
         }
     }
     fn busy(&self, now: i64) -> bool {
@@ -1030,7 +1034,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 }
             }
             let scale_ = if sn.baby { 0.5 } else { family.map_or(1.0, Family::render_scale) };
-            let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_, drop: a.drop };
+            let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_, drop: a.drop, aim: 0.0 };
             let eye = add(sn.pos, [0.0, 1.6 * scale_, 0.0]);
             // Cues: the growl as the wind-up starts, a bell for an unblockable one, the whoosh.
             if a.sounded == 0 && a.mv != MoveId::Stagger && a.mv != MoveId::Hold {
@@ -1369,6 +1373,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     mark_z: a.mark.map_or(0.0, |p| p[2]),
                     hold: 0.0,
                     gear: String::new(),
+                    chain: false,
                 },
                 None => MobMove { entity: id as i32, ..MobMove::default() },
             };
@@ -1564,6 +1569,11 @@ fn land(host: &mut dyn ServerHost, snaps: &[PlayerSnap], hit: Hit) {
         // Our combos are timed by the moveset, not vanilla's hurt cooldown.
         victim.set_invulnerable_time(host, 0);
         let _ = victim.hurt(host, hit.damage_type, hit.amount, attacker, attacker);
+        // Nor does it leave a mob invulnerable: how fast a weapon swings sets how often it hits
+        // (pass 3), and the next arc, a second player's or a quake isn't swallowed.
+        if !snaps.iter().any(|sn| sn.entity.id() == hit.victim) {
+            victim.set_invulnerable_time(host, 0);
+        }
         contact::clear(hit.victim);
         combat().ours = None;
     }

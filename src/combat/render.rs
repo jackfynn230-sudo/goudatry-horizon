@@ -573,7 +573,9 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         // Babies aren't redrawn (and a client can't read another mob's age), so this is a grown one.
         let size = if player { super::pmoves::PLAYER_SCALE } else { Family::of(&kind).map_or(1.0, Family::render_scale) };
         let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * partial;
-        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size, drop: seen.mv.drop };
+        // A player's swing is aimed whole, about the shoulders (`Frame::aim`); a mob's arms drop.
+        let (drop, aim) = if player { (0.0, f64::from(seen.mv.drop)) } else { (seen.mv.drop, 0.0) };
+        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size, drop, aim };
         let blade = f64::from(seen.mv.blade);
         let reach = if player { super::pmoves::reach(mv, &seen.mv.held, seen.mv.blade) } else { Reach::new(blade, mv.item_pitch != 0.0 && blade > 0.0) };
         let glow = if mv.unblockable {
@@ -815,15 +817,8 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
     let Some(seen) = player_move(m.id) else { return false };
     let Some((mv_id, t)) = move_t(host, &seen, m.partial) else { return false };
     let mv = moves::get(mv_id);
-    let w = match mv_id {
-        MoveId::PRoll => 1.0,
-        MoveId::PGuard => {
-            let k = (t / pmoves::GUARD_HOLD).clamp(0.0, 1.0);
-            k * k * (3.0 - 2.0 * k)
-        }
-        _ => anim::blend_weight(t, mv.length()),
-    };
-    let mut pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, seen.mv.drop), w);
+    let w = player_weight(mv_id, t, seen.mv.chain);
+    let mut pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, 0.0), w);
     // Walking with the guard up (or out of a swing's recovery): the legs walk, as vanilla's do.
     if !pmoves::committed(mv_id, t) && mv_id != MoveId::PRoll && m.walk_speed > 0.02 {
         let swing = (m.walk_position * 0.6662).cos() * 1.4 * m.walk_speed.min(1.0);
@@ -833,7 +828,8 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
         pose.left_leg = walk(pose.left_leg, -swing);
     }
     let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * m.partial;
-    let frame = Frame { feet: [0.0; 3], yaw_deg: f64::from(facing), scale: PLAYER_SCALE, drop: 0.0 };
+    let aim = seen.mv.drop * w;
+    let frame = Frame { feet: [0.0; 3], yaw_deg: f64::from(facing), scale: PLAYER_SCALE, drop: 0.0, aim: f64::from(aim) };
     let mut joints = anim::player_rig(&frame, &pose).to_vec();
     if mv_id == MoveId::PRoll {
         let centre = [0.0, 0.5, 0.0];
@@ -867,8 +863,9 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
             draw.scale([1.0, -1.0, -1.0]);
             draw.scale([PLAYER_SCALE as f32; 3]);
             draw.translate([0.0, -1.501, 0.0]);
-            let drop = seen.mv.drop;
-            held_in_hand(draw, &pose, &|s| player_pose(mv_id, s, drop), mv, t, w, &seen.mv.held, seen.mv.blade, &stack, m.id);
+            aim_upper(draw, aim);
+            let chain = seen.mv.chain;
+            held_in_hand(draw, &pose, &|s| player_pose(mv_id, s, chain), mv, t, w, &seen.mv.held, seen.mv.blade, &stack, m.id);
         }
     }
     draw.pop();
@@ -896,7 +893,10 @@ fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, pose_at: &dy
     // The edge's turn about the blade, as the blade will point (applied outside the tilt).
     if pmoves::edged(item) && blade > 0.0 {
         let tilt = anim::HELD_TILT + f64::from(turn);
-        let roll = anim::edge_roll(pose_at, t, f64::from(blade), tilt);
+        // Set once for the whole move, from its blow, and eased in with it: turned each frame
+        // it would spin in the hand as the swing changed direction.
+        let at = mv.windows.first().map_or(t, |win| (win.from + win.to) * 0.5);
+        let roll = anim::edge_roll(pose_at, at, f64::from(blade), tilt) * f64::from(w);
         if roll != 0.0 {
             let d = anim::blade_dir(tilt);
             draw.rotate_about([d[0] as f32, d[1] as f32, d[2] as f32], (roll as f32).to_degrees(), grip);
@@ -905,7 +905,8 @@ fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, pose_at: &dy
     if turn != 0.0 {
         draw.rotate_about([1.0, 0.0, 0.0], turn.to_degrees(), grip);
     }
-    let wrist = mv.wrist_turn(t) * w;
+    // A backhand is held turned the whole move, turned as the swing eases in, not mid-blow.
+    let wrist = if mv.backhand.is_empty() { 0.0 } else { w };
     if wrist > 0.0 {
         draw.rotate_about([0.0, 0.0, 1.0], 180.0 * wrist, grip);
     }
@@ -916,19 +917,35 @@ fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, pose_at: &dy
     draw.pop();
 }
 
-/// A player's move pose at tick `s`, blended in from (and out to) standing.
-fn player_pose(mv_id: MoveId, s: f32, drop: f32) -> Pose {
+/// How much of a player's move pose shows at tick `t`: eased in from standing (a combo's later
+/// hits follow straight on from the last, `chain`) and out to it.
+fn player_weight(mv_id: MoveId, t: f32, chain: bool) -> f32 {
     use super::pmoves;
     let mv = moves::get(mv_id);
-    let w = match mv_id {
+    match mv_id {
         MoveId::PRoll => 1.0,
         MoveId::PGuard => {
-            let k = (s / pmoves::GUARD_HOLD).clamp(0.0, 1.0);
+            let k = (t / pmoves::GUARD_HOLD).clamp(0.0, 1.0);
             k * k * (3.0 - 2.0 * k)
         }
-        _ => anim::blend_weight(s, mv.length()),
-    };
-    moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(s, drop), w)
+        _ if chain => anim::blend_weight(t.max(3.0), mv.length()),
+        _ => anim::blend_weight(t, mv.length()),
+    }
+}
+
+/// A player's move pose at tick `s` (as `player_weight` shows it).
+fn player_pose(mv_id: MoveId, s: f32, chain: bool) -> Pose {
+    let mv = moves::get(mv_id);
+    moves::lerp_pose(&super::pmoves::STAND, &mv.aimed_at(s, 0.0), player_weight(mv_id, s, chain))
+}
+
+/// Turn what is drawn next (a player's arms and weapon, model frame) by a swing's aim about the
+/// shoulders' line, as `anim::Frame::aimed` does.
+fn aim_upper(draw: &mut dyn BlockEntityDrawContext, aim: f32) {
+    if aim != 0.0 {
+        let pivot = [0.0, anim::AIM_PIVOT[1] as f32 / 16.0, 0.0];
+        draw.rotate_about([1.0, 0.0, 0.0], aim.to_degrees(), pivot);
+    }
 }
 
 /// First person (`render_hand`): while the local player is making a move, its arms and weapon
@@ -949,13 +966,8 @@ pub fn hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEvent<'_, '_>) -> 
     }
     let Some(cam) = host.camera() else { return true };
     let mv = moves::get(mv_id);
-    let w = if mv_id == MoveId::PGuard {
-        let k = (t / pmoves::GUARD_HOLD).clamp(0.0, 1.0);
-        k * k * (3.0 - 2.0 * k)
-    } else {
-        anim::blend_weight(t, mv.length())
-    };
-    let pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, seen.mv.drop), w);
+    let w = player_weight(mv_id, t, seen.mv.chain);
+    let pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, 0.0), w);
     let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * e.render.partial;
     let look = crate::injury::render::look_of(id).unwrap_or_default();
     let (sprite, slim) = crate::injury::render::skin_sprite(host, id, true, &look.skin);
@@ -972,6 +984,7 @@ pub fn hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEvent<'_, '_>) -> 
     draw.scale([1.0, -1.0, -1.0]);
     draw.scale([PLAYER_SCALE as f32; 3]);
     draw.translate([0.0, -1.501, 0.0]);
+    aim_upper(draw, seen.mv.drop * w);
     for (i, right) in [true, false].into_iter().enumerate() {
         let (upper, lower) = if right { (Region::RightUpperArm, Region::RightForearm) } else { (Region::LeftUpperArm, Region::LeftForearm) };
         if look.missing(upper) {
@@ -989,8 +1002,8 @@ pub fn hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEvent<'_, '_>) -> 
     }
     if !seen.mv.held.is_empty() && !look.missing(Region::RightForearm) && !look.missing(Region::RightUpperArm) {
         if let Some(stack) = Identifier::parse(&seen.mv.held).ok().and_then(|i| host.item_key(&i)).map(ItemStack::of) {
-            let drop = seen.mv.drop;
-            held_in_hand(draw, &pose, &|s| player_pose(mv_id, s, drop), mv, t, w, &seen.mv.held, seen.mv.blade, &stack, id);
+            let chain = seen.mv.chain;
+            held_in_hand(draw, &pose, &|s| player_pose(mv_id, s, chain), mv, t, w, &seen.mv.held, seen.mv.blade, &stack, id);
         }
     }
     draw.pop();

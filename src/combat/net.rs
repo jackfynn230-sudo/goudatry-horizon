@@ -50,6 +50,8 @@ pub struct MobMove {
     /// A player's worn and held items (`ragdoll::gear::encode`), "" for a mob: a client reads no
     /// other player's equipment, and their body is redrawn mid-move.
     pub gear: String,
+    /// A player's swing that follows straight on from the last hit of its combo.
+    pub chain: bool,
 }
 
 /// Server -> nearby players: moves that started or stopped.

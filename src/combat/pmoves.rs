@@ -261,10 +261,22 @@ pub fn charged(c: f32) -> (f32, f32) {
     (1.0 + 0.6 * c, 1.0 + c)
 }
 
-/// How much lower the arms aim for a view `pitch` (degrees, down positive): looking down at a
-/// short mob swings low.
-pub fn drop_for_pitch(pitch: f32) -> f32 {
-    (pitch.to_radians() * 0.8).clamp(-0.6, 0.9)
+/// How far a tap after a light swing ended still carries on its combo (ticks).
+pub const COMBO_GRACE: i64 = 14;
+/// A player's shoulder line above their feet (blocks): where a swing is aimed from.
+pub const SHOULDER_Y: f64 = 1.29;
+/// The steepest a swing is aimed up or down (radians).
+pub const AIM_MAX: f64 = 1.1;
+
+/// A swing's aim (`anim::Frame::aim`) for a view `pitch` (degrees, down positive): the swing
+/// goes most of the way to where the player looks.
+pub fn aim_for_pitch(pitch: f32) -> f32 {
+    (f64::from(pitch).to_radians() * 0.9).clamp(-AIM_MAX, AIM_MAX) as f32
+}
+
+/// A swing's aim at a point `rise` blocks above the shoulders and `dist` away.
+pub fn aim_at(rise: f64, dist: f64) -> f32 {
+    (-rise).atan2(dist.max(0.3)).clamp(-AIM_MAX, AIM_MAX) as f32
 }
 
 // ---- the moves -------------------------------------------------------------------------------------
@@ -284,7 +296,11 @@ static FIST_HEAVY_KEYS: [(f32, Pose); 5] = [(0.0, P_REST), (6.0, SWIPE_HOLD), (9
 // Sword: the wither skeleton's slash, backhand and thrust; the brute's overhead for the heavy.
 static S1_KEYS: [(f32, Pose); 6] = [(0.0, P_REST), (3.0, W_COCK), (5.0, W_COCK_HOLD), (8.0, W_SLASH_END), (11.0, W_FOLLOW), (17.0, P_REST)];
 static S2_KEYS: [(f32, Pose); 5] = [(0.0, W_FOLLOW), (3.0, W_BACK_COCK), (6.0, W_BACK_END), (9.0, W_BACK_END), (15.0, P_REST)];
-static S3_KEYS: [(f32, Pose); 6] = [(0.0, P_REST), (3.0, W_TH_BACK), (5.0, W_TH_BACK), (8.0, W_TH_OUT), (11.0, W_TH_OUT), (18.0, P_REST)];
+/// A player's thrust drives level from the shoulder (the wither skeleton's rises to reach down
+/// at a shorter target; the aim does that for a player).
+const P_TH_OUT: Pose = pose(arm(-1.6, -0.05, 0.0, 0.0), arm(-0.9, -0.35, 0.0, -0.5), -0.25, 0.15, leg(-0.5, 0.5), leg(0.4, 0.2));
+const P_TH_BACK: Pose = pose(arm(-1.3, 0.1, 0.1, -1.4), arm(-1.1, -0.3, 0.0, -0.4), 0.2, -0.05, STANCE.0, STANCE.1);
+static S3_KEYS: [(f32, Pose); 6] = [(0.0, W_FOLLOW), (3.0, P_TH_BACK), (5.0, P_TH_BACK), (8.0, P_TH_OUT), (11.0, P_TH_OUT), (18.0, P_REST)];
 static SH_KEYS: [(f32, Pose); 5] = [(0.0, P_REST), (7.0, B_COCK_HOLD), (10.0, B_CHOP_END), (14.0, B_CHOP_LOW), (22.0, P_REST)];
 
 // Axe: the brute's chop and reverse sweep; a two-handed overhead for the heavy.
@@ -303,7 +319,7 @@ static MH_KEYS: [(f32, Pose); 5] = [(0.0, P_REST), (9.0, B_SLAM_TOP), (12.0, B_S
 
 // Shared: the plunge (arms high, then driven down; held down until landing), the finishers.
 static PLUNGE_KEYS: [(f32, Pose); 5] = [(0.0, P_REST), (3.0, B_SLAM_TOP), (6.0, B_SLAM_DOWN), (30.0, B_SLAM_STUCK), (36.0, P_REST)];
-static STAB_KEYS: [(f32, Pose); 6] = [(0.0, P_REST), (4.0, W_TH_BACK), (8.0, W_TH_OUT), (16.0, W_TH_OUT), (20.0, W_SLASH_END), (26.0, P_REST)];
+static STAB_KEYS: [(f32, Pose); 6] = [(0.0, P_REST), (4.0, P_TH_BACK), (8.0, P_TH_OUT), (16.0, P_TH_OUT), (20.0, W_SLASH_END), (26.0, P_REST)];
 static SMASH_KEYS: [(f32, Pose); 5] = [(0.0, P_REST), (6.0, B_SLAM_TOP), (9.0, B_SLAM_DOWN), (18.0, B_SLAM_STUCK), (26.0, P_REST)];
 
 /// A finisher's blow lands at this tick (stab, smash).
@@ -333,7 +349,7 @@ pub static P_SPEAR3: Move = Move { id: MoveId::PSpear3, keys: &P3_KEYS, windows:
 pub static P_SPEAR_HEAVY: Move = Move { id: MoveId::PSpearHeavy, keys: &PH_KEYS, windows: &[w(7.0, 10.0, Side::Right)], damage: 1.6, poise: 24.0, kind: StrikeKind::Stab, lunge: 0.5, item_pitch: -1.57, charge: 7.0, ..PB };
 
 pub static P_MACE1: Move = Move { id: MoveId::PMace1, keys: &M1_KEYS, windows: &[w(4.0, 7.0, Side::Right)], damage: 1.0, poise: 16.0, lunge: 0.1, ..PB };
-pub static P_MACE2: Move = Move { id: MoveId::PMace2, keys: &A2_KEYS, windows: &[w(4.0, 7.0, Side::Right)], damage: 0.9, poise: 14.0, backhand: &[(4.0, 7.0)], ..PB };
+pub static P_MACE2: Move = Move { id: MoveId::PMace2, keys: &A2_KEYS, windows: &[w(4.0, 7.0, Side::Right)], damage: 0.9, poise: 14.0, ..PB };
 pub static P_MACE_HEAVY: Move = Move { id: MoveId::PMaceHeavy, keys: &MH_KEYS, windows: &[w(9.0, 12.0, Side::Both)], damage: 2.0, poise: 45.0, quake: 1.6, charge: 9.0, ..PB };
 
 pub static P_PLUNGE: Move = Move { id: MoveId::PPlunge, keys: &PLUNGE_KEYS, windows: &[w(3.0, 7.0, Side::Both)], damage: 1.5, poise: 30.0, quake: 1.8, ..PB };

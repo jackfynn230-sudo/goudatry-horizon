@@ -62,7 +62,11 @@ pub struct Swing {
     pub hit: Vec<HashSet<u32>>,
     /// What the crosshair was on (a spared kind is hit only then); a finisher's victim.
     pub target: Option<u32>,
+    /// The swing's aim (`anim::Frame::aim`), radians, down positive; sent as `MobMove.drop`.
     pub drop: f32,
+    /// It follows straight on from the last hit of its combo (drawn without easing in from
+    /// standing).
+    pub chained: bool,
     pub facing: f32,
     pub last_t: f32,
     pub lunged: bool,
@@ -201,6 +205,11 @@ fn yaw_of(look: V3) -> f32 {
     yaw_towards([0.0; 3], look)
 }
 
+/// A view vector's pitch, degrees, down positive.
+fn pitch_of(look: V3) -> f32 {
+    (-look[1].clamp(-1.0, 1.0)).asin().to_degrees() as f32
+}
+
 /// The finisher's victim: a staggered hostile mob close in front.
 fn finisher_target(s: &Combat, r: &Ready, now: i64) -> Option<u32> {
     let fwd = horizontal(r.look);
@@ -217,21 +226,22 @@ fn finisher_target(s: &Combat, r: &Ready, now: i64) -> Option<u32> {
         .map(|(id, _)| id)
 }
 
-/// What a swing aims at: what the crosshair (or lock-on) was on, else the nearest hostile in
-/// front within reach.
+/// What a swing aims at: what the crosshair (or lock-on) was on, else the nearest hostile where
+/// the player looks (up or down too: a mob on a ledge or down a slope) within reach.
 fn aim_target(r: &Ready, given: Option<u32>) -> Option<u32> {
     if given.is_some_and(|id| r.around.iter().any(|n| n.id == id)) {
         return given;
     }
-    let fwd = horizontal(r.look);
+    let eye = add(r.pos, [0.0, 1.5, 0.0]);
     r.around
         .iter()
-        .filter(|n| n.player.is_none() && is_hostile(&n.kind) && (n.pos[1] - r.pos[1]).abs() < 2.0)
+        .filter(|n| n.player.is_none() && is_hostile(&n.kind) && (n.pos[1] - r.pos[1]).abs() < 3.5)
         .filter_map(|n| {
-            let to = [n.pos[0] - r.pos[0], n.pos[2] - r.pos[2]];
-            let d = (to[0] * to[0] + to[1] * to[1]).sqrt();
-            let cos = if d < 1e-6 { 1.0 } else { (to[0] * fwd[0] + to[1] * fwd[1]) / d };
-            (d <= pmoves::AIM_RANGE && cos >= pmoves::AIM_COS).then_some((n.id, d))
+            let mid = [n.pos[0], (n.bbox[0][1] + n.bbox[1][1]) * 0.5, n.pos[2]];
+            let to = sub(mid, eye);
+            let d = len(to);
+            let cos = if d < 1e-6 { 1.0 } else { dot(to, r.look) / d };
+            (flat_dist(r.pos, n.pos) <= pmoves::AIM_RANGE && d <= pmoves::AIM_RANGE + 1.5 && cos >= pmoves::AIM_COS).then_some((n.id, d))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)
@@ -241,6 +251,16 @@ fn aim_target(r: &Ready, given: Option<u32>) -> Option<u32> {
 /// slides it to the class's sweet spot; `extra` is a running or roll attack's own lunge.
 pub fn step_in(class: Class, gap: f64, extra: f64) -> f64 {
     ((gap - class.sweet()) / SLIDE).clamp(0.0, pmoves::STEP_MAX + extra)
+}
+
+/// A light swing that ended (or was walked out of) is remembered for a moment: the next tap
+/// carries on its combo instead of starting it over.
+fn remember(s: &mut Combat, uuid: u128, sw: &Swing, now: i64) {
+    if matches!(sw.flavour, Flavour::Light | Flavour::Run | Flavour::Roll) {
+        if let Some(p) = s.players.get_mut(&uuid) {
+            p.last_combo = Some((sw.class, sw.mv, now));
+        }
+    }
 }
 
 /// A new swing of `mv`.
@@ -268,7 +288,8 @@ fn new_swing(mv: MoveId, class: Class, flavour: Flavour, now: i64, look: V3, y: 
         queued: false,
         hit: vec![HashSet::new(); m.windows.len().max(1)],
         target,
-        drop: pmoves::drop_for_pitch(pitch),
+        drop: pmoves::aim_for_pitch(pitch),
+        chained: false,
         facing: yaw_of(look),
         last_t: 0.0,
         lunged: false,
@@ -300,7 +321,7 @@ fn press(s: &mut Combat, r: &Ready, inp: &Input, now: i64, out: &mut Out) {
         let comboing = matches!(flavour, Flavour::Light | Flavour::Run | Flavour::Roll);
         match inp.phase {
             // A tap during a light swing chains the next hit, once its blow is on its way.
-            LIGHT if comboing && t >= m.strike_at() - 2.0 => {
+            LIGHT if comboing && t >= 1.0 => {
                 if let Some(sw) = s.players.get_mut(&r.uuid).and_then(|p| p.swing.as_mut()) {
                     sw.queued = true;
                 }
@@ -319,7 +340,19 @@ fn press(s: &mut Combat, r: &Ready, inp: &Input, now: i64, out: &mut Out) {
         since_roll,
         finisher: finisher.is_some(),
     };
-    let (mv, flavour) = pmoves::start(class, situation);
+    let (mut mv, flavour) = pmoves::start(class, situation);
+    // A tap soon after a light swing ended carries on its combo.
+    let last = s.players.get(&r.uuid).and_then(|p| p.last_combo);
+    if flavour == Flavour::Light {
+        if let Some((c, prev, ended)) = last {
+            if c == class && now - ended <= pmoves::COMBO_GRACE {
+                mv = pmoves::next_in_combo(class, prev);
+            }
+        }
+    }
+    if let Some(p) = s.players.get_mut(&r.uuid) {
+        p.last_combo = None;
+    }
     // A heavy pays when it is let go; everything else now.
     let weak = if flavour == Flavour::Heavy {
         s.players.get(&r.uuid).is_some_and(|p| !p.creative && p.stamina.value <= 0.0)
@@ -472,7 +505,9 @@ pub(super) fn run(s: &mut Combat, now: i64, ready: &[Ready]) -> Out {
                 if let Some(p) = s.players.get_mut(&r.uuid) {
                     let done = p.swing.as_ref().is_some_and(|sw| !sw.queued && pmoves::cancellable(sw.mv) && !pmoves::committed(sw.mv, sw.t(now)));
                     if done {
-                        p.swing = None;
+                        if let Some(sw) = p.swing.take() {
+                            remember(s, r.uuid, &sw, now);
+                        }
                     }
                 }
             } else if rolling {
@@ -497,6 +532,7 @@ pub(super) fn run(s: &mut Combat, now: i64, ready: &[Ready]) -> Out {
                 held: sw.item.clone(),
                 drop: sw.drop,
                 hold: if sw.holding { sw.hold_at } else { 0.0 },
+                chain: sw.chained,
                 ..MobMove::default()
             })
         } else if now < p.roll_until {
@@ -515,7 +551,7 @@ pub(super) fn run(s: &mut Combat, now: i64, ready: &[Ready]) -> Out {
         } else {
             None
         };
-        let current = shown.as_ref().map(|m| (m.id, if m.hold > 0.0 { 0 } else { m.started }, (m.facing / 4.0).round() as i32, m.hold > 0.0));
+        let current = shown.as_ref().map(|m| (m.id, if m.hold > 0.0 { 0 } else { m.started }, (m.facing / 4.0).round() as i32 * 64 + (m.drop * 20.0).round() as i32, m.hold > 0.0));
         if p.sent_swing != current {
             p.sent_swing = current;
             let mm = match shown {
@@ -574,7 +610,17 @@ fn advance(s: &mut Combat, now: i64, r: &Ready, out: &mut Out) {
             None => yaw_of(r.look),
         };
     }
-    let frame = Frame { feet: r.pos, yaw_deg: f64::from(sw.facing), scale: pmoves::PLAYER_SCALE, drop: sw.drop };
+    if t1 < mv.commit_at() || sw.flavour == Flavour::Finisher {
+        sw.drop = match aimed {
+            // At the target's middle, from the shoulders.
+            Some(n) => {
+                let mid = (n.bbox[0][1] + n.bbox[1][1]) * 0.5;
+                pmoves::aim_at(mid - (r.pos[1] + pmoves::SHOULDER_Y), flat_dist(r.pos, n.pos))
+            }
+            None => pmoves::aim_for_pitch(pitch_of(r.look)),
+        };
+    }
+    let frame = Frame { feet: r.pos, yaw_deg: f64::from(sw.facing), scale: pmoves::PLAYER_SCALE, drop: 0.0, aim: f64::from(sw.drop) };
     let eye = add(r.pos, [0.0, 1.5, 0.0]);
     // The whoosh as the blow starts.
     if !sw.whooshed && t1 >= mv.strike_at() && !mv.windows.is_empty() {
@@ -669,8 +715,11 @@ fn advance(s: &mut Combat, now: i64, r: &Ready, out: &mut Out) {
         let weak = !pay(s, r.uuid, stamina::ATTACK);
         let mut n = new_swing(mv2, sw.class, Flavour::Light, now, r.look, r.pos[1], r.item.as_deref(), 0.0, weak, sw.target);
         n.drop = sw.drop;
+        n.facing = sw.facing;
+        n.chained = true;
         Some(n)
     } else if t1 >= mv.length() {
+        remember(s, r.uuid, &sw, now);
         None
     } else {
         Some(sw)
@@ -755,7 +804,7 @@ mod tests {
             for id in ids {
                 let mv = moves::get(id);
                 let reach = pmoves::reach(mv, item.unwrap_or(""), blade as f32);
-                let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0 };
+                let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0, aim: 0.0 };
                 let fwd = frame.forward();
                 let meets = |d: f64| {
                     let c = scale(fwd, d);
@@ -773,5 +822,30 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn aimed_up_or_down_a_swing_reaches_a_mob_above_or_below() {
+        // A weapon's first hit at a zombie one and a half blocks up or down (a fist's, one),
+        // 1.6 blocks out, aimed at its middle from the shoulders.
+        for (class, item) in [(Class::Sword, Some("minecraft:iron_sword")), (Class::Fists, None), (Class::Axe, Some("minecraft:iron_axe"))] {
+            let blade = f64::from(blade_of(item).0);
+            let id = class.combo()[0];
+            let mv = moves::get(id);
+            let reach = pmoves::reach(mv, item.unwrap_or(""), blade as f32);
+            let step = if class == Class::Fists { 1.0 } else { 1.5 };
+            for rise in [-step, step] {
+                let dist = 1.6 - step_in(class, 1.6, 0.0) * SLIDE;
+                let mid = rise + 0.975;
+                let aim = pmoves::aim_at(mid - pmoves::SHOULDER_Y, dist);
+                let hits = |aim: f64| {
+                    let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0, aim };
+                    let c = scale(frame.forward(), dist);
+                    let bbox = [[c[0] - 0.3, rise, c[2] - 0.3], [c[0] + 0.3, rise + 1.95, c[2] + 0.3]];
+                    mv.windows.iter().any(|w| anim::first_contact(&anim::sweep(mv, w, w.from, w.to, &frame, reach), bbox, 0.1).is_some())
+                };
+                assert!(hits(f64::from(aim)), "{class:?} aimed {aim:.2} at a mob {rise} up misses");
+            }
+        }
     }
 }

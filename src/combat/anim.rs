@@ -11,6 +11,8 @@ use crate::math::*;
 
 /// The elbow's height in an arm's own frame (texels below the shoulder pivot).
 pub const ELBOW: f64 = 4.0;
+/// The point a player's aim turns the upper body about: between the shoulder pivots.
+pub const AIM_PIVOT: [f64; 3] = [0.0, 2.0, 0.0];
 /// The grip: where a held item sits in the arm (`ItemInHandLayer`), texels.
 pub const GRIP: [f64; 3] = [0.0, 10.0, -1.0];
 /// Fingertips, for a bare-handed swipe.
@@ -24,6 +26,9 @@ pub struct Frame {
     pub scale: f64,
     /// How much lower its arms are aimed (`moves::arm_drop`).
     pub drop: f32,
+    /// A player's whole swing turned down (positive) or up about the shoulders' line, radians:
+    /// the swing goes where they look, or at their target.
+    pub aim: f64,
 }
 
 impl Frame {
@@ -34,6 +39,14 @@ impl Frame {
     pub fn left(&self) -> V3 {
         let y = self.yaw_deg.to_radians();
         [y.cos(), 0.0, y.sin()]
+    }
+    /// An upper-body point (texels, model frame) turned by `aim` about the shoulders' line.
+    pub fn aimed(&self, m: [f64; 3]) -> [f64; 3] {
+        if self.aim == 0.0 {
+            return m;
+        }
+        let r = rot_zyx(sub(m, AIM_PIVOT), 0.0, 0.0, self.aim);
+        add(r, AIM_PIVOT)
     }
     /// A model-frame point (texels) to the world.
     pub fn world(&self, m: [f64; 3]) -> V3 {
@@ -164,7 +177,7 @@ pub struct Limb {
 }
 
 pub fn limb(frame: &Frame, pose: &Pose, right: bool, reach: Reach) -> Limb {
-    let w = |p: [f64; 3]| frame.world(arm_point(pose, right, p, 0.0));
+    let w = |p: [f64; 3]| frame.world(frame.aimed(arm_point(pose, right, p, 0.0)));
     Limb { elbow: w([0.0, ELBOW, 0.0]), hand: w(GRIP), tip: w(reach.tip()) }
 }
 
@@ -174,16 +187,18 @@ pub fn limb(frame: &Frame, pose: &Pose, right: bool, reach: Reach) -> Limb {
 pub fn player_rig(frame: &Frame, pose: &Pose) -> [V3; 15] {
     let lean = f64::from(pose.lean);
     let twist = f64::from(pose.twist);
-    let arm = |right: bool, y: f64| frame.world(arm_point(pose, right, [0.0, y, 0.0], 0.0));
+    let arm = |right: bool, y: f64| frame.world(frame.aimed(arm_point(pose, right, [0.0, y, 0.0], 0.0)));
     let leg = |right: bool, y: f64| frame.world(leg_point(pose, right, [0.0, y, 0.0]));
+    // The head nods a little with the aim.
+    let nod = lean + frame.aim * 0.5;
     [
-        frame.world(rot_zyx([0.0, -4.0, 0.0], 0.0, twist * 0.6, lean)),
+        frame.world(rot_zyx([0.0, -4.0, 0.0], 0.0, twist * 0.6, nod)),
         frame.world([0.0, 0.0, 0.0]),
         frame.world(rot_zyx([0.0, 12.0, 0.0], 0.0, twist, lean)),
-        frame.world(shoulder(pose, true, 0.0)),
+        frame.world(frame.aimed(shoulder(pose, true, 0.0))),
         arm(true, ELBOW),
         arm(true, 10.0),
-        frame.world(shoulder(pose, false, 0.0)),
+        frame.world(frame.aimed(shoulder(pose, false, 0.0))),
         arm(false, ELBOW),
         arm(false, 10.0),
         leg(true, 0.0),
@@ -332,7 +347,7 @@ mod tests {
     #[test]
     fn a_standing_player_rig_matches_the_ragdolls() {
         use crate::combat::pmoves;
-        let frame = Frame { feet: [3.0, 64.0, -2.0], yaw_deg: 37.0, scale: pmoves::PLAYER_SCALE, drop: 0.0 };
+        let frame = Frame { feet: [3.0, 64.0, -2.0], yaw_deg: 37.0, scale: pmoves::PLAYER_SCALE, drop: 0.0, aim: 0.0 };
         let ours = player_rig(&frame, &pmoves::STAND);
         let theirs = crate::ragdoll::rig::humanoid(frame.feet, frame.yaw_deg, pmoves::PLAYER_SCALE);
         for (i, (a, b)) in ours.iter().zip(&theirs.points).enumerate() {
@@ -343,7 +358,7 @@ mod tests {
     use super::super::moves::{self, REST};
     use super::*;
 
-    const SOUTH: Frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: 1.0, drop: 0.0 };
+    const SOUTH: Frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: 1.0, drop: 0.0, aim: 0.0 };
 
     /// Every move reaches the far end of the range it is chosen from: its arc, plus the ground
     /// its lunge covers (a push of v blocks a tick slides about 2.1 v on the ground).
@@ -373,7 +388,7 @@ mod tests {
     /// the arms aimed at the chest as the server aims them, and the first window that hit.
     pub(crate) fn reach_of(m: &moves::Move, blade: f64, scale_: f64) -> f64 {
         let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_) * m.aim;
-        let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: scale_, drop };
+        let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: scale_, drop, aim: 0.0 };
         let r = Reach::new(blade, m.item_pitch != 0.0 && blade > 0.0);
         let mut reach = 0.0;
         for i in 0..90 {
@@ -440,7 +455,7 @@ mod tests {
         for (id, blade, s) in [(SwordCombo, 13.0, 1.2), (AxeChop, 11.0, 1.0), (AxeCombo, 11.0, 1.0)] {
             let m = moves::get(id);
             let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
-            let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: s, drop };
+            let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: s, drop, aim: 0.0 };
             let r = Reach::new(blade, false);
             let bx = [[-0.3, 64.0, 0.7], [0.3, 65.8, 1.3]];
             for (i, w) in m.windows.iter().enumerate() {
@@ -456,7 +471,7 @@ mod tests {
         let m = &moves::GRAB;
         for s in [1.0, 1.0625] {
             let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
-            let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: s, drop };
+            let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: s, drop, aim: 0.0 };
             for i in 0..=4 {
                 let d = 0.6 + f64::from(i) * 0.1;
                 let bx = [[-0.3, 64.0, d - 0.3], [0.3, 65.8, d + 0.3]];
@@ -588,7 +603,7 @@ mod probe {
     fn land(id: MoveId, scale_: f64, d: f64) -> Option<crate::injury::body::Region> {
         let mv = moves::get(id);
         let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_);
-        let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop };
+        let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop, aim: 0.0 };
         let bbox = [[-0.3, 0.0, d - 0.3], [0.3, 1.8, d + 0.3]];
         let body = Body::new([0.0, 0.0, d], 180.0, [0.0, 0.0, -1.0], [0.6, 1.8], Posture::Standing).unwrap();
         for w in mv.windows {
@@ -621,7 +636,7 @@ mod probe {
         let mv = moves::get(id);
         let w = &mv.windows[wi];
         let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_) * mv.aim;
-        let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop };
+        let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop, aim: 0.0 };
         let r = Reach::new(blade, mv.item_pitch != 0.0 && blade > 0.0);
         let bbox = [[-0.3, 0.0, d - 0.3], [0.3, 1.8, d + 0.3]];
         let body = Body::new([0.0, 0.0, d], 180.0, [0.0, 0.0, -1.0], [0.6, 1.8], Posture::Standing).unwrap();
@@ -644,7 +659,7 @@ mod probe {
         for (id, blade, s) in [(BowBash, 8.0, 1.0), (Kick, 0.0, 1.0), (SwordSlash, 13.0, 1.2), (SwordCombo, 13.0, 1.2), (SwordThrust, 13.0, 1.2), (AxeChop, 11.0, 1.0), (AxeCombo, 11.0, 1.0), (AxeSlam, 11.0, 1.0)] {
             let m = moves::get(id);
             let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
-            let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: s, drop };
+            let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: s, drop, aim: 0.0 };
             let r = Reach::new(blade, m.item_pitch != 0.0 && blade > 0.0);
             for wi in 0..m.windows.len() {
                 let w = &m.windows[wi];
@@ -672,7 +687,7 @@ mod probe {
                 let mv = moves::get(id);
                 for d in [0.7, 0.9, 1.1, 1.3, 1.5, 1.7] {
                     let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_);
-                    let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop };
+                    let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop, aim: 0.0 };
                     let feet = [0.0, 0.0, d];
                     let bbox = [[-0.3, 0.0, d - 0.3], [0.3, 1.8, d + 0.3]];
                     let body = Body::new(feet, 180.0, [0.0, 0.0, -1.0], [0.6, 1.8], Posture::Standing).unwrap();
