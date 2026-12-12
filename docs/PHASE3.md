@@ -118,7 +118,7 @@ No blackout.
 ## Build status (Dec 12)
 
 Built into GTmod as `native-11cd443-170c2dc52e95` (Dec 12). Compiles, and the full
-`cargo test --lib` passes (96 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
+`cargo test --lib` passes (97 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
 found it fine. Pass 2 (limb hits, gear, stumps) is not play-tested yet: the checklist is
 [PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md), section 9.
 
@@ -141,6 +141,16 @@ Fixes after Jack's first look at pass 2 (Dec 12):
   third person a slim arm's blood under a chestplate is stretched across the sleeve, which is
   always the wide arm's (`fit_x`), instead of floating off-centre inside it. Blood still goes on
   the armour where armour is drawn, and on the skin where it isn't.
+- **Blood floated off the fist and legs under armour** (Jack, after the graves). Every vanilla
+  chestplate paints only the upper half of its sleeve, so the forearm and fist show bare skin,
+  yet the blood sat a pixel out around the whole sleeve. Measured from the game's own models and
+  textures: helmet and chestplate grow 1.0, leggings 0.4 on the legs and 0.5 at the waist, boots
+  0.9 (the old shell used 1.06 and 0.56 for all). The blood shell is now laid in bands down each
+  region (`visuals::stain_bands`): just over the armour (+0.06) where that material's texture is
+  painted (sleeve: 5 rows of 12, leather and chainmail 6, netherite 7; leggings to row 9,
+  chainmail 8, and the waist rows 7-12; boots from row 6 and the sole; helmet all), on the skin
+  everywhere else. The worn slots now carry the armour's material (`visuals::mat`); an elytra or
+  pumpkin counts as nothing, another mod's armour as covering all of it.
 
 | Milestone | State | Where |
 | --- | --- | --- |

@@ -162,3 +162,13 @@ Knock yourself down, then press F5; or knock down mobs and watch.
 - [ ] Die **in the void**: nothing changes from vanilla.
 - [ ] Die while **knocked down**: the ragdoll you were lying as becomes the body.
 - [ ] With a **shader pack** on, the body draws normally.
+
+## 12. Blood on armour
+
+- [ ] In an iron (or diamond, gold, copper) chestplate, punch a bleeding mob: in third person the
+  blood on your **fist and forearm** sits on the skin, touching it; blood on the upper arm sits on
+  the sleeve.
+- [ ] Same in first person: the fist blood touches the fist.
+- [ ] With leggings and boots, a bloody shin sits on the boot and a bloody thigh on the leggings,
+  neither floating.
+- [ ] An elytra instead of a chestplate: arm and body blood is on the skin.

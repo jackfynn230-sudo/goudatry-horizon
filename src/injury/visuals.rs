@@ -194,10 +194,12 @@ pub fn vis() -> MutexGuard<'static, Visuals> {
 
 /// Regions under armour (a helmet covers the head, a chestplate the torso and arms, leggings the
 /// thighs, boots or leggings the shins): their wounds don't show (`InjuryWoundMask.java:76-90`).
-fn covered(host: &dyn ClientHost, entity: u32) -> (u16, [bool; 4]) {
-    let Some(living) = host.entity(entity).and_then(|e| host.living(e)) else { return (0, [false; 4]) };
-    let worn = |s: EquipmentSlot| living.equipment(host, s).is_some_and(|st| st.count() > 0);
-    let [head, chest, legs, feet] = [worn(EquipmentSlot::Head), worn(EquipmentSlot::Chest), worn(EquipmentSlot::Legs), worn(EquipmentSlot::Feet)];
+fn covered(host: &dyn ClientHost, entity: u32) -> (u16, [u8; 4]) {
+    let Some(living) = host.entity(entity).and_then(|e| host.living(e)) else { return (0, [mat::NONE; 4]) };
+    let slots = [EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet];
+    let stacks = slots.map(|s| living.equipment(host, s).filter(|st| st.count() > 0));
+    let [head, chest, legs, feet] = stacks.each_ref().map(Option::is_some);
+    let worn = stacks.map(|st| st.map_or(mat::NONE, |st| mat::of(&st.item().id(host))));
     let mut m = 0u16;
     if head {
         m |= bit(Region::Head);
@@ -213,7 +215,118 @@ fn covered(host: &dyn ClientHost, entity: u32) -> (u16, [bool; 4]) {
     if feet || legs {
         m |= bit(Region::LeftShin) | bit(Region::RightShin);
     }
-    (m, [head, chest, legs, feet])
+    (m, worn)
+}
+
+/// What an armour slot holds, for where its blood sits (`armour_over`): nothing (or something
+/// that isn't armour: an elytra, a pumpkin), a vanilla material, or another mod's armour.
+pub mod mat {
+    pub const NONE: u8 = 0;
+    pub const LEATHER: u8 = 1;
+    pub const CHAINMAIL: u8 = 2;
+    pub const IRON: u8 = 3;
+    pub const GOLD: u8 = 4;
+    pub const DIAMOND: u8 = 5;
+    pub const NETHERITE: u8 = 6;
+    pub const COPPER: u8 = 7;
+    pub const TURTLE: u8 = 8;
+    pub const OTHER: u8 = 9;
+
+    pub fn of(item: &str) -> u8 {
+        let Some((asset, _)) = crate::ragdoll::gear::armour(item) else { return NONE };
+        match asset.as_str() {
+            "minecraft:leather" => LEATHER,
+            "minecraft:chainmail" => CHAINMAIL,
+            "minecraft:iron" => IRON,
+            "minecraft:gold" => GOLD,
+            "minecraft:diamond" => DIAMOND,
+            "minecraft:netherite" => NETHERITE,
+            "minecraft:copper" => COPPER,
+            "minecraft:turtle_scute" => TURTLE,
+            _ => OTHER,
+        }
+    }
+}
+
+/// The armour over a region, as (top, bottom) in its part's model y, how far out it sits and
+/// whether it's a chestplate's sleeve. From the vanilla models (`player#helmet` and the rest: a
+/// helmet and chestplate grow 1, leggings 0.4 on the legs and 0.5 at the waist, boots 0.9) and
+/// where each texture is painted (`entity/equipment/humanoid*`): a sleeve covers the upper arm
+/// only (5 rows of the arm's 12, leather and chainmail 6, netherite 7), leggings the leg to the
+/// shin (9 rows, chainmail 8) and the waist (rows 7-12), boots the lower leg and the sole.
+/// Another mod's armour is taken to cover all of it.
+fn armour_over(r: Region, worn: [u8; 4]) -> Vec<(f32, f32, f32, bool)> {
+    use mat::*;
+    let [head, chest, legs, feet] = worn;
+    let mut v = Vec::new();
+    match r {
+        Region::Head if head != NONE => v.push((-99.0, 99.0, 1.0, false)),
+        Region::Torso => {
+            if chest != NONE {
+                v.push((-99.0, if chest == CHAINMAIL { 9.0 } else { 99.0 }, 1.0, false));
+            }
+            if legs != NONE {
+                v.push((7.0, if legs == CHAINMAIL { 11.0 } else { 99.0 }, 0.5, false));
+            }
+        }
+        Region::LeftUpperArm | Region::LeftForearm | Region::RightUpperArm | Region::RightForearm if chest != NONE => {
+            let rows = match chest {
+                LEATHER | CHAINMAIL => 6.0,
+                NETHERITE => 7.0,
+                OTHER => 99.0,
+                _ => 5.0,
+            };
+            // The arm's box starts 2 above its shoulder pivot.
+            v.push((-99.0, -2.0 + rows, 1.0, true));
+        }
+        Region::LeftThigh | Region::RightThigh | Region::LeftShin | Region::RightShin => {
+            if legs != NONE {
+                let rows = match legs {
+                    CHAINMAIL => 8.0,
+                    OTHER => 99.0,
+                    _ => 9.0,
+                };
+                v.push((-99.0, rows, 0.4, false));
+            }
+            if feet != NONE {
+                v.push((if feet == OTHER { -99.0 } else { 6.0 }, 99.0, 0.9, false));
+            }
+        }
+        _ => {}
+    }
+    v
+}
+
+/// The blood shell's bands down a region: (top, bottom, how far out, on a sleeve). On armour
+/// where armour shows (the outermost piece where two overlap), just over it; on the skin
+/// elsewhere, as without armour.
+fn stain_bands(r: Region, worn: [u8; 4]) -> Vec<(f32, f32, f32, bool)> {
+    let over = armour_over(r, worn);
+    let skin = if r == Region::Head { HEAD_SHELL + 0.01 } else { SHELL + 0.01 };
+    let mut cuts: Vec<f32> = vec![-99.0, 99.0];
+    for o in &over {
+        cuts.extend([o.0.clamp(-99.0, 99.0), o.1.clamp(-99.0, 99.0)]);
+    }
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup();
+    let mut out: Vec<(f32, f32, f32, bool)> = Vec::new();
+    for w in cuts.windows(2) {
+        let mid = (w[0] + w[1]) / 2.0;
+        let (grow, sleeve) = over
+            .iter()
+            .filter(|o| o.0 <= mid && mid < o.1)
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .map_or((skin, false), |o| (o.2 + 0.06, o.3));
+        if let Some(last) = out.last_mut()
+            && last.2 == grow
+            && last.3 == sleeve
+        {
+            last.1 = w[1];
+            continue;
+        }
+        out.push((w[0], w[1], grow, sleeve));
+    }
+    out
 }
 
 // ---- the client tick: bodies, pendulums, overlays ----------------------------------------------
@@ -255,7 +368,7 @@ pub fn tick(host: &mut dyn ClientHost) {
         let local = local.is_some_and(|l| l.0 == e);
         let (slim, _) = skin_of(&*host, e, local);
         let (cov, worn) = covered(&*host, e);
-        paints.push((e, bodies[&e].0, slim, cov, !worn[0]));
+        paints.push((e, bodies[&e].0, slim, cov, worn[0] == mat::NONE));
         let _ = b;
     }
     let mut work: Vec<(u32, String, Vec<u8>, bool, bool)> = Vec::new();
@@ -562,7 +675,7 @@ fn wreck(r: Region, slim: bool, uuid: u128, groups: &mut Vec<Group>) {
     }
 }
 
-fn build(body: &Body, uuid: u128, part: Part, slim: bool, covered: u16, outer: bool, overlay: bool, worn: [bool; 4]) -> Geo {
+fn build(body: &Body, uuid: u128, part: Part, slim: bool, covered: u16, outer: bool, overlay: bool, worn: [u8; 4]) -> Geo {
     let slim_part = slim && part.arm();
     let base_box = part.base_box(slim);
     let (o, s) = box_of(base_box);
@@ -645,27 +758,25 @@ fn build(body: &Body, uuid: u128, part: Part, slim: bool, covered: u16, outer: b
             if body.missing(r) || body.stains.levels[r.idx()] == 0 {
                 continue;
             }
-            // Over armour where it's worn (leggings sit closer than a chestplate or boots).
-            let [_, chest, legs, feet] = worn;
-            let grow = match r {
-                Region::Head if worn[0] => 1.06,
-                Region::Torso | Region::LeftUpperArm | Region::LeftForearm | Region::RightUpperArm | Region::RightForearm if chest => 1.06,
-                Region::LeftThigh | Region::RightThigh if legs => 0.56,
-                Region::LeftShin | Region::RightShin if feet => 1.06,
-                Region::LeftShin | Region::RightShin if legs => 0.56,
-                Region::Head => HEAD_SHELL + 0.01,
-                _ => SHELL + 0.01,
-            };
-            let keep = joint.map(|j| if site::is_lower(r) { (j, 99.0) } else { (-99.0, j) });
-            let mut polys = baked(o, s, (bu, bv + 64), grow, 128);
-            if slim_part && chest && part.arm() {
-                // A chestplate's sleeve is the wide arm's, grown 1: a slim arm's blood is
-                // stretched across it, not left off-centre inside it.
-                fit_x(&mut polys, site::part_box(r, true), site::part_box(r, false), grow);
+            // On armour where armour shows, on the skin where it doesn't (a sleeve stops above
+            // the elbow: a bloody fist is skin).
+            let keep = joint.map_or((-99.0, 99.0), |j| if site::is_lower(r) { (j, 99.0) } else { (-99.0, j) });
+            for (y0, y1, grow, sleeve) in stain_bands(r, worn) {
+                let (ya, yb) = (y0.max(keep.0), y1.min(keep.1));
+                if yb - ya < 1e-3 {
+                    continue;
+                }
+                let mut polys = baked(o, s, (bu, bv + 64), grow, 128);
+                if slim_part && sleeve {
+                    // A chestplate's sleeve is the wide arm's, grown 1: a slim arm's blood is
+                    // stretched across it, not left off-centre inside it.
+                    fit_x(&mut polys, site::part_box(r, true), site::part_box(r, false), grow);
+                }
+                let bare = grow < 0.6 && covered & bit(r) == 0;
+                let keep_y = (ya > -98.0 || yb < 98.0).then_some((ya, yb));
+                let c = Cut { holes: if bare { Some(&holes) } else { None }, front: Some(&fronts), split_y: &lines, keep_y, rims: false };
+                stain_shell.extend(bodymesh::cut(&polys, &c));
             }
-            let bare = grow < 0.6 && covered & bit(r) == 0;
-            let c = Cut { holes: if bare { Some(&holes) } else { None }, front: Some(&fronts), split_y: &lines, keep_y: keep, rims: false };
-            stain_shell.extend(bodymesh::cut(&polys, &c));
         }
     }
     Geo { key: 0, skin, groups, marks_shell, stain_shell, trails, vis_front }
@@ -786,7 +897,7 @@ fn draw_part(
     sprite: &str,
     slim: bool,
     cov: u16,
-    worn: [bool; 4],
+    worn: [u8; 4],
     partial: f32,
     time: i64,
     first_person: bool,
@@ -794,12 +905,12 @@ fn draw_part(
 ) {
     // The first-person arm is drawn bare (vanilla draws no armour sleeve on it): its blood sits
     // on the skin, not where a chestplate's sleeve would be.
-    let worn = if first_person { [worn[0], false, worn[2], worn[3]] } else { worn };
+    let worn = if first_person { [worn[0], mat::NONE, worn[2], worn[3]] } else { worn };
     let mut v = vis();
     let Some((uuid, body)) = v.bodies.get(&id).cloned() else { return };
     let overlay = v.overlays.get(&id).filter(|o| !o.empty).map(|o| o.id.clone());
     let hang: Option<Hang> = part.limb().and_then(|l| v.sims.get(&id).map(|s| s.sample(l, partial)));
-    let worn_bits = worn.iter().enumerate().fold(0u64, |a, (i, w)| a | (u64::from(*w) << (i + 1)));
+    let worn_bits = worn.iter().enumerate().fold(0u64, |a, (i, w)| a | (u64::from(*w) << (4 * i + 1)));
     let key = geo_key(&body, part, slim, cov, outer) ^ u64::from(overlay.is_some()) ^ (worn_bits << 40);
     let stale = v.geo.get(&(id, part)).is_none_or(|g| g.key != key);
     if stale {
@@ -837,7 +948,7 @@ fn draw_part(
         ModelPart::new(polys, Vec::new(), pose)
     };
     // Blood loss turns the bare face cold and grey.
-    let skin_tint = if part == Part::Head && !worn[0] { paint::pallor_tint(body.blood) } else { WHITE };
+    let skin_tint = if part == Part::Head && worn[0] == mat::NONE { paint::pallor_tint(body.blood) } else { WHITE };
     if !draw.model_part(&finish(geo.skin.clone()), sprite, skin_tint) {
         draw.model_part(&finish(geo.skin.clone()), "goudatry:entity/injury/skin_fallback", skin_tint);
     }
@@ -992,12 +1103,29 @@ mod tests {
     fn a_deep_slash_opens_the_arm_and_fills_it_with_tissue() {
         let body = slashed(12.0);
         assert!(!body.r(Region::RightForearm).wound.marks.is_empty());
-        let g = build(&body, 5, Part::RightArm, false, 0, true, true, [false; 4]);
-        let whole = build(&Body::fresh(1), 5, Part::RightArm, false, 0, true, true, [false; 4]);
+        let g = build(&body, 5, Part::RightArm, false, 0, true, true, [mat::NONE; 4]);
+        let whole = build(&Body::fresh(1), 5, Part::RightArm, false, 0, true, true, [mat::NONE; 4]);
         assert!(area(&g.skin, Face::Front) < area(&whole.skin, Face::Front) - 0.2, "the skin is cut open");
         assert!(g.groups.iter().any(|gr| gr.sprite == MUSCLE && !gr.polys.is_empty()), "muscle inside");
         let total: usize = g.skin.len() + g.groups.iter().map(|gr| gr.polys.len()).sum::<usize>() + g.marks_shell.len();
         assert!(total < 2500, "{total} polygons is too many to send each frame");
+    }
+
+    #[test]
+    fn blood_sits_on_armour_only_where_it_shows() {
+        use super::mat::*;
+        // An iron chestplate: the upper arm's blood on the sleeve down to 3 (5 rows below the
+        // box's top at -2), skin below it; the forearm's (and the fist's) all skin.
+        let iron = [NONE, IRON, NONE, NONE];
+        assert_eq!(stain_bands(Region::RightUpperArm, iron), vec![(-99.0, 3.0, 1.06, true), (3.0, 99.0, SHELL + 0.01, false)]);
+        // Leggings to row 9, boots from 6: the boot is outermost where both are.
+        let both = [NONE, NONE, IRON, IRON];
+        assert_eq!(stain_bands(Region::RightShin, both), vec![(-99.0, 6.0, 0.46, false), (6.0, 99.0, 0.96, false)]);
+        // Nothing worn (or an elytra): skin all the way.
+        assert_eq!(stain_bands(Region::Torso, [NONE; 4]), vec![(-99.0, 99.0, SHELL + 0.01, false)]);
+        assert_eq!(of("minecraft:elytra"), NONE);
+        assert_eq!(of("minecraft:netherite_chestplate"), NETHERITE);
+        assert_eq!(of("somemod:mythril_boots"), OTHER);
     }
 
     #[test]
@@ -1016,8 +1144,8 @@ mod tests {
     #[test]
     fn covered_wounds_leave_the_arm_whole() {
         let body = slashed(12.0);
-        let g = build(&body, 5, Part::RightArm, false, bit(Region::RightForearm) | bit(Region::RightUpperArm), true, true, [false, true, false, false]);
-        let whole = build(&Body::fresh(1), 5, Part::RightArm, false, 0, true, true, [false; 4]);
+        let g = build(&body, 5, Part::RightArm, false, bit(Region::RightForearm) | bit(Region::RightUpperArm), true, true, [mat::NONE, mat::IRON, mat::NONE, mat::NONE]);
+        let whole = build(&Body::fresh(1), 5, Part::RightArm, false, 0, true, true, [mat::NONE; 4]);
         assert!((area(&g.skin, Face::Front) - area(&whole.skin, Face::Front)).abs() < 1e-3);
     }
 
