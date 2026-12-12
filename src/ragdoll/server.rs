@@ -44,6 +44,8 @@ pub struct State {
     keys: Vec<(u128, u8)>,
     /// Bodies just hit: watched for a launch until the tick given, with last tick's position.
     watch: HashMap<u32, (i64, Option<V3>)>,
+    /// Bodies that flew off fast last tick, waiting for the launch to commit: the move.
+    launched: HashMap<u32, V3>,
     rng: Option<Rng>,
     tick: u64,
 }
@@ -91,6 +93,7 @@ pub fn forget(entity: u32) {
     let mut s = state();
     s.downed.remove(&entity);
     s.watch.remove(&entity);
+    s.launched.remove(&entity);
 }
 
 /// The lying box: width, height, eye height.
@@ -205,12 +208,26 @@ pub fn tick(host: &mut dyn ServerHost) {
         }
     }
 
-    // Launches: a body just hit that flies off fast.
+    // Launches: a body just hit that flies off fast. The launch commits the next tick if the body
+    // touches terrain or still carries a fifth of that speed the same way; a one-tick jump (a
+    // teleport, a dismount) doesn't.
+    let launched: Vec<(u32, V3)> = state().launched.drain().collect();
+    for (id, v) in launched {
+        let Some(e) = host.entity(id) else { continue };
+        let (Some(pos), ground) = (e.position(&*host), e.on_ground(&*host).unwrap_or(false)) else { continue };
+        let last = state().watch.get(&id).and_then(|w| w.1);
+        let along = last.map_or(0.0, |l| dot(sub(pos, l), norm(v)));
+        if launch_commits(len(v), along, ground) {
+            let mut s = state();
+            s.watch.remove(&id);
+            s.queue.push(Knock { entity: id, kind: Kind::Knockdown, ticks: knock::launch_ticks(len(v)), kick: v });
+        }
+    }
     let watched: Vec<(u32, (i64, Option<V3>))> = state().watch.iter().map(|(k, v)| (*k, *v)).collect();
     for (id, (until, last)) in watched {
         let pos = host.entity(id).and_then(|e| e.position(&*host));
         let mut s = state();
-        if now > until || pos.is_none() {
+        if now > until + 1 || pos.is_none() {
             s.watch.remove(&id);
             continue;
         }
@@ -218,17 +235,14 @@ pub fn tick(host: &mut dyn ServerHost) {
         if let Some(l) = last {
             let v = sub(pos, l);
             let speed = len(v);
-            if speed >= knock::LAUNCH_SPEED {
-                s.watch.remove(&id);
-                s.queue.push(Knock { entity: id, kind: Kind::Knockdown, ticks: knock::launch_ticks(speed), kick: v });
-                continue;
+            if (knock::LAUNCH_SPEED..TELEPORT).contains(&speed) && now <= until {
+                s.launched.insert(id, v);
             }
         }
         if let Some(w) = s.watch.get_mut(&id) {
             w.1 = Some(pos);
         }
     }
-
     // Tell the players near each body what changed (and everyone again now and then, for late
     // joiners).
     let resend = state().tick % 40 == 0;
@@ -257,6 +271,15 @@ pub fn tick(host: &mut dyn ServerHost) {
             send(host, id, &d, msg, resend);
         }
     }
+}
+
+/// A move this long in a tick is a teleport, not a launch.
+const TELEPORT: f64 = 12.0;
+
+/// Whether a launch of `speed` commits: the body touches terrain the tick after, or still moves
+/// at least a fifth of that speed the same way (`along`).
+pub fn launch_commits(speed: f64, along: f64, ground: bool) -> bool {
+    ground || along >= 0.2 * speed
 }
 
 /// The box a body standing at `feet` would fill.
@@ -294,5 +317,18 @@ fn hold_still(host: &mut dyn ServerHost, e: EntityRef, on: bool) {
             let m = AttributeModifier::new(id.clone(), -1.0, AttributeOperation::AddMultipliedTotal);
             living.add_attribute_modifier(host, attribute, m, ModifierLifetime::Transient);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_launch_commits_on_terrain_or_carried_speed() {
+        assert!(launch_commits(1.5, 1.2, false), "still flying");
+        assert!(launch_commits(1.5, 0.0, true), "hit the ground");
+        assert!(!launch_commits(1.5, 0.1, false), "stopped dead in the air: a one-tick jump");
+        assert!(!launch_commits(1.5, -0.8, false), "came straight back");
     }
 }

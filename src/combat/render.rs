@@ -358,7 +358,7 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         // A glint on the weapon just before the strike.
         if t > strike - 4.0 && t < strike {
             if let Some(first) = mv.windows.first() {
-                let limb = anim::limb(&frame, &mv.pose_at(t), first.side != moves::Side::Left, reach);
+                let limb = anim::striker(&frame, &mv.pose_at(t), first.side, first.side != moves::Side::Left, reach);
                 let k = f64::from((t - (strike - 4.0)) / 4.0);
                 mesh.diamond(limb.tip, 0.05 + 0.07 * k, 1.0, f64::from(t), argb(0.5 + 0.5 * k, glow));
             }
@@ -375,16 +375,12 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
                 continue;
             }
             let steps = ((hi - lo) * 4.0).ceil().max(1.0) as usize;
-            let sides: &[bool] = match w.side {
-                moves::Side::Right => &[true],
-                moves::Side::Left => &[false],
-                moves::Side::Both => &[true, false],
-            };
+            let sides = anim::sides(w.side);
             for &right in sides {
                 let mut prev: Option<anim::Limb> = None;
                 for i in 0..=steps {
                     let s = lo + (hi - lo) * i as f32 / steps as f32;
-                    let l = anim::limb(&frame, &mv.pose_at(s), right, reach);
+                    let l = anim::striker(&frame, &mv.pose_at(s), w.side, right, reach);
                     if let Some(p) = prev {
                         let age = f64::from((hi - s) / 6.0).clamp(0.0, 1.0);
                         let alpha = (1.0 - age) * fade;

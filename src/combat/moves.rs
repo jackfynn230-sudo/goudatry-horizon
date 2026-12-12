@@ -54,6 +54,8 @@ pub enum Side {
     Right,
     Left,
     Both,
+    /// The right foot (the stomp).
+    RightFoot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +77,8 @@ pub enum MoveId {
     Flail = 7,
     /// Thrown back by a stagger (a parry, a broken poise).
     Stagger = 8,
+    /// A foot stomped down on a body lying on the ground (injury Phase 3).
+    Stomp = 9,
 }
 
 impl MoveId {
@@ -89,6 +93,7 @@ impl MoveId {
             6 => Thrust,
             7 => Flail,
             8 => Stagger,
+            9 => Stomp,
             _ => return None,
         })
     }
@@ -242,6 +247,13 @@ const RECOIL: Pose = pose(arm(-2.6, 0.7, 0.4, -0.4), arm(-2.4, -0.8, -0.4, -0.5)
 const SLUMP: Pose = pose(arm(-0.6, 0.3, 0.2, -0.3), arm(-0.5, -0.3, -0.2, -0.3), 0.0, 0.15, leg(0.0, 0.4), leg(0.0, 0.4));
 static STAGGER_KEYS: [(f32, Pose); 4] = [(0.0, REST), (4.0, RECOIL), (20.0, SLUMP), (36.0, REST)];
 
+// Stomp (a body down at its feet): the right knee drawn high, leaning back on the other leg,
+// held, then the foot driven down onto the body. Wind-up 16, strike 16..20, recovery to 38.
+const STOMP_LIFT: Pose = pose(arm(-1.15, 0.45, 0.2, -0.35), arm(-1.15, -0.45, -0.2, -0.35), 0.1, -0.12, leg(-1.35, 1.6), leg(0.1, 0.15));
+const STOMP_TOP: Pose = pose(arm(-1.25, 0.5, 0.25, -0.4), arm(-1.25, -0.5, -0.25, -0.4), 0.12, -0.16, leg(-1.5, 1.75), leg(0.12, 0.2));
+const STOMP_DOWN: Pose = pose(arm(-0.85, 0.35, 0.1, -0.2), arm(-0.85, -0.35, -0.1, -0.2), 0.0, 0.2, leg(-0.5, 0.0), leg(0.25, 0.35));
+static STOMP_KEYS: [(f32, Pose); 6] = [(0.0, REST), (10.0, STOMP_LIFT), (16.0, STOMP_TOP), (20.0, STOMP_DOWN), (28.0, STOMP_DOWN), (38.0, REST)];
+
 const fn w(from: f32, to: f32, side: Side) -> Window {
     Window { from, to, side }
 }
@@ -367,6 +379,22 @@ pub static STAGGER: Move = Move {
     item_pitch: 0.0,
 };
 
+pub static STOMP: Move = Move {
+    id: MoveId::Stomp,
+    keys: &STOMP_KEYS,
+    windows: &[w(16.0, 20.0, Side::RightFoot)],
+    damage: 1.2,
+    poise: 14.0,
+    guard_cost: 1.2,
+    fast: false,
+    unblockable: false,
+    grab: false,
+    kind: StrikeKind::Blunt,
+    range: (0.0, 1.2),
+    lunge: 0.2,
+    item_pitch: 0.0,
+};
+
 pub fn get(id: MoveId) -> &'static Move {
     match id {
         MoveId::Swipe => &SWIPE,
@@ -377,6 +405,7 @@ pub fn get(id: MoveId) -> &'static Move {
         MoveId::Thrust => &THRUST,
         MoveId::Flail => &FLAIL,
         MoveId::Stagger => &STAGGER,
+        MoveId::Stomp => &STOMP,
     }
 }
 
@@ -456,8 +485,14 @@ impl Family {
 /// How far (horizontally, feet to feet) a family mob looks for a move: the grab's far end.
 pub const DECIDE_RANGE: f64 = 2.6;
 
-pub fn choose(family: Family, dist: f64, roll: f32, grab_ready: bool, trident: bool) -> Option<MoveId> {
+///
+/// A target lying on the ground (injury Phase 3) is only ever stomped: from close enough, or
+/// nothing yet (it walks in).
+pub fn choose(family: Family, dist: f64, roll: f32, grab_ready: bool, trident: bool, target_down: bool) -> Option<MoveId> {
     let in_range = |m: &Move| dist >= m.range.0 && dist <= m.range.1;
+    if target_down {
+        return in_range(&STOMP).then_some(MoveId::Stomp);
+    }
     if family == Family::Drowned && trident && in_range(&THRUST) && roll < 0.55 {
         return Some(MoveId::Thrust);
     }
@@ -478,8 +513,17 @@ pub fn choose(family: Family, dist: f64, roll: f32, grab_ready: bool, trident: b
 mod tests {
     use super::*;
 
-    const ALL: [MoveId; 8] =
-        [MoveId::Swipe, MoveId::SwipeBack, MoveId::Slam, MoveId::Grab, MoveId::Hold, MoveId::Thrust, MoveId::Flail, MoveId::Stagger];
+    const ALL: [MoveId; 9] = [
+        MoveId::Swipe,
+        MoveId::SwipeBack,
+        MoveId::Slam,
+        MoveId::Grab,
+        MoveId::Hold,
+        MoveId::Thrust,
+        MoveId::Flail,
+        MoveId::Stagger,
+        MoveId::Stomp,
+    ];
 
     #[test]
     fn timelines_are_ordered_and_windows_inside() {
@@ -512,13 +556,22 @@ mod tests {
 
     #[test]
     fn choices_follow_distance() {
-        assert_eq!(choose(Family::Zombie, 2.2, 0.1, true, false), Some(MoveId::Grab));
-        assert_eq!(choose(Family::Zombie, 2.2, 0.5, true, false), None);
-        assert_eq!(choose(Family::Zombie, 2.2, 0.1, false, false), None);
-        assert_eq!(choose(Family::Zombie, 3.5, 0.1, true, false), None);
-        assert_eq!(choose(Family::Zombie, 1.0, 0.3, false, false), Some(MoveId::Swipe));
-        assert_eq!(choose(Family::Zombie, 1.0, 0.9, false, false), Some(MoveId::Slam));
-        assert_eq!(choose(Family::Villager, 1.0, 0.9, false, false), Some(MoveId::Flail));
-        assert_eq!(choose(Family::Drowned, 2.0, 0.2, false, true), Some(MoveId::Thrust));
+        assert_eq!(choose(Family::Zombie, 2.2, 0.1, true, false, false), Some(MoveId::Grab));
+        assert_eq!(choose(Family::Zombie, 2.2, 0.5, true, false, false), None);
+        assert_eq!(choose(Family::Zombie, 2.2, 0.1, false, false, false), None);
+        assert_eq!(choose(Family::Zombie, 3.5, 0.1, true, false, false), None);
+        assert_eq!(choose(Family::Zombie, 1.0, 0.3, false, false, false), Some(MoveId::Swipe));
+        assert_eq!(choose(Family::Zombie, 1.0, 0.9, false, false, false), Some(MoveId::Slam));
+        assert_eq!(choose(Family::Villager, 1.0, 0.9, false, false, false), Some(MoveId::Flail));
+        assert_eq!(choose(Family::Drowned, 2.0, 0.2, false, true, false), Some(MoveId::Thrust));
+    }
+
+    #[test]
+    fn a_downed_target_is_only_stomped() {
+        for roll in [0.05, 0.5, 0.95] {
+            assert_eq!(choose(Family::Zombie, 1.0, roll, true, false, true), Some(MoveId::Stomp));
+            assert_eq!(choose(Family::Drowned, 1.1, roll, true, true, true), Some(MoveId::Stomp));
+            assert_eq!(choose(Family::Zombie, 2.0, roll, true, false, true), None);
+        }
     }
 }

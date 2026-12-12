@@ -125,9 +125,33 @@ pub fn limb(frame: &Frame, pose: &Pose, right: bool, reach: Reach) -> Limb {
     Limb { elbow: w([0.0, ELBOW, 0.0]), hand: w(GRIP), tip: w(reach.tip()) }
 }
 
-fn sides(side: Side) -> &'static [bool] {
+/// The leg's knee (texels below the hip pivot), and the heel and toes in the leg's frame.
+pub const KNEE: f64 = 6.0;
+pub const HEEL: [f64; 3] = [0.0, 11.5, 1.0];
+pub const TOE: [f64; 3] = [0.0, 12.0, -2.5];
+
+/// A point of a leg's own frame (texels) to the model frame: its hip pitch, its knee bent.
+pub fn leg_point(pose: &Pose, right: bool, local: [f64; 3]) -> [f64; 3] {
+    let l = if right { pose.right_leg } else { pose.left_leg };
+    let q = bend_point(local, KNEE, f64::from(l.knee));
+    let r = rot_zyx(q, 0.0, 0.0, f64::from(l.hip));
+    [if right { -1.9 } else { 1.9 } + r[0], 12.0 + r[1], r[2]]
+}
+
+/// One leg's knee, heel and toes in the world (as a [`Limb`]: elbow, hand, tip).
+pub fn foot(frame: &Frame, pose: &Pose, right: bool) -> Limb {
+    let w = |p: [f64; 3]| frame.world(leg_point(pose, right, p));
+    Limb { elbow: w([0.0, KNEE, 0.0]), hand: w(HEEL), tip: w(TOE) }
+}
+
+/// What a window strikes with on side `right`: an arm, or for a stomp the foot.
+pub fn striker(frame: &Frame, pose: &Pose, side: Side, right: bool, reach: Reach) -> Limb {
+    if side == Side::RightFoot { foot(frame, pose, true) } else { limb(frame, pose, right, reach) }
+}
+
+pub fn sides(side: Side) -> &'static [bool] {
     match side {
-        Side::Right => &[true],
+        Side::Right | Side::RightFoot => &[true],
         Side::Left => &[false],
         Side::Both => &[true, false],
     }
@@ -151,10 +175,10 @@ pub fn sweep(m: &Move, w: &Window, t0: f32, t1: f32, frame: &Frame, reach: Reach
     let steps = ((hi - lo) * 4.0).ceil().max(1.0) as usize;
     let mut out = Vec::new();
     for &right in sides(w.side) {
-        let mut prev = limb(frame, &m.pose_at(lo), right, reach);
+        let mut prev = striker(frame, &m.pose_at(lo), w.side, right, reach);
         for i in 1..=steps {
             let t = lo + (hi - lo) * i as f32 / steps as f32;
-            let now = limb(frame, &m.pose_at(t), right, reach);
+            let now = striker(frame, &m.pose_at(t), w.side, right, reach);
             let travel = sub(now.tip, prev.tip);
             let dir = if len(travel) > 1e-4 { norm(travel) } else { norm(sub(now.tip, now.hand)) };
             for (a, b) in [(now.elbow, now.hand), (now.hand, now.tip), (prev.tip, now.tip), (prev.hand, now.hand)] {
@@ -277,6 +301,35 @@ mod tests {
         let behind = [[-0.3, 64.0, -1.6], [0.3, 65.8, -1.0]];
         assert!(first_contact(&pieces, front, 0.1).is_some());
         assert!(first_contact(&pieces, behind, 0.1).is_none());
+    }
+
+    #[test]
+    fn the_stomp_comes_down_on_a_body_lying_in_front() {
+        let m = &moves::STOMP;
+        let top = foot(&SOUTH, &m.pose_at(16.0), true);
+        let down = foot(&SOUTH, &m.pose_at(20.0), true);
+        assert!(top.hand[1] > down.hand[1] + 0.2, "the heel comes down: {:?} -> {:?}", top.hand, down.hand);
+        assert!(down.hand[1] < 64.2, "it reaches the ground: {:?}", down.hand);
+        // A body lying in front (the lying box, 0.65 tall) is hit out to the stomp's range,
+        // counting the lunge; one standing behind is not.
+        let mut reach = 0.0;
+        for i in 0..60 {
+            let d = f64::from(i) * 0.05;
+            let lying = [[-0.3, 64.0, d - 0.3], [0.3, 64.65, d + 0.3]];
+            if first_contact(&sweep(m, &m.windows[0], 16.0, 20.0, &SOUTH, Reach::BARE), lying, 0.1).is_some() {
+                reach = d;
+            }
+        }
+        assert!(reach + m.lunge * 2.1 + 0.05 >= m.range.1, "reaches {reach:.2}");
+        let behind = [[-0.3, 64.0, -1.6], [0.3, 64.65, -1.0]];
+        assert!(first_contact(&sweep(m, &m.windows[0], 16.0, 20.0, &SOUTH, Reach::BARE), behind, 0.1).is_none());
+    }
+
+    #[test]
+    fn a_rest_leg_stands_straight() {
+        let f = foot(&SOUTH, &REST, true);
+        assert!((f.elbow[1] - 64.376).abs() < 0.01, "{:?}", f.elbow);
+        assert!(f.hand[1] < 64.1 && f.hand[1] > 63.9, "{:?}", f.hand);
     }
 
     #[test]

@@ -760,12 +760,15 @@ pub fn tick(host: &mut dyn ServerHost) {
             // Pick a move: the family's choice from the distance to its target.
             if m.active.is_none() {
                 if let (Some(f), Some((tid, tpos))) = (family, sn.target) {
-                    if now >= m.next_ready && !m.staggered(now) {
+                    // A mob that is down itself does nothing (`ragdoll`); a target that is down is
+                    // stomped.
+                    if now >= m.next_ready && !m.staggered(now) && !crate::ragdoll::server::is_down(id) {
                         let dist = ((tpos[0] - sn.pos[0]).powi(2) + (tpos[2] - sn.pos[2]).powi(2)).sqrt();
                         if dist <= moves::DECIDE_RANGE && (tpos[1] - sn.pos[1]).abs() <= 2.0 {
                             let roll = s.rng.get_or_insert_with(|| Rng::new(now as u64)).f() as f32;
+                            let down = crate::ragdoll::server::is_down(tid);
                             let Some(m) = s.mobs.get_mut(&id) else { continue };
-                            match moves::choose(f, dist, roll, now >= m.grab_ready, sn.trident) {
+                            match moves::choose(f, dist, roll, now >= m.grab_ready, sn.trident, down) {
                                 Some(mv) => {
                                     let mut stretch = f.slowness();
                                     if f == Family::Drowned && sn.wet {
@@ -785,6 +788,13 @@ pub fn tick(host: &mut dyn ServerHost) {
             }
             let Some(m) = s.mobs.get_mut(&id) else { continue };
             let Some(mut a) = m.active.take() else { continue };
+            // Knocked down mid-move (injury Phase 3): the move is over, and a hold lets go.
+            if a.mv != MoveId::Stagger && crate::ragdoll::server::is_down(id) {
+                if let Some(v) = a.victim {
+                    release(s, v);
+                }
+                continue;
+            }
             let mv = moves::get(a.mv);
             if a.blade.is_none() {
                 a.blade = Some(sn.blade);
@@ -898,7 +908,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     if p.poise.hit(poise_dmg, now, poise::PLAYER_STAGGER) {
                         s.flashes.push(Flash { kind: net::FLASH_STAGGER, x: point[0], y: point[1], z: point[2] });
                     }
-                    if a.mv == MoveId::Slam {
+                    if a.mv == MoveId::Slam || a.mv == MoveId::Stomp {
                         s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.zombie.attack_wooden_door", volume: 0.7, pitch: 0.9 });
                     }
                     hits.push(Hit { victim: pid, attacker: id, amount, contact: StrikeContact { point, dir, kind, force: amount }, hunger: 0.0 });
