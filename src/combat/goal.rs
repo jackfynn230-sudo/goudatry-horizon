@@ -17,6 +17,7 @@ pub struct ZombieGoals;
 impl EntityPart for ZombieGoals {
     fn register_goals(&self, goals: &mut GoalRegistrar<'_>) {
         let kind = goals.mob().id().to_string();
+        goals.add_goal(PRIORITY, Downed);
         if let Some(family) = Family::of(&kind) {
             goals.add_goal(PRIORITY, Attack { family, kind });
         }
@@ -29,7 +30,36 @@ pub struct StaggerGoals;
 impl EntityPart for StaggerGoals {
     fn register_goals(&self, goals: &mut GoalRegistrar<'_>) {
         let kind = goals.mob().id().to_string();
+        goals.add_goal(PRIORITY, Downed);
         goals.add_goal(PRIORITY, Staggered { kind });
+    }
+}
+
+/// Knocked flat (injury Phase 3): holds every lock, so the mob neither walks, looks, jumps nor
+/// attacks until it gets up.
+pub struct Downed;
+
+impl Goal for Downed {
+    fn flags(&self) -> GoalFlags {
+        GoalFlags::MOVE.union(GoalFlags::LOOK).union(GoalFlags::JUMP)
+    }
+    fn name(&self) -> &'static str {
+        "GoudaTryDowned"
+    }
+    fn requires_update_every_tick(&self) -> bool {
+        true
+    }
+    fn is_interruptable(&self) -> bool {
+        false
+    }
+    fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        crate::ragdoll::server::is_down(cx.mob().entity().id())
+    }
+    fn start(&mut self, cx: &mut GoalContext<'_>) {
+        cx.stop_navigation();
+    }
+    fn tick(&mut self, cx: &mut GoalContext<'_>) {
+        cx.stop_navigation();
     }
 }
 

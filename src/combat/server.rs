@@ -30,6 +30,8 @@ pub const ROLL_COOLDOWN: i64 = 16;
 pub const STRUGGLE_FREE: u8 = 8;
 /// A critical hit on a staggered mob.
 pub const CRIT: f32 = 2.5;
+/// Poise damage a hit needs to knock a body flat (on a staggered player, or breaking a mob).
+pub const KNOCKDOWN_POISE: f32 = 15.0;
 /// How far mob moves are sent.
 const MOVE_RANGE: f64 = 64.0;
 const STAGGER_SLOW: &str = "goudatry:combat_stagger";
@@ -432,10 +434,13 @@ pub fn on_incoming(event: &mut LivingIncomingDamageEvent<'_>) -> bool {
     let by_player = s.by_entity.contains_key(&causing) || s.by_entity.contains_key(&direct);
     let m = s.mobs.entry(victim).or_insert_with(|| MobCombat::new(event.kind));
     let at = add(event.victim.position, [0.0, 1.0, 0.0]);
+    let away = norm(sub(event.victim.position, event.source.position.unwrap_or(event.victim.position)));
     if by_player && dtype == "minecraft:player_attack" && m.staggered(now) {
         let _ = event.container.scale_original(CRIT);
         m.poise.recover();
         m.active = None;
+        // Phase 3: a critical knocks the mob flat.
+        crate::ragdoll::server::knock(victim, crate::ragdoll::knock::Kind::Knockdown, crate::ragdoll::knock::POISE_KNOCKDOWN, scale(away, 0.4));
         s.flash(net::FLASH_CRIT, at);
         s.sound(at, "minecraft:entity.player.attack.crit", 1.0, 0.7);
         s.sound(at, "minecraft:block.anvil.land", 0.35, 0.6);
@@ -443,6 +448,10 @@ pub fn on_incoming(event: &mut LivingIncomingDamageEvent<'_>) -> bool {
     }
     if (melee || projectile) && m.poise.hit(poise::from_damage(amount), now, poise::MOB_STAGGER) {
         m.stagger(now);
+        // Phase 3: a heavy hit that breaks a mob's poise knocks it flat.
+        if poise::from_damage(amount) >= KNOCKDOWN_POISE {
+            crate::ragdoll::server::knock(victim, crate::ragdoll::knock::Kind::Knockdown, crate::ragdoll::knock::POISE_KNOCKDOWN, scale(away, 0.35));
+        }
         s.flash(net::FLASH_STAGGER, at);
         s.sound(at, "minecraft:entity.player.attack.knockback", 1.0, 0.8);
     }
@@ -882,6 +891,10 @@ pub fn tick(host: &mut dyn ServerHost) {
                         }
                     }
                     let Some(p) = s.players.get_mut(&uuid) else { continue };
+                    // Phase 3: a heavy hit on a body already staggered knocks it flat.
+                    if p.poise.staggered(now) && poise_dmg >= KNOCKDOWN_POISE {
+                        crate::ragdoll::server::knock(pid, crate::ragdoll::knock::Kind::Knockdown, crate::ragdoll::knock::POISE_KNOCKDOWN, scale(dir, 0.35));
+                    }
                     if p.poise.hit(poise_dmg, now, poise::PLAYER_STAGGER) {
                         s.flashes.push(Flash { kind: net::FLASH_STAGGER, x: point[0], y: point[1], z: point[2] });
                     }

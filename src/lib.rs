@@ -51,6 +51,7 @@ impl Hooks for GoudaTry {
         r.item_part(splint, Supply::Splint);
         injury::net::register(r);
         combat::net::register(r);
+        ragdoll::net::register(r);
         combat::client::register_keys(r);
         // The zombie family fights with movesets; every other hostile can at least be staggered.
         for kind in ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager"] {
@@ -116,6 +117,8 @@ impl Hooks for GoudaTry {
 
     fn living_damage_pre(&self, _level: &mut dyn LevelRandomHost, event: &mut LivingDamagePreEvent<'_>) {
         injury::server::on_damage_pre(event);
+        // A hit may send the body flying (injury Phase 3's launch).
+        ragdoll::server::watch_launch(event.entity as u32);
     }
 
     // ---- players ----
@@ -123,6 +126,7 @@ impl Hooks for GoudaTry {
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
             combat::server::tick(host);
+            ragdoll::server::tick(host);
             injury::server::tick(host);
         }
     }
@@ -133,11 +137,17 @@ impl Hooks for GoudaTry {
 
     fn player_logged_out(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         combat::server::forget_player(event.player);
+        if let Some(p) = host.player(event.player) {
+            ragdoll::server::forget(p.entity().id());
+        }
         injury::server::unload_body(host, event.player);
     }
 
-    fn player_respawned(&self, _host: &mut dyn ServerHost, event: &mut PlayerRespawnedEvent<'_>) {
+    fn player_respawned(&self, host: &mut dyn ServerHost, event: &mut PlayerRespawnedEvent<'_>) {
         combat::server::respawned(event.player);
+        if let Some(p) = host.player(event.player) {
+            ragdoll::server::forget(p.entity().id());
+        }
         injury::server::fresh_body(event.player);
     }
 
@@ -151,10 +161,15 @@ impl Hooks for GoudaTry {
     }
 
     fn entity_size(&self, host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
+        let id = event.entity.id();
+        // Down: the lying box, whatever the pose. The server's registry, or a client's own news.
+        if !matches!(event.pose, mod_api::Pose::Sleeping | mod_api::Pose::Dying) && (ragdoll::server::lying(id) || ragdoll::client::lying(id)) {
+            *event.size = ragdoll::server::LYING;
+            return;
+        }
         if !matches!(event.pose, mod_api::Pose::Standing | mod_api::Pose::Crouching) {
             return;
         }
-        let id = event.entity.id();
         let _ = host;
         // The server's registry answers on a server (and in single player, where both sides share
         // this mod's state and the same body); a client of a remote server only knows its own.
@@ -180,7 +195,7 @@ impl Hooks for GoudaTry {
     // ---- hand and leg gating ----
 
     fn right_click_item(&self, host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
-        if injury::hand_blocked(&host, event.click.player, event.click.hand) {
+        if injury::hand_blocked(&host, event.click.player, event.click.hand) || ragdoll::player_down(&host, event.click.player) {
             *event.cancellation_result = InteractionResult::Fail;
             return Flow::Cancel;
         }
@@ -188,7 +203,7 @@ impl Hooks for GoudaTry {
     }
 
     fn right_click_block(&self, host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {
-        if injury::hand_blocked(&host, event.click.player, event.click.hand) {
+        if injury::hand_blocked(&host, event.click.player, event.click.hand) || ragdoll::player_down(&host, event.click.player) {
             *event.cancellation_result = InteractionResult::Fail;
             return Flow::Cancel;
         }
@@ -330,9 +345,8 @@ impl Hooks for GoudaTry {
 
 fn main_hand_blocked(host: &mut dyn ServerHost) -> Flow {
     let Some(player) = host.players().acting_player() else { return Flow::Continue };
-    let blocked = injury::server::server()
-        .bodies
-        .get(&player.uuid())
-        .is_some_and(|b| !injury::server::hand_available(b, Hand::Main));
+    // Down, or the main hand can't hold.
+    let blocked = ragdoll::server::player_is_down(player.uuid())
+        || injury::server::server().bodies.get(&player.uuid()).is_some_and(|b| !injury::server::hand_available(b, Hand::Main));
     if blocked { Flow::Cancel } else { Flow::Continue }
 }

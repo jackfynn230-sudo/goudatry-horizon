@@ -101,6 +101,8 @@ pub struct Server {
     stance: HashMap<u128, u16>,
     /// Players whose box was nudged last tick (`refresh_size`), to un-nudge.
     bumped: Vec<EntityRef>,
+    /// Boxes other systems asked to have re-asked (`request_size_refresh`).
+    size_requests: Vec<EntityRef>,
     rng: Option<Rng>,
     tick: u64,
     /// The level's game time this tick (stains are dated by it; clients age them by it).
@@ -310,8 +312,8 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
         s.fx.push(Fx::ActionBar { uuid: pc.uuid, text: format!("Your {} is broken.", r.label().to_lowercase()) });
     }
     if outcome.new_concussion {
-        // Phase 3 brings the real knockout; until then a concussion dazes.
-        s.fx.push(Fx::Daze { uuid: pc.uuid, ticks: 160 });
+        // Out cold (injury Phase 3): a medical knockout.
+        crate::ragdoll::server::knock(id, crate::ragdoll::knock::Kind::Medical, crate::ragdoll::knock::CONCUSSION, [0.0; 3]);
         s.fx.push(Fx::ActionBar { uuid: pc.uuid, text: "You are concussed.".into() });
     }
 }
@@ -671,7 +673,8 @@ pub fn tick(host: &mut dyn ServerHost) {
                         exhaustion.push((sn.player, cost));
                     }
                     if let Some(ticks) = blood.faint_ticks {
-                        s.fx.push(Fx::Daze { uuid, ticks });
+                        let id = sn.player.entity().id();
+                        crate::ragdoll::server::knock(id, crate::ragdoll::knock::Kind::Medical, i64::from(ticks), [0.0; 3]);
                         s.fx.push(Fx::ActionBar { uuid, text: "You pass out from blood loss.".into() });
                     }
                 }
@@ -716,6 +719,11 @@ pub fn tick(host: &mut dyn ServerHost) {
         for uuid in std::mem::take(&mut s.dirty) {
             if let Some(b) = s.bodies.get(&uuid) {
                 syncs.push((uuid, b.clone()));
+            }
+        }
+        for e in std::mem::take(&mut s.size_requests) {
+            if !bumps.contains(&e) {
+                bumps.push(e);
             }
         }
         unbumps = std::mem::replace(&mut s.bumped, bumps.clone());
@@ -905,6 +913,23 @@ const SIZE_NUDGE: &str = "goudatry:injury_stance_refresh";
 /// adding the nudge asks on both sides, and taking it off next tick asks again, by when the
 /// client has the new body too.
 fn refresh_size(host: &mut dyn ServerHost, entity: EntityRef, on: bool) {
+    refresh_size_now(host, entity, on);
+}
+
+/// Ask the game for `entity`'s box again (this tick and the next), as a stance change does:
+/// Phase 3's lying box when a body goes down and gets up. Players and mobs alike.
+pub fn request_size_refresh(entity: EntityRef) {
+    server().size_requests.push(entity);
+}
+
+/// A player's standing height: 1.0 legless, else 1.8.
+pub fn standing_height(entity: u32) -> f64 {
+    let s = server();
+    let legless = s.players.get(&entity).and_then(|p| s.bodies.get(&p.uuid)).is_some_and(|b| b.legless());
+    if legless { 1.0 } else { 1.8 }
+}
+
+fn refresh_size_now(host: &mut dyn ServerHost, entity: EntityRef, on: bool) {
     let (Some(living), Ok(id)) = (host.living(entity), Identifier::parse(SIZE_NUDGE)) else { return };
     living.remove_attribute_modifier(host, "minecraft:scale", &id);
     if on {
