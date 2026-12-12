@@ -8,6 +8,15 @@ If the game crashes, send these files:
 The numbers are in [COMBAT_PASS3.md](COMBAT_PASS3.md), and all of them are tunable. Mining should
 feel exactly as before. Tell me anything about reach, speed, the step in, or how the arms look.
 
+## 0. Re-test after play-test 1
+- [ ] With the crosshair **on** a zombie, tap and hold both swing (this failed before).
+- [ ] Sword thrusts (the third combo hit, the finisher) point **away** from you.
+- [ ] Sword slashes reach out along the arm, and the **edge** leads. The flat never faces the way
+  it's going, including the backhand.
+- [ ] Mid-swing you can't walk off. Once the blow lands, moving ends the swing and you walk freely.
+  A heavy slam no longer leaves you sliding in a frozen pose.
+- [ ] Walking with the sword guard up, the legs walk.
+
 ## 1. Basics with a sword
 
 Give yourself an iron sword and `/summon zombie` a few blocks away.

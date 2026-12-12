@@ -99,6 +99,33 @@ In order of priority:
   pitches the view over forward (70 degrees) or back (45), or tilts it 35 degrees for a sideways
   roll.
 
+## Play-test 1 fixes (Dec 12, `dd31cc3`)
+Jack's first play-test turned up four problems, each fixed below.
+
+**Attacking with the crosshair on a mob did nothing.**
+- **Cause:** the client judged "alive" with `host.living`, which only answers for the local player.
+  So the click went to vanilla, and the server cancelled vanilla's blow.
+- **Fix:** the client now decides by entity type (`pmoves::swung_at`). The server also starts a
+  light swing itself if a click ever reaches vanilla's attack.
+
+**The sword thrust pointed backwards.** The thrust pitch (-90 degrees) was the trident model's,
+which turned a flat held sprite back toward the elbow. Flat items now point by
+`pmoves::blade_tilt`, using `item/handheld`'s third-person transform (`anim::HELD_TILT`). Tridents
+keep the drowned's pitch.
+
+**The sword stood up off the fist with its flat leading.**
+- Swings now carry the blade out along the arm's line (`SWING_TILT` 1.0 rad). Guards use
+  `GUARD_TILT`, and thrusts point along the forearm.
+- The arcs and ribbons use the same tilt (`Reach::tilt`).
+- A sword is turned about its own length each frame so an edge leads the tip's motion
+  (`anim::edge_roll`, either edge). This replaces the sword backhand's wrist flip; axes keep theirs.
+
+**Movement didn't match the animation.**
+- A swing now locks walking, jumping and sprinting until its blow is done (`pmoves::committed`).
+  Its own step-in and lunge still move you.
+- Moving during the recovery ends the swing (`pswing::CANCEL`), so you're free.
+- With the guard up, or once out of a commitment, the drawn legs walk like vanilla's.
+
 ## Files
 - `src/combat/pmoves.rs`: the classes, the moves, the start rules and the tuning constants.
 - `src/combat/pswing.rs`: the server's swings, declared in `server.rs` as a child module. It
@@ -120,7 +147,6 @@ In order of priority:
   at the eye, uses vanilla's right-handed rotations, and has the hand FOV close to the world's.
   If the arms show mirrored or turned, fix the two `rotate_about` calls at the top of
   `render::hand`.
-- **Legs** hold the move's stance while you walk mid-swing; there is no walk cycle.
 - **Spear and tool guards:** only swords, axes and maces can guard (`client::is_melee`), as
   before.
 - **Durability:** weapons don't lose durability on our hits yet.
