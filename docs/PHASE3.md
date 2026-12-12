@@ -1,6 +1,6 @@
 # Injury Phase 3: knockout, knockdown and ragdolls
 
-Status: design agreed with Jack (Dec 12 2026). Being built.
+Status: design agreed with Jack (Dec 12 2026). Milestones 1 to 6 built into GTmod, awaiting play-test.
 
 Phase 3 builds on combat pass 1's poise. It replaces Phase 1's stand-in "daze" effects, which
 were used for concussion and fainting.
@@ -117,21 +117,33 @@ No blackout.
 
 ## Build status (Dec 12)
 
-Not built into GTmod yet; nothing here is play-tested.
+Built into GTmod as `native-11cd443-601666338146` (Dec 12). Compiles, and the full
+`cargo test --lib` passes (81 tests). **Nothing here is play-tested yet:** the checklist is
+[PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md).
 
 | Milestone | State | Where |
 | --- | --- | --- |
 | M1 Verlet core | Done, 7 tests | `src/ragdoll/verlet.rs` (points, sticks with Equal/Min/Max, block clips through a `Solid`, friction after the constraint passes, sleep), `src/ragdoll/rig.rs` (15-joint humanoid, rigid box, `topple` turns a box about its leading bottom edge, `anchor`) |
-| M2 Knockout rules | Done, 5 tests | `src/ragdoll/knock.rs` (`Down`: stacking, momentum gate, 14-tick get-up, headroom, 4-key escape with the 3-tick lock) |
-| M2 Server | Done, compiles | `src/ragdoll/server.rs`: registry, launch watch (every `living_damage_pre` victim, 4 ticks), escape keys, lying box (`entity_size` in `lib.rs`, refreshed via `injury::server::request_size_refresh`), movement and jump modifier `goudatry:knocked_down`, `KnockState` packets to players within 96 blocks (owner also gets the keys), resent every 40 ticks |
-| Triggers | Done | Concussion and blood-loss faint now knock out (`injury/server.rs`, the old daze is gone from those two sites). Combat (`combat/server.rs`): a staggered player hit for 15+ poise is knocked down; a critical on a staggered mob, or a mob poise break from 15+ poise, knocks the mob down. `KNOCKDOWN_POISE` = 15 |
-| Locks (server) | Done | Attacks, item use and block clicks are cancelled while down (`lib.rs`); mobs get a priority-0 `Downed` goal holding MOVE, LOOK and JUMP (`combat/goal.rs`, on the zombie family and every other tracked hostile) |
-| M3 Client | Next | `src/ragdoll/client.rs` only stores `KnockState` so far. To do: input lock (`movement_input`, `key_mapping_pre`, no sprint or sneak), WASD capture that sends `EscapeKey`, the keycap HUD, blackout and eyelid wake for medical, `camera_pose` to the ragdoll head |
-| M4 Drawing | To do | Step a rig per downed body on the client (`render_frame_pre` or the client tick), hide vanilla parts, draw parts between joints: players with skin and injury visuals (`injury::visuals::draw_part`), humanoid mobs from baked layers, other mobs as a rigid tumble from a kind to layer and texture table (fall back to vanilla when `model_part` returns false) |
-| M5 Mob extras and death | To do | Mob crawl-out after 40 ticks pinned; death ragdolls (70 ticks, sinking over the last 22) need a shell carrier entity for corpses past vanilla's 20-tick death |
-| M6 Ground stomp | To do | A zombie-family move, chosen when the target is down within 1.2 blocks; 1.2× damage; the foot sweeps low |
+| M2 Knockout rules | Done, 6 tests | `src/ragdoll/knock.rs` (`Down`: stacking, momentum gate, 14-tick get-up, headroom, 4-key escape with the 3-tick lock, `pinned` for the crawl-out) |
+| M2 Server | Done | `src/ragdoll/server.rs`: registry, launch watch (every `living_damage_pre` victim, 4 ticks), escape keys, lying box (`entity_size` in `lib.rs`, refreshed via `injury::server::request_size_refresh`), movement and jump modifier `goudatry:knocked_down`, `KnockState` packets to players within 96 blocks (owner also gets the keys), resent every 40 ticks |
+| Triggers | Done | Concussion and blood-loss faint knock out (`injury/server.rs`). Combat (`combat/server.rs`): a staggered player hit for 15+ poise is knocked down; a critical on a staggered mob, or a mob poise break from 15+ poise, knocks the mob down. `KNOCKDOWN_POISE` = 15 |
+| Launch commit | Done, 1 test | A launch (1.15+ blocks a tick within 4 ticks of a hit, under 12) is held one tick and commits only if the body touches the ground or still moves a fifth of that speed the same way (`launch_commits`) |
+| Locks (server) | Done | Attacks, item use and block clicks are cancelled while down (`lib.rs`); mobs get a priority-0 `Downed` goal holding MOVE, LOOK and JUMP (`combat/goal.rs`); a downed zombie starts no move, and one knocked down mid-move drops it (a hold lets go) |
+| M3 Client | Done, 2 tests | `src/ragdoll/client.rs`: `movement_input` zeroes movement, jump, sneak, sprint and the key flags; `key_mapping_pre` turns forward/left/back/right presses into `EscapeKey` (repeats dropped) and cancels jump, sneak, sprint, attack, use, pick, drop and swap. HUD (`render_gui_post`): blackout vignette closing over 16 ticks to 80% with ±5% breathing; 60-tick eyelid wake with sags at 30% and 52%; the escape panel (title, lit keycap with the bound key's name, green or red flash for 7 ticks predicted on the press, pips). `camera_pose` puts the first-person camera at the ragdoll's head, blending back over the get-up; `render_hand` and `render_arm` are cancelled while down |
+| M4 Drawing | Done, 4 tests | `src/ragdoll/draw.rs`. Each client steps a rig per downed body within 64 blocks (`client::tick`), built from the knock's kick and seed (a slump mostly back or forward for medical), moved with its entity, pelvis anchored softly, colliding through `LevelRef::clip`. `render_living_pre` draws it and cancels vanilla: six parts placed between their joints (`limb_frame` gives an arm's or leg's frame and elbow or knee bend; `axis_angle` turns it into one `rotate_about`), from vanilla's baked layer split at the joints. Players use their skin (wide or slim layer), with wounded parts drawn by `injury::visuals::ragdoll_part`; missing limbs and heads are left out. Humanoid mobs and rigid mobs come from the `look` table (layer, texture, size or box). A kind whose layer or texture fails is left to vanilla from the next frame. The get-up blends the joints back to a standing rig |
+| M5 Crawl-out | Done, 2 tests | A mob ready to rise but pinned for 40 ticks is moved to the nearest free spot with a floor within 6 blocks (`crawl_spots`) |
+| M5 Death ragdolls | Done, 1 test | `living_death` queues mobs with a look (not babies). A frog shell (no AI, no gravity, invulnerable, silent) named `goudatry_corpse|kind|entity|died|kick|seed|yaw` is summoned where it died and discarded after 70 ticks; strays from a save are cleared on join. The client hides the dying mob's vanilla tip-over, carries on the ragdoll it already had for that mob (or starts one from the kick), steps it unanchored, and sinks it 0.9 blocks over the last 22 ticks |
+| M6 Ground stomp | Done, 3 tests | `MoveId::Stomp` (9) in `combat/moves.rs`: knee up and leaning back by 16, foot down 16..20, recovery to 38; 1.2× damage, 14 poise, blunt, lunge 0.2. `Side::RightFoot` windows sweep the knee, heel and toes (`anim::foot`, `striker`), also for the client's trail. `choose` takes `target_down`: a downed target is only stomped, within 1.2 blocks |
 
-Still open in the code: the launch's "commit" check (touching terrain, or keeping 20% of the
-speed the same way) is not in yet; a launch is any tick-to-tick move of 1.15 blocks or more
-within 4 ticks of a hit. Mobs knocked down that aren't tracked hostiles only get the movement
-modifier, not the `Downed` goal.
+Known limits of this build (candidates for the next pass):
+- Armour and held items aren't drawn on ragdolls or corpses (vanilla's layers are cancelled with
+  the body).
+- An amputated limb is left off the ragdoll whole; the stump piece and its cut face aren't drawn.
+- Rigid-tumble textures are the default variants (a cold cow or a black wolf variant shows the
+  temperate or plain texture); a sheep has no wool layer.
+- Hits on a downed body still land on its lying box, not on the limbs where they lie (the server
+  doesn't step a rig).
+- The ragdolls don't push each other or get pushed by players.
+- Downed players don't ragdoll on death; only mobs leave corpses.
+- Mobs knocked down that aren't tracked hostiles (a villager, a cow) only get the movement
+  modifier, not the `Downed` goal.

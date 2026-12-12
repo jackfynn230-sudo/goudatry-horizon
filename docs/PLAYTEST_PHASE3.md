@@ -1,0 +1,106 @@
+# Play-test checklist: injury Phase 3 (knockouts, knockdowns, ragdolls)
+
+Play **GTmod** in the Horizon launcher (`native-11cd443-601666338146`), in a **Survival** world with cheats on.
+Knockouts skip Creative and Spectator players. If the game crashes, send these files:
+- the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;
+- `logs\latest.log`.
+
+The rules and numbers are in [PHASE3.md](PHASE3.md). Everything is tunable: note anything that
+looks wrong, feels too long, too short, too floppy or too stiff.
+
+Handy gear:
+- a knockback stick: `/give @s stick[enchantments={knockback:10}]`;
+- a heavy hitter: a zombie (its slam does 30 poise).
+
+## 1. Medical knockout (blackout)
+
+Get concussed: `/injury wound head bruise 10`, or take a zombie slam to the head. To faint, bleed
+below 40% blood (several `/injury wound left_thigh slash 8`, then wait).
+
+- [ ] The action bar says **You are concussed.** (or chat says **You pass out from blood loss.**)
+- [ ] You drop: the screen goes dark from the edges over about a second, to about 80% black.
+  - [ ] The darkness **breathes** a little (slowly lighter and darker).
+  - [ ] The edges are darker than the middle (a vignette, not a flat grey).
+- [ ] You can't walk, jump, sneak, sprint, attack, place or use items. Mouse look, chat and the
+  pause menu still work.
+- [ ] A concussion lasts about **8 seconds**; a faint 5 seconds or more (longer the lower your
+  blood).
+- [ ] Waking: the eyelids **open from the middle** over 3 seconds, sagging nearly shut **twice**
+  on the way.
+- [ ] A second concussion while you're out does **not** make it longer.
+
+## 2. The escape (W/A/S/D)
+
+- [ ] While you're down, a panel near the bottom middle says **WAKE UP** (blackout) or **GET UP**
+  (knockdown), with one big lit keycap (W, A, S or D) and **4 pips** under it.
+- [ ] Press the lit key: the panel flashes **green**, a pip turns green, and the next key lights.
+  The same key is never asked twice in a row.
+- [ ] Press a wrong key: the panel flashes **red**, the pips reset, and the keycap goes grey for a
+  moment (a short lock) before a new sequence starts.
+- [ ] Holding a key down counts once (no repeats).
+- [ ] All four right: you wake **at once** and stand (or the eyelids open, after a blackout).
+- [ ] The keys never walk you while you're down.
+- [ ] If you've rebound W/A/S/D, the keycap shows your keys.
+
+## 3. Combat knockdown (no blackout)
+
+- [ ] Get **staggered** (a few heavy hits), then take a **zombie slam**: you're knocked flat for
+  about 1.5 seconds, the screen stays clear, and the panel says **GET UP**.
+- [ ] Hit a mob with the knockback stick so it **flies**: it goes down when it lands. A hit that
+  barely moves it doesn't.
+- [ ] **Parry** a zombie while it's staggered (or break its poise with a heavy hit): it falls and
+  lies still for about 1.5 seconds, then gets up.
+- [ ] A downed zombie does **nothing**: no swings, no grabs. A zombie knocked down mid-grab lets go.
+
+## 4. Ragdolls (third person, F5)
+
+Knock yourself down, then press F5; or knock down mobs and watch.
+
+- [ ] **You:** you fall as a floppy body in **your own skin**: arms and legs bend at the elbows
+  and knees, the head lolls, the body tumbles the way you were hit.
+  - [ ] Your **wounds, dressings and stains** show on the ragdoll.
+  - [ ] A **missing limb** (after `/injury sever ...`) is missing on the ragdoll too.
+- [ ] **Slopes and ledges:** knocked down on a slope or at an edge, the body rolls and slides,
+  and limbs drape over steps instead of floating or sinking into blocks.
+- [ ] **Humanoid mobs** ragdoll with full limbs in their own texture: zombie, husk (a little
+  bigger), drowned, zombie villager, skeleton, stray, wither skeleton, villager, pillager,
+  vindicator, evoker, witch, piglin, zombified piglin.
+- [ ] **Other mobs** fall over as one stiff body and tumble (creeper, spider, cave spider,
+  enderman, iron golem, cow, pig, sheep, chicken, wolf). Note any that look wrong (wrong
+  texture, floating) or don't fall at all.
+- [ ] The **get-up**: the body blends back to standing over about 0.7 seconds, not a snap.
+- [ ] A mob knocked down **under a low ceiling** with no room to stand crawls out to open space
+  after about 2 seconds.
+- [ ] **Another player** (if Jace is on): each of you sees the other ragdoll in their skin.
+
+## 5. First person while down
+
+- [ ] Your view drops with your **ragdoll's head**: it falls and rolls with the body, and you can
+  still look around with the mouse.
+- [ ] No hand or held item floats in front of the view.
+- [ ] Getting up, the view rises smoothly back to your eyes.
+
+## 6. Zombies vs a downed player
+
+- [ ] While you're down, zombies **keep coming**.
+- [ ] Next to you, a zombie uses the new **stomp**: it draws its right knee up high, leaning
+  back (with the growl and the trail), then drives the foot down onto you.
+  - [ ] The stomp **hits** you while you lie there and hurts a little more than a swipe.
+  - [ ] It's the only move they use on a downed player (no swipes over you).
+- [ ] Once you're up, they go back to their usual moves.
+
+## 7. Death ragdolls
+
+- [ ] Kill a **zombie** (or another humanoid): it collapses as a ragdoll instead of vanilla's
+  red tip-over, lies there about 3.5 seconds, then **sinks into the ground** over the last second.
+- [ ] Kill a mob that was **already down**: it keeps lying as it was (no stand-up-and-fall-again).
+- [ ] Kill a **cow** or **creeper**: it tumbles as a stiff body and sinks.
+- [ ] Drops and XP still appear as usual.
+- [ ] No **frogs** are left behind (the corpse is carried by a hidden frog). Leave and rejoin
+  the world right after a kill: no stray frog either.
+
+## 8. Servers and shaders
+
+- [ ] **Shaders on:** ragdolls, corpses, the blackout, the eyelids and the escape panel all look
+  the same.
+- [ ] **On a server** (or with Jace): the escape works, and everyone sees the same bodies go down.
