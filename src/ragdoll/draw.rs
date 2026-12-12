@@ -482,16 +482,23 @@ struct Owner<'a> {
 }
 
 fn draw_player(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, id: u32, local: bool, rel: &[V3], rag: &Rag, worn: &[Gear]) -> bool {
+    draw_live_player(host, draw, id, local, rel, rag.size, worn)
+}
+
+/// A player's body from its joints (relative to the feet, in the world's axes; the draw already
+/// turned back to them): skin, wounds, stumps and sockets, armour and held items. The ragdoll
+/// draws a downed player through it, the combat renderer a player mid-move (pass 3).
+pub(crate) fn draw_live_player(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, id: u32, local: bool, rel: &[V3], size: f64, worn: &[Gear]) -> bool {
     let look = injury::render::look_of(id).unwrap_or_default();
     let (sprite, slim) = injury::render::skin_sprite(host, id, local, &look.skin);
     let layer = if slim { "minecraft:player_slim#main" } else { "minecraft:player#main" };
     let owner = Owner { host, id, local, look, slim };
     let ok = with_baked(host, layer, false, |b| match b {
-        Baked::Split(s) => draw_rig(draw, s, rel, rag.size, &sprite, WHITE, Some(&owner), true),
+        Baked::Split(s) => draw_rig(draw, s, rel, size, &sprite, WHITE, Some(&owner), true),
         Baked::Whole(_) => false,
     })
     .unwrap_or(false);
-    draw_gear(host, draw, layer, worn, rel, rag.size, Some(&owner), id);
+    draw_gear(host, draw, layer, worn, rel, size, Some(&owner), id);
     ok
 }
 

@@ -121,13 +121,27 @@ pub(super) struct Ready {
     attack: f32,
     level: Option<mod_api::LevelRef>,
     around: Vec<Near>,
+    /// What they wear and hold, for other clients to draw them mid-move.
+    gear: String,
 }
 
 /// Read the world for the players that need it (before the lock).
 pub(super) fn read(host: &dyn mod_api::Host, snaps: &[PlayerSnap]) -> Vec<Ready> {
     let want: Vec<u128> = {
         let s = combat();
-        s.players.iter().filter(|(_, p)| p.swing.is_some() || !p.pending.is_empty()).map(|(&u, _)| u).collect()
+        let now = s.now;
+        // Swinging, a press waiting, rolling, a weapon's guard up, or a move still to stop.
+        s.players
+            .iter()
+            .filter(|(_, p)| {
+                p.swing.is_some()
+                    || !p.pending.is_empty()
+                    || now < p.roll_until + 2
+                    || (p.guard.since.is_some() && !p.guard.shield)
+                    || p.sent_swing.is_some()
+            })
+            .map(|(&u, _)| u)
+            .collect()
     };
     let mut out = Vec::new();
     for sn in snaps.iter().filter(|sn| sn.alive && want.contains(&sn.uuid)) {
@@ -166,6 +180,7 @@ pub(super) fn read(host: &dyn mod_api::Host, snaps: &[PlayerSnap]) -> Vec<Ready>
             item,
             level,
             around,
+            gear: crate::ragdoll::gear::encode(&crate::ragdoll::gear::read(host, sn.entity)),
         });
     }
     out
@@ -461,24 +476,41 @@ pub(super) fn run(s: &mut Combat, now: i64, ready: &[Ready]) -> Out {
             p.pending = keep;
         }
         advance(s, now, r, &mut out);
-        // Who needs to hear about it.
+        // Who needs to hear about it: the swing; else a roll or a weapon's guard, drawn as moves.
         let Some(p) = s.players.get_mut(&r.uuid) else { continue };
-        let current = p.swing.as_ref().map(|sw| (sw.mv as u8, if sw.holding { 0 } else { sw.start }, (sw.facing / 4.0).round() as i32, sw.holding));
+        let shown: Option<MobMove> = if let Some(sw) = &p.swing {
+            Some(MobMove {
+                id: sw.mv as u8,
+                started: sw.start,
+                facing: sw.facing,
+                blade: sw.blade,
+                stretch: sw.stretch,
+                held: sw.item.clone(),
+                drop: sw.drop,
+                hold: if sw.holding { sw.hold_at } else { 0.0 },
+                ..MobMove::default()
+            })
+        } else if now < p.roll_until {
+            Some(MobMove { id: MoveId::PRoll as u8, started: p.roll_until - ROLL_TICKS, facing: p.roll_yaw, stretch: 1.0, ..MobMove::default() })
+        } else if let (Some(since), false) = (p.guard.since, p.guard.shield) {
+            Some(MobMove {
+                id: MoveId::PGuard as u8,
+                started: since,
+                facing: yaw_of(r.look),
+                stretch: 1.0,
+                blade: blade_of(r.item.as_deref()).0,
+                held: r.item.clone().unwrap_or_default(),
+                hold: pmoves::GUARD_HOLD,
+                ..MobMove::default()
+            })
+        } else {
+            None
+        };
+        let current = shown.as_ref().map(|m| (m.id, if m.hold > 0.0 { 0 } else { m.started }, (m.facing / 4.0).round() as i32, m.hold > 0.0));
         if p.sent_swing != current {
             p.sent_swing = current;
-            let mm = match &p.swing {
-                Some(sw) => MobMove {
-                    entity: r.entity.id() as i32,
-                    id: sw.mv as u8,
-                    started: sw.start,
-                    facing: sw.facing,
-                    blade: sw.blade,
-                    stretch: sw.stretch,
-                    held: sw.item.clone(),
-                    drop: sw.drop,
-                    hold: if sw.holding { sw.hold_at } else { 0.0 },
-                    ..MobMove::default()
-                },
+            let mm = match shown {
+                Some(m) => MobMove { entity: r.entity.id() as i32, gear: r.gear.clone(), ..m },
                 None => MobMove { entity: r.entity.id() as i32, ..MobMove::default() },
             };
             out.moves.push((mm, r.pos, r.level));

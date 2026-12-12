@@ -778,3 +778,117 @@ mod tests {
         assert!(!mesh.quads.is_empty());
     }
 }
+
+// ---- pass 3: players mid-move ---------------------------------------------------------------------
+
+/// A player's move as this client has it (a swing, a weapon's guard, a roll), if they are making
+/// one.
+fn player_move(id: u32) -> Option<Seen> {
+    client::client().moves.get(&id).filter(|s| MoveId::from_u8(s.mv.id).is_some_and(super::pmoves::is_player)).cloned()
+}
+
+/// Whether this frame's body of player `id` is ours (vanilla's, and the injury layers on it, are
+/// skipped).
+pub fn player_drawn(id: u32) -> bool {
+    player_move(id).is_some()
+}
+
+/// Turn `p` about the unit `axis` through `centre` by `deg` degrees (right-handed).
+fn turn_about(p: V3, centre: V3, axis: V3, deg: f64) -> V3 {
+    let v = sub(p, centre);
+    let (s, c) = deg.to_radians().sin_cos();
+    let r = add(add(scale(v, c), scale(cross(axis, v), s)), scale(axis, dot(axis, v) * (1.0 - c)));
+    add(centre, r)
+}
+
+/// A player mid-move is drawn here, posed, instead of vanilla's body: the ragdoll's player
+/// drawing (skin, wounds, stumps, armour) on joints from the pose, and the weapon in the exact
+/// grip the arcs are swept from. A roll turns the tucked body once over. True: vanilla's is
+/// cancelled.
+pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bool {
+    use super::pmoves::{self, PLAYER_SCALE};
+    use crate::ragdoll::gear;
+    let m = e.entity;
+    if m.kind != "minecraft:player" || m.death_time > 0 {
+        return false;
+    }
+    let Some(seen) = player_move(m.id) else { return false };
+    let Some((mv_id, t)) = move_t(host, &seen, m.partial) else { return false };
+    let mv = moves::get(mv_id);
+    let w = match mv_id {
+        MoveId::PRoll => 1.0,
+        MoveId::PGuard => {
+            let k = (t / pmoves::GUARD_HOLD).clamp(0.0, 1.0);
+            k * k * (3.0 - 2.0 * k)
+        }
+        _ => anim::blend_weight(t, mv.length()),
+    };
+    let pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, seen.mv.drop), w);
+    let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * m.partial;
+    let frame = Frame { feet: [0.0; 3], yaw_deg: f64::from(facing), scale: PLAYER_SCALE, drop: 0.0 };
+    let mut joints = anim::player_rig(&frame, &pose).to_vec();
+    if mv_id == MoveId::PRoll {
+        let centre = [0.0, 0.5, 0.0];
+        let turn = f64::from(pmoves::roll_turn(t));
+        for j in joints.iter_mut() {
+            *j = turn_about(*j, centre, frame.left(), turn);
+        }
+    }
+    let local = host.local_player().map(|p| p.entity().id()) == Some(m.id);
+    let mut worn = match host.entity(m.id) {
+        Some(en) if local => gear::read(host, en),
+        _ => gear::decode(&seen.mv.gear),
+    };
+    worn.resize(gear::SLOTS, gear::Gear::default());
+    // The swinging weapon is drawn below at the arcs' own grip; in a roll it rides the hand.
+    let exact = mv_id != MoveId::PRoll && !seen.mv.held.is_empty();
+    if exact {
+        worn[gear::MAIN] = gear::Gear::default();
+    }
+    let draw = &mut *e.draw;
+    draw.push();
+    // From the body's turn back to the world's axes, at the feet (as the ragdoll draws).
+    draw.rotate_about([0.0, 1.0, 0.0], m.body_yaw, [0.0; 3]);
+    crate::ragdoll::draw::draw_live_player(host, draw, m.id, local, &joints, PLAYER_SCALE, &worn);
+    let forearm = crate::injury::render::look_of(m.id).is_some_and(|l| l.missing(crate::injury::body::Region::RightForearm));
+    if exact && !forearm {
+        let stack = Identifier::parse(&seen.mv.held).ok().and_then(|id| host.item_key(&id)).map(ItemStack::of);
+        if let Some(stack) = stack {
+            // Into the model frame of a body facing the move, as the mobs' bodies are drawn.
+            draw.rotate_about([0.0, 1.0, 0.0], -facing, [0.0; 3]);
+            draw.scale([1.0, -1.0, -1.0]);
+            draw.scale([PLAYER_SCALE as f32; 3]);
+            draw.translate([0.0, -1.501, 0.0]);
+            held_in_hand(draw, &pose, mv, t, w, &stack, m.id);
+        }
+    }
+    draw.pop();
+    true
+}
+
+/// The held item at the bent right hand of `pose` (model frame), as `ItemInHandLayer` holds it,
+/// plus the elbow, a thrust's pitch and a backhand's wrist turn.
+fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, mv: &moves::Move, t: f32, w: f32, stack: &ItemStack, seed: u32) {
+    let sh = anim::shoulder(pose, true, 0.0);
+    let rot = anim::arm_rotation(pose, true, 0.0);
+    draw.push();
+    draw.translate([sh[0] as f32 / 16.0, sh[1] as f32 / 16.0, sh[2] as f32 / 16.0]);
+    draw.rotate_about([0.0, 0.0, 1.0], (rot[2] as f32).to_degrees(), [0.0; 3]);
+    draw.rotate_about([0.0, 1.0, 0.0], (rot[1] as f32).to_degrees(), [0.0; 3]);
+    draw.rotate_about([1.0, 0.0, 0.0], (rot[0] as f32).to_degrees(), [0.0; 3]);
+    let elbow = (anim::ELBOW / 16.0) as f32;
+    draw.rotate_about([1.0, 0.0, 0.0], pose.right.elbow.to_degrees(), [0.0, elbow, 0.0]);
+    let grip = [anim::GRIP[0] as f32 / 16.0, anim::GRIP[1] as f32 / 16.0, anim::GRIP[2] as f32 / 16.0];
+    if mv.item_pitch != 0.0 {
+        draw.rotate_about([1.0, 0.0, 0.0], (mv.item_pitch * w).to_degrees(), grip);
+    }
+    let turn = mv.wrist_turn(t) * w;
+    if turn > 0.0 {
+        draw.rotate_about([0.0, 0.0, 1.0], 180.0 * turn, grip);
+    }
+    draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
+    draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
+    draw.translate([1.0 / 16.0, 0.125, -0.625]);
+    draw.item(stack, ItemDisplayContext::ThirdPersonRightHand, None, seed as i32);
+    draw.pop();
+}

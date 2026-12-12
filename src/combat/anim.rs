@@ -127,6 +127,33 @@ pub fn limb(frame: &Frame, pose: &Pose, right: bool, reach: Reach) -> Limb {
     Limb { elbow: w([0.0, ELBOW, 0.0]), hand: w(GRIP), tip: w(reach.tip()) }
 }
 
+/// A posed player's 15 joints in the world (the ragdoll rig's, `ragdoll::rig`), for drawing the
+/// body through the ragdoll's player drawing: the arms by the arcs' own maths, the torso and
+/// head leaning about the neck as the mobs' bodies do.
+pub fn player_rig(frame: &Frame, pose: &Pose) -> [V3; 15] {
+    let lean = f64::from(pose.lean);
+    let twist = f64::from(pose.twist);
+    let arm = |right: bool, y: f64| frame.world(arm_point(pose, right, [0.0, y, 0.0], 0.0));
+    let leg = |right: bool, y: f64| frame.world(leg_point(pose, right, [0.0, y, 0.0]));
+    [
+        frame.world(rot_zyx([0.0, -4.0, 0.0], 0.0, twist * 0.6, lean)),
+        frame.world([0.0, 0.0, 0.0]),
+        frame.world(rot_zyx([0.0, 12.0, 0.0], 0.0, twist, lean)),
+        frame.world(shoulder(pose, true, 0.0)),
+        arm(true, ELBOW),
+        arm(true, 10.0),
+        frame.world(shoulder(pose, false, 0.0)),
+        arm(false, ELBOW),
+        arm(false, 10.0),
+        leg(true, 0.0),
+        leg(true, KNEE),
+        leg(true, 10.4),
+        leg(false, 0.0),
+        leg(false, KNEE),
+        leg(false, 10.4),
+    ]
+}
+
 /// The leg's knee (texels below the hip pivot), and the heel and toes in the leg's frame.
 pub const KNEE: f64 = 6.0;
 pub const HEEL: [f64; 3] = [0.0, 11.5, 1.0];
@@ -238,6 +265,17 @@ pub fn blend_weight(t: f32, length: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_standing_player_rig_matches_the_ragdolls() {
+        use crate::combat::pmoves;
+        let frame = Frame { feet: [3.0, 64.0, -2.0], yaw_deg: 37.0, scale: pmoves::PLAYER_SCALE, drop: 0.0 };
+        let ours = player_rig(&frame, &pmoves::STAND);
+        let theirs = crate::ragdoll::rig::humanoid(frame.feet, frame.yaw_deg, pmoves::PLAYER_SCALE);
+        for (i, (a, b)) in ours.iter().zip(&theirs.points).enumerate() {
+            assert!(len(sub(*a, b.pos)) < 0.02, "joint {i}: {a:?} vs {:?}", b.pos);
+        }
+    }
+
     use super::super::moves::{self, REST};
     use super::*;
 

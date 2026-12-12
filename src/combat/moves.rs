@@ -129,6 +129,8 @@ pub enum MoveId {
     PPlunge = 58,
     PFinishStab = 59,
     PFinishSmash = 60,
+    PGuard = 61,
+    PRoll = 62,
 }
 
 impl MoveId {
@@ -178,6 +180,8 @@ impl MoveId {
             58 => PPlunge,
             59 => PFinishStab,
             60 => PFinishSmash,
+            61 => PGuard,
+            62 => PRoll,
             _ => return None,
         })
     }
@@ -1395,7 +1399,7 @@ mod tests {
         }
         assert_eq!(MoveId::from_u8(0), None);
         assert_eq!(MoveId::from_u8(23), None);
-        assert_eq!(MoveId::from_u8(61), None);
+        assert_eq!(MoveId::from_u8(63), None);
     }
 
     #[test]

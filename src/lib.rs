@@ -338,6 +338,10 @@ impl Hooks for GoudaTry {
         if ragdoll::draw::living_pre(host, event) {
             return Flow::Cancel;
         }
+        // A player mid-move (a swing, a weapon's guard, a roll) is drawn posed (pass 3).
+        if combat::render::player_pre(host, event) {
+            return Flow::Cancel;
+        }
         // A stray or bogged mid-move is drawn whole by the combat renderer (its clothing on the
         // bent limbs).
         if combat::render::living_pre(host, event) {
@@ -357,7 +361,7 @@ impl Hooks for GoudaTry {
     }
 
     fn render_player_post(&self, host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
-        if ragdoll::draw::drawn(event.player.id) {
+        if ragdoll::draw::drawn(event.player.id) || combat::render::player_drawn(event.player.id) {
             return;
         }
         injury::render::player_post(host, event);

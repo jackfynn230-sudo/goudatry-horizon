@@ -63,6 +63,8 @@ pub struct PlayerCombat {
     pub roll_iframes_until: i64,
     pub roll_until: i64,
     pub roll_ready: i64,
+    /// The way the last roll went (yaw, degrees), for drawing it.
+    pub roll_yaw: f32,
     pub grabbed_by: Option<u32>,
     pub struggle: u8,
     pub creative: bool,
@@ -88,6 +90,7 @@ impl PlayerCombat {
             roll_iframes_until: 0,
             roll_until: 0,
             roll_ready: 0,
+            roll_yaw: 0.0,
             grabbed_by: None,
             struggle: 0,
             creative: false,
@@ -424,8 +427,9 @@ pub fn on_roll(player: PlayerRef, dx: f32, dz: f32) {
     let mut s = combat();
     let now = s.now;
     let Some(p) = s.players.get_mut(&player.uuid()) else { return };
-    let _ = (dx, dz);
+    let yaw = yaw_towards([0.0; 3], [f64::from(dx), 0.0, f64::from(dz)]);
     if p.creative {
+        p.roll_yaw = yaw;
         p.roll_iframes_until = now + ROLL_IFRAMES;
         p.roll_until = now + ROLL_TICKS;
         return;
@@ -433,9 +437,12 @@ pub fn on_roll(player: PlayerRef, dx: f32, dz: f32) {
     if p.busy(now) || now < p.roll_ready || !p.stamina.spend(stamina::ROLL) {
         return;
     }
+    p.roll_yaw = yaw;
     p.roll_iframes_until = now + ROLL_IFRAMES;
     p.roll_until = now + ROLL_TICKS;
     p.roll_ready = now + ROLL_COOLDOWN;
+    // A roll breaks off a swing.
+    p.swing = None;
     p.guard.since = None;
 }
 
@@ -1361,6 +1368,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     mark_y: a.mark.map_or(0.0, |p| p[1]),
                     mark_z: a.mark.map_or(0.0, |p| p[2]),
                     hold: 0.0,
+                    gear: String::new(),
                 },
                 None => MobMove { entity: id as i32, ..MobMove::default() },
             };

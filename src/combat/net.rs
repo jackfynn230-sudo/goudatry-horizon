@@ -47,6 +47,9 @@ pub struct MobMove {
     /// The timeline waits at this tick (a player's heavy charging, a plunge in the air); 0 for
     /// none.
     pub hold: f32,
+    /// A player's worn and held items (`ragdoll::gear::encode`), "" for a mob: a client reads no
+    /// other player's equipment, and their body is redrawn mid-move.
+    pub gear: String,
 }
 
 /// Server -> nearby players: moves that started or stopped.

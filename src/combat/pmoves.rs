@@ -283,6 +283,33 @@ pub static P_PLUNGE: Move = Move { id: MoveId::PPlunge, keys: &PLUNGE_KEYS, wind
 pub static P_FINISH_STAB: Move = Move { id: MoveId::PFinishStab, keys: &STAB_KEYS, damage: FINISH_DAMAGE, poise: 60.0, kind: StrikeKind::Stab, item_pitch: -1.57, ..PB };
 pub static P_FINISH_SMASH: Move = Move { id: MoveId::PFinishSmash, keys: &SMASH_KEYS, damage: FINISH_DAMAGE, poise: 60.0, ..PB };
 
+// The guard (a weapon held up across the body; a shield's is vanilla's own) and the roll (tucked
+// tight; the body is turned over whole as it is drawn). They are drawn, not swung.
+const GUARD_UP: Pose = pose(arm(-1.35, -0.55, 0.0, -1.05), arm(-1.0, 0.35, 0.0, -1.25), 0.15, 0.05, STANCE.0, STANCE.1);
+const TUCK: Pose = pose(arm(-0.9, 0.35, 0.0, -1.7), arm(-0.9, -0.35, 0.0, -1.7), 0.0, 0.7, leg(-1.7, 2.1), leg(-1.6, 2.0));
+static GUARD_KEYS: [(f32, Pose); 3] = [(0.0, STAND), (3.0, GUARD_UP), (6.0, GUARD_UP)];
+static ROLL_KEYS: [(f32, Pose); 4] = [(0.0, TUCK), (2.0, TUCK), (9.0, TUCK), (12.0, STAND)];
+/// The guard is held at this tick while it stays up.
+pub const GUARD_HOLD: f32 = 3.0;
+
+/// A player standing, arms down: the pose a move blends in from and out to.
+pub const STAND: Pose = pose(arm(0.0, 0.0, 0.0, 0.0), arm(0.0, 0.0, 0.0, 0.0), 0.0, 0.0, leg(0.0, 0.0), leg(0.0, 0.0));
+
+pub static P_GUARD: Move = Move { id: MoveId::PGuard, keys: &GUARD_KEYS, ..PB };
+pub static P_ROLL: Move = Move { id: MoveId::PRoll, keys: &ROLL_KEYS, ..PB };
+
+/// Whether a move id is a player's.
+pub fn is_player(id: MoveId) -> bool {
+    id as u8 >= MoveId::PJab as u8
+}
+
+/// The roll's turn over the body's sideways axis (degrees) `t` ticks in: once round, quick in
+/// the middle.
+pub fn roll_turn(t: f32) -> f32 {
+    let k = (t / 11.0).clamp(0.0, 1.0);
+    360.0 * k * k * (3.0 - 2.0 * k)
+}
+
 /// A player move by id (`moves::get` hands these over).
 pub fn get(id: MoveId) -> Option<&'static Move> {
     Some(match id {
@@ -307,12 +334,14 @@ pub fn get(id: MoveId) -> Option<&'static Move> {
         MoveId::PPlunge => &P_PLUNGE,
         MoveId::PFinishStab => &P_FINISH_STAB,
         MoveId::PFinishSmash => &P_FINISH_SMASH,
+        MoveId::PGuard => &P_GUARD,
+        MoveId::PRoll => &P_ROLL,
         _ => return None,
     })
 }
 
 #[cfg(test)]
-pub(crate) const ALL_PLAYER: [MoveId; 21] = [
+pub(crate) const ALL_PLAYER: [MoveId; 23] = [
     MoveId::PJab,
     MoveId::PCross,
     MoveId::PHook,
@@ -334,6 +363,8 @@ pub(crate) const ALL_PLAYER: [MoveId; 21] = [
     MoveId::PPlunge,
     MoveId::PFinishStab,
     MoveId::PFinishSmash,
+    MoveId::PGuard,
+    MoveId::PRoll,
 ];
 
 #[cfg(test)]
@@ -388,6 +419,14 @@ mod tests {
         assert_eq!(start(c, Situation { falling: true, sprinting: true, ..s }), (MoveId::PPlunge, Flavour::Plunge));
         assert_eq!(start(c, Situation { finisher: true, falling: true, ..s }), (MoveId::PFinishStab, Flavour::Finisher));
         assert_eq!(start(Class::Fists, Situation { finisher: true, ..s }).0, MoveId::PFinishSmash);
+    }
+
+    #[test]
+    fn the_roll_goes_once_round() {
+        assert_eq!(roll_turn(0.0), 0.0);
+        assert!((roll_turn(11.0) - 360.0).abs() < 1e-3);
+        assert!(roll_turn(5.5) > 150.0 && roll_turn(5.5) < 210.0);
+        assert!(is_player(MoveId::PRoll) && is_player(MoveId::PJab) && !is_player(MoveId::VexCharge));
     }
 
     #[test]
