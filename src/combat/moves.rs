@@ -6,7 +6,7 @@
 //! pitch of -pi/2 holds it straight forward, a positive yaw swings a forward arm to the body's
 //! right, a negative elbow bends the forearm forward and up; a positive knee folds the shin back.
 
-use super::contact::StrikeKind;
+pub(crate) use super::contact::StrikeKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Arm {
@@ -56,6 +56,9 @@ pub enum Side {
     Both,
     /// The right foot (the stomp).
     RightFoot,
+    /// The body itself (pass 4: a bite, a ram, a crush): a thick line `h` tenths of a block up
+    /// from the feet, reaching `reach` tenths forward.
+    Body { h: u8, reach: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -131,6 +134,23 @@ pub enum MoveId {
     PFinishSmash = 60,
     PGuard = 61,
     PRoll = 62,
+    // ---- pass 4: other hostiles (`beasts`) ----
+    SpiderBite = 70,
+    SpiderPounce = 71,
+    CreeperLunge = 72,
+    SlimeCrush = 73,
+    MagmaCrush = 74,
+    Nip = 75,
+    EnderSwipe = 76,
+    EnderBlink = 77,
+    TuskToss = 78,
+    TuskCharge = 79,
+    RavagerBite = 80,
+    RavagerRam = 81,
+    PhantomSwoop = 82,
+    WardenSwipe = 83,
+    WardenSlam = 84,
+    CreakingSwing = 85,
 }
 
 impl MoveId {
@@ -182,6 +202,22 @@ impl MoveId {
             60 => PFinishSmash,
             61 => PGuard,
             62 => PRoll,
+            70 => SpiderBite,
+            71 => SpiderPounce,
+            72 => CreeperLunge,
+            73 => SlimeCrush,
+            74 => MagmaCrush,
+            75 => Nip,
+            76 => EnderSwipe,
+            77 => EnderBlink,
+            78 => TuskToss,
+            79 => TuskCharge,
+            80 => RavagerBite,
+            81 => RavagerRam,
+            82 => PhantomSwoop,
+            83 => WardenSwipe,
+            84 => WardenSlam,
+            85 => CreakingSwing,
             _ => return None,
         })
     }
@@ -237,6 +273,13 @@ pub struct Move {
     /// A player's heavy: the timeline holds at this tick (the wind-up's top) while the attack
     /// key stays held, charging it; 0 for a move that doesn't charge.
     pub charge: f32,
+    /// Pass 4: an upward push with its lunge (a spider's pounce, a slime's hop), blocks a tick.
+    pub leap: f64,
+    /// Pass 4: the tick it vanishes and reappears behind its target (an enderman's blink), 0
+    /// for none.
+    pub blink: f32,
+    /// Pass 4: an upward fling with its hit (a hoglin's tusks), blocks a tick.
+    pub toss: f64,
 }
 
 /// How long the wrist takes to turn the held item over for a backhand (timeline ticks).
@@ -268,6 +311,9 @@ pub(crate) const BASE: Move = Move {
     drawn: true,
     backhand: &[],
     charge: 0.0,
+    leap: 0.0,
+    blink: 0.0,
+    toss: 0.0,
 };
 
 impl Move {
@@ -940,7 +986,7 @@ pub fn get(id: MoveId) -> &'static Move {
         MoveId::CrossbowShove => &CROSSBOW_SHOVE,
         MoveId::VexCharge => &VEX_CHARGE,
         // A player's move: always there for the player ids.
-        player => super::pmoves::get(player).unwrap_or(&STAGGER),
+        other => super::pmoves::get(other).or_else(|| super::beasts::get(other)).unwrap_or(&STAGGER),
     }
 }
 
@@ -966,9 +1012,37 @@ pub enum Family {
     Vindicator,
     Pillager,
     Vex,
+    // ---- pass 4 (`beasts`) ----
+    Spider,
+    CaveSpider,
+    Creeper,
+    Slime,
+    MagmaCube,
+    Silverfish,
+    Endermite,
+    Enderman,
+    Hoglin,
+    Zoglin,
+    Ravager,
+    Phantom,
+    Warden,
+    Creaking,
+    Blaze,
+    Ghast,
+    Guardian,
+    ElderGuardian,
+    Breeze,
 }
 
 impl Family {
+    /// A pass 4 family (`beasts`).
+    pub fn beast(self) -> bool {
+        (self as u8) >= (Family::Spider as u8)
+    }
+    /// Drawn (and ragdolled) as a humanoid: the earlier passes' families, and the enderman.
+    pub fn humanoid(self) -> bool {
+        !self.beast() || self == Family::Enderman
+    }
     /// Every kind with a moveset (the goal registration walks it).
     pub const KINDS: [&'static str; 15] = [
         "minecraft:zombie",
@@ -1005,7 +1079,7 @@ impl Family {
             "minecraft:vindicator" => Family::Vindicator,
             "minecraft:pillager" => Family::Pillager,
             "minecraft:vex" => Family::Vex,
-            _ => return None,
+            _ => return super::beasts::family_of(kind),
         })
     }
     /// How much longer its moves take (a husk is heavier and slower).
@@ -1020,6 +1094,9 @@ impl Family {
     /// How big vanilla draws it (`HuskRenderer` draws husks at 1.0625, wither skeletons are 1.2,
     /// a witch is a villager's 15/16).
     pub fn render_scale(self) -> f64 {
+        if self.beast() {
+            return super::beasts::info(self).scale;
+        }
         match self {
             Family::Husk => 1.0625,
             Family::WitherSkeleton => 1.2,
@@ -1030,6 +1107,9 @@ impl Family {
     /// Its size against the body its moveset was tuned on (a piglin swings the wither skeleton's
     /// sword moves at 1.0 instead of 1.2): `choose` shrinks the ranges by it.
     pub fn reach_scale(self) -> f64 {
+        if self.beast() {
+            return super::beasts::info(self).reach;
+        }
         match self {
             Family::Piglin | Family::ZombifiedPiglin => 1.0 / 1.2,
             Family::Vindicator | Family::Pillager => 0.9375,
@@ -1038,7 +1118,13 @@ impl Family {
     }
     /// How far above or below its target it may stand and still pick a move (a vex flies).
     pub fn max_rise(self) -> f64 {
-        if self == Family::Vex { 4.5 } else { 2.0 }
+        match self {
+            Family::Vex => 4.5,
+            // Pass 4: a phantom swoops from high up; shooters fire from wherever they are.
+            Family::Phantom => 20.0,
+            Family::Blaze | Family::Ghast | Family::Breeze | Family::Guardian | Family::ElderGuardian => 16.0,
+            _ => 2.0,
+        }
     }
     /// Its body is drawn whole by us mid-move and vanilla's cancelled: a stray's or bogged's
     /// clothing is a separate model, and an illager's crossed arms aren't a humanoid part.
@@ -1055,10 +1141,13 @@ impl Family {
     /// Whether a move redraws its body with bent limbs (a witch's arms are one folded part, so
     /// it keeps vanilla's body and its telegraph is the flask).
     pub fn redrawn(self) -> bool {
-        !matches!(self, Family::Witch | Family::Vex)
+        !matches!(self, Family::Witch | Family::Vex) && self.humanoid()
     }
     /// The model layer and texture we redraw it from.
     pub fn layer(self, baby: bool) -> &'static str {
+        if self.beast() {
+            return super::beasts::info(self).layer;
+        }
         match (self, baby) {
             (Family::Zombie, false) => "minecraft:zombie#main",
             (Family::Zombie, true) => "minecraft:zombie_baby#main",
@@ -1079,9 +1168,13 @@ impl Family {
             (Family::Vindicator, _) => "minecraft:vindicator#main",
             (Family::Pillager, _) => "minecraft:pillager#main",
             (Family::Vex, _) => "minecraft:vex#main",
+            _ => unreachable!("a beast's layer is its `beasts::info`"),
         }
     }
     pub fn texture(self) -> &'static str {
+        if self.beast() {
+            return super::beasts::info(self).texture;
+        }
         match self {
             Family::Zombie => "entity/zombie/zombie",
             Family::Husk => "entity/zombie/husk",
@@ -1098,6 +1191,7 @@ impl Family {
             Family::Vindicator => "entity/illager/vindicator",
             Family::Pillager => "entity/illager/pillager",
             Family::Vex => "entity/illager/vex",
+            _ => unreachable!("a beast's texture is its `beasts::info`"),
         }
     }
     /// The clothing layer vanilla draws over it with a model of its own (a stray's rags, a
@@ -1112,6 +1206,9 @@ impl Family {
     }
     /// The trail's glow (0xRRGGBB).
     pub fn glow(self) -> u32 {
+        if self.beast() {
+            return super::beasts::info(self).glow;
+        }
         match self {
             Family::Zombie => 0xA8FF9A,
             Family::Husk => 0xFFC66A,
@@ -1128,9 +1225,13 @@ impl Family {
             Family::Vindicator => 0xB8D0D8,
             Family::Pillager => 0x9FB4B0,
             Family::Vex => 0x9FD8FF,
+            _ => unreachable!("a beast's glow is its `beasts::info`"),
         }
     }
     pub fn growl(self) -> &'static str {
+        if self.beast() {
+            return super::beasts::info(self).growl;
+        }
         match self {
             Family::Zombie => "minecraft:entity.zombie.ambient",
             Family::Husk => "minecraft:entity.husk.ambient",
@@ -1147,10 +1248,14 @@ impl Family {
             Family::Vindicator => "minecraft:entity.vindicator.ambient",
             Family::Pillager => "minecraft:entity.pillager.ambient",
             Family::Vex => "minecraft:entity.vex.charge",
+            _ => unreachable!("a beast's growl is its `beasts::info`"),
         }
     }
     /// How far (horizontally, feet to feet) it looks for a move: its longest move's far end.
     pub fn decide_range(self) -> f64 {
+        if self.beast() {
+            return super::beasts::decide_range(self);
+        }
         match self {
             Family::Skeleton | Family::Stray | Family::Bogged => BOW_BASH.range.1,
             Family::WitherSkeleton => SWORD_THRUST.range.1,
@@ -1166,6 +1271,9 @@ impl Family {
     /// The pause after a move before the next (ticks: the least, and the most extra). A
     /// skeleton waits long enough to shoot, a witch to back off.
     pub fn pause(self) -> (i64, i64) {
+        if self.beast() {
+            return super::beasts::info(self).pause;
+        }
         match self {
             Family::Skeleton | Family::Stray | Family::Bogged => (40, 30),
             Family::Witch => (60, 40),
@@ -1180,6 +1288,9 @@ impl Family {
     /// An effect its hits leave (id, ticks, amplifier): a wither skeleton's withering, as
     /// vanilla's melee gives it.
     pub fn on_hit(self) -> Option<(&'static str, i32, i32)> {
+        if self.beast() {
+            return super::beasts::on_hit(self);
+        }
         (self == Family::WitherSkeleton).then_some(("minecraft:wither", 200, 0))
     }
 }
@@ -1204,6 +1315,9 @@ pub fn choose_with(family: Family, dist: f64, roll: f32, special_ready: bool, tr
     // Ranges are tuned on the moveset's own body; a smaller one reaches less far.
     let dist = dist / family.reach_scale();
     let in_range = |m: &Move| dist >= m.range.0 && dist <= m.range.1;
+    if family.beast() {
+        return super::beasts::choose(family, dist, roll, special_ready, target_down);
+    }
     match family {
         Family::Pillager => pillager(dist, special_ready, target_down),
         Family::Piglin if crossbow => pillager(dist, special_ready, target_down),
@@ -1255,7 +1369,8 @@ pub fn choose_with(family: Family, dist: f64, roll: f32, special_ready: bool, tr
                 Some(MoveId::SplashSlow)
             }
         }
-        Family::Zombie | Family::Husk | Family::Drowned | Family::Villager => {
+        // The zombie family (a beast returned above).
+        _ => {
             if target_down {
                 return in_range(&STOMP).then_some(MoveId::Stomp);
             }
@@ -1410,7 +1525,7 @@ mod tests {
             assert!(f.layer(false).ends_with("#main"), "{k}");
         }
         assert_eq!(Family::of("minecraft:evoker"), None);
-        assert_eq!(Family::of("minecraft:ravager"), None);
+        assert_eq!(Family::of("minecraft:cow"), None);
         assert!(!Family::Witch.redrawn());
         assert!(Family::Brute.redrawn());
     }

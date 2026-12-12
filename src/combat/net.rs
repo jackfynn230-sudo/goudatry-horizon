@@ -80,6 +80,8 @@ pub const FLASH_SPLASH_HARM: u8 = 7;
 pub const FLASH_SPLASH_SLOW: u8 = 8;
 /// The brute's slam meeting the ground: the shockwave.
 pub const FLASH_QUAKE: u8 = 9;
+/// Pass 4: an enderman blinking out of (or into) a place.
+pub const FLASH_BLINK: u8 = 10;
 
 #[derive(PayloadCodec)]
 pub struct Flashes {

@@ -96,7 +96,7 @@ pub fn look(kind: &str) -> Option<Look> {
     if kind == "minecraft:player" {
         return Some(Player { size: f64::from(injury::render::PLAYER_SCALE) });
     }
-    if let Some(f) = crate::combat::moves::Family::of(kind) {
+    if let Some(f) = crate::combat::moves::Family::of(kind).filter(|f| !f.beast()) {
         return Some(Humanoid { layer: f.layer(false), texture: f.texture(), size: f.render_scale() });
     }
     match kind {

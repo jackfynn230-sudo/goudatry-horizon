@@ -60,6 +60,10 @@ impl Hooks for GoudaTry {
         for kind in combat::moves::Family::KINDS {
             r.entity_part(kind, combat::goal::ZombieGoals);
         }
+        // Pass 4: the other hostiles.
+        for kind in combat::beasts::KINDS {
+            r.entity_part(kind, combat::goal::ZombieGoals);
+        }
         for kind in combat::server::HOSTILES {
             if combat::moves::Family::of(kind).is_none() {
                 r.entity_part(kind, combat::goal::StaggerGoals);

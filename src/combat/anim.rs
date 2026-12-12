@@ -251,14 +251,31 @@ pub fn foot(frame: &Frame, pose: &Pose, right: bool) -> Limb {
     Limb { elbow: w([0.0, KNEE, 0.0]), hand: w(HEEL), tip: w(TOE) }
 }
 
+/// A body strike's line (pass 4): from the chest, `h` tenths of a block up (tipped forward with
+/// the body's lean), out `reach` tenths, at the frame's scale. As a [`Limb`]: chest, middle, tip.
+pub fn body_line(frame: &Frame, pose: &Pose, h: u8, reach: u8) -> Limb {
+    let s = frame.scale;
+    let (h, r) = (f64::from(h) / 10.0 * s, f64::from(reach) / 10.0 * s);
+    let fwd = frame.forward();
+    let lean = f64::from(pose.lean);
+    let chest = add(frame.feet, [0.0, h, 0.0]);
+    let dir = add(scale(fwd, lean.cos()), [0.0, -lean.sin() * 0.6, 0.0]);
+    let tip = add(chest, scale(norm(dir), r));
+    Limb { elbow: chest, hand: scale(add(chest, tip), 0.5), tip }
+}
+
 /// What a window strikes with on side `right`: an arm, or for a stomp the foot.
 pub fn striker(frame: &Frame, pose: &Pose, side: Side, right: bool, reach: Reach) -> Limb {
-    if side == Side::RightFoot { foot(frame, pose, true) } else { limb(frame, pose, right, reach) }
+    match side {
+        Side::RightFoot => foot(frame, pose, true),
+        Side::Body { h, reach } => body_line(frame, pose, h, reach),
+        _ => limb(frame, pose, right, reach),
+    }
 }
 
 pub fn sides(side: Side) -> &'static [bool] {
     match side {
-        Side::Right | Side::RightFoot => &[true],
+        Side::Right | Side::RightFoot | Side::Body { .. } => &[true],
         Side::Left => &[false],
         Side::Both => &[true, false],
     }
@@ -290,6 +307,14 @@ pub fn sweep(m: &Move, w: &Window, t0: f32, t1: f32, frame: &Frame, reach: Reach
             let dir = if len(travel) > 1e-4 { norm(travel) } else { norm(sub(now.tip, now.hand)) };
             for (a, b) in [(now.elbow, now.hand), (now.hand, now.tip), (prev.tip, now.tip), (prev.hand, now.hand)] {
                 out.push(Piece { a, b, dir });
+            }
+            // A body is thick: its line again, a little to each side and up and down.
+            if let Side::Body { .. } = w.side {
+                let side = scale(frame.left(), 0.3 * frame.scale);
+                let up = [0.0, 0.25 * frame.scale, 0.0];
+                for off in [side, scale(side, -1.0), up, scale(up, -1.0)] {
+                    out.push(Piece { a: add(now.elbow, off), b: add(now.tip, off), dir });
+                }
             }
             prev = now;
         }

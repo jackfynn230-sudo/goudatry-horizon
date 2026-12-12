@@ -44,6 +44,8 @@ pub const QUAKE_SHARE: f32 = 0.5;
 pub const QUAKE_POISE: f32 = 25.0;
 /// Ticks before a brute slams again.
 pub const SLAM_COOLDOWN: i64 = 160;
+/// How much of a lunge a leap carries forward as it leaves the ground (pass 4).
+const LEAP_CARRY: f64 = 0.45;
 /// A witch backs off this far after a throw (blocks).
 pub const RETREAT: f64 = 6.0;
 /// A harming splash at its mark (vanilla's splash of harming: 6), and a slowness splash's
@@ -322,6 +324,11 @@ pub const HOSTILES: &[&str] = &[
     "minecraft:breeze",
     "minecraft:creaking",
     "minecraft:vex",
+    "minecraft:phantom",
+    "minecraft:warden",
+    "minecraft:ghast",
+    "minecraft:guardian",
+    "minecraft:elder_guardian",
 ];
 
 /// What a zombie's arc may hit besides players and its own target.
@@ -834,6 +841,8 @@ pub fn tick(host: &mut dyn ServerHost) {
         entity: EntityRef,
         pos: V3,
         baby: bool,
+        /// Its hit box's width (a slime's size).
+        width: f64,
         blade: f32,
         sharp: bool,
         held: String,
@@ -887,6 +896,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 entity,
                 pos,
                 baby: living.baby(&*host).unwrap_or(false),
+                width: entity.bounding_box(&*host).map_or(0.6, |b| b[1][0] - b[0][0]),
                 blade,
                 sharp,
                 attack: living.attribute_value(&*host, "minecraft:attack_damage").unwrap_or(3.0) as f32,
@@ -909,6 +919,8 @@ pub fn tick(host: &mut dyn ServerHost) {
     let mut lunges: Vec<(EntityRef, V3)> = Vec::new();
     // Velocities set outright on mobs: a skeleton's hop back, a witch's step away.
     let mut hops: Vec<(EntityRef, V3)> = Vec::new();
+    // Pass 4: blink teleports (where, and the way it then faces).
+    let mut blinks: Vec<(EntityRef, V3, f32)> = Vec::new();
     let mut moves_out: Vec<(MobMove, V3, Option<mod_api::LevelRef>)> = Vec::new();
     let mut bitten_free: Vec<(PlayerRef, V3)> = Vec::new();
     {
@@ -953,7 +965,9 @@ pub fn tick(host: &mut dyn ServerHost) {
                             let crossbow = sn.held == "minecraft:crossbow";
                             // A pillager's (or crossbow piglin's) special is being cornered.
                             let special = if f == Family::Pillager || (f == Family::Piglin && crossbow) { m.cornered } else { now >= m.special_ready };
-                            match moves::choose_with(f, dist, roll, special, sn.trident, crossbow, down) {
+                            // A size-1 slime is harmless, as vanilla's.
+                            let tiny = f == Family::Slime && sn.width < 0.6;
+                            match (!tiny).then(|| moves::choose_with(f, dist, roll, special, sn.trident, crossbow, down)).flatten() {
                                 Some(mv) => {
                                     let mut stretch = f.slowness();
                                     if f == Family::Drowned && sn.wet {
@@ -1016,7 +1030,12 @@ pub fn tick(host: &mut dyn ServerHost) {
                 a.blade = Some(sn.blade);
                 a.sharp = sn.sharp;
             }
-            let reach = Reach::new(f64::from(a.blade.unwrap_or(0.0)), mv.item_pitch != 0.0 && a.blade.unwrap_or(0.0) > 0.0);
+            let reach = if family == Some(Family::Enderman) {
+                // Its long arms, as a blade along each forearm.
+                Reach::new(super::beasts::ENDER_ARM, true)
+            } else {
+                Reach::new(f64::from(a.blade.unwrap_or(0.0)), mv.item_pitch != 0.0 && a.blade.unwrap_or(0.0) > 0.0)
+            };
             let t1 = a.t(now);
             let t0 = a.t(now - 1).max(0.0);
             // Through most of the wind-up it keeps turning to its target; then it commits.
@@ -1033,7 +1052,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                     }
                 }
             }
-            let scale_ = if sn.baby { 0.5 } else { family.map_or(1.0, Family::render_scale) };
+            let scale_ = if sn.baby {
+                0.5
+            } else if matches!(family, Some(Family::Slime | Family::MagmaCube)) {
+                // A slime's moves grow with it (a size-1 slime is 0.52 wide).
+                (sn.width / 0.52 / 2.0).max(0.5)
+            } else {
+                family.map_or(1.0, Family::render_scale)
+            };
             let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_, drop: a.drop, aim: 0.0, hips: false };
             let eye = add(sn.pos, [0.0, 1.6 * scale_, 0.0]);
             // Cues: the growl as the wind-up starts, a bell for an unblockable one, the whoosh.
@@ -1054,7 +1080,28 @@ pub fn tick(host: &mut dyn ServerHost) {
             if !a.lunged && mv.lunge > 0.0 && t1 >= mv.strike_at() - 2.0 {
                 a.lunged = true;
                 let gap = sn.target.map(|(_, tpos, _)| flat_dist(sn.pos, tpos));
-                lunges.push((sn.entity, lunge_push(frame.forward(), mv.lunge, gap)));
+                let push = lunge_push(frame.forward(), mv.lunge * scale_, gap);
+                if mv.leap > 0.0 {
+                    // Pass 4: a pounce or a hop leaves the ground (set outright, so it flies).
+                    hops.push((sn.entity, [push[0] * LEAP_CARRY, mv.leap, push[2] * LEAP_CARRY]));
+                    s.sounds.push(Sound::At { pos: eye, sound: family.map_or("minecraft:entity.spider.step", |f| f.growl()), volume: 0.8, pitch: 1.2 });
+                } else {
+                    lunges.push((sn.entity, push));
+                }
+            }
+            // Pass 4: an enderman's blink: gone in a flicker, and behind its target.
+            if mv.blink > 0.0 && a.mv == mv.id && !a.hopped && t1 >= mv.blink {
+                a.hopped = true;
+                if let Some((_, tpos, _)) = sn.target {
+                    let side = if id % 2 == 0 { 1.0 } else { -1.0 };
+                    let to = super::beasts::blink_point(sn.pos, tpos, side);
+                    s.flashes.push(Flash { kind: net::FLASH_BLINK, x: sn.pos[0], y: sn.pos[1] + 1.4, z: sn.pos[2] });
+                    s.flashes.push(Flash { kind: net::FLASH_BLINK, x: to[0], y: to[1] + 1.4, z: to[2] });
+                    s.sounds.push(Sound::At { pos: sn.pos, sound: "minecraft:entity.enderman.teleport", volume: 1.0, pitch: 1.0 });
+                    s.sounds.push(Sound::At { pos: to, sound: "minecraft:entity.enderman.teleport", volume: 1.0, pitch: 1.1 });
+                    a.facing = yaw_towards(to, tpos);
+                    blinks.push((sn.entity, to, a.facing));
+                }
             }
             // The arcs.
             let attack = sn.attack * family.map_or(1.0, |f| f.damage());
@@ -1140,7 +1187,12 @@ pub fn tick(host: &mut dyn ServerHost) {
                     let mut hit = Hit::melee(pid, id, amount, StrikeContact { point, dir, kind, force: amount });
                     // A shove straight back from the mob, a little up (a skeleton's bash or kick).
                     if shove > 0.0 {
-                        hit.shove = Some(shove_velocity(sn.pos, ppos, shove));
+                        let mut v = shove_velocity(sn.pos, ppos, shove);
+                        // Pass 4: a hoglin's tusks, a ravager's ram fling you up as well.
+                        if mv.toss > 0.0 {
+                            v[1] = v[1].max(mv.toss * (shove / mv.shove.max(1e-6)));
+                        }
+                        hit.shove = Some(v);
                         s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.player.attack.knockback", volume: 0.9, pitch: 0.8 });
                     }
                     hit.effect = family.and_then(Family::on_hit);
@@ -1324,6 +1376,9 @@ pub fn tick(host: &mut dyn ServerHost) {
                 if a.mv == MoveId::AxeSlam {
                     m.special_ready = now + SLAM_COOLDOWN;
                 }
+                if let Some(cool) = super::beasts::special_cooldown(a.mv) {
+                    m.special_ready = now + cool;
+                }
                 // A pillager's flight: still close at its end means cornered, and it looks again
                 // straight away; a shove spends that.
                 let mut gap = gap;
@@ -1402,6 +1457,9 @@ pub fn tick(host: &mut dyn ServerHost) {
     for (e, push) in lunges {
         let v = e.velocity(&*host).unwrap_or([0.0; 3]);
         e.set_velocity(host, [push[0], v[1].max(0.0) + 0.05, push[2]]);
+    }
+    for (e, to, yaw) in blinks {
+        let _ = e.teleport_to(host, to, Some([yaw, 0.0]));
     }
     for (e, v) in hops {
         e.set_velocity(host, v);

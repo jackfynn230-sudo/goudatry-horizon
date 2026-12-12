@@ -3,6 +3,7 @@
 //! See docs/COMBAT_DESIGN.md and docs/COMBAT_PASS1.md.
 
 pub mod anim;
+pub mod beasts;
 pub mod client;
 pub mod contact;
 pub mod defense;
