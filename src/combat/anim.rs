@@ -309,6 +309,28 @@ mod tests {
         }
     }
 
+    /// Pass 2b: the families that borrow a moveset reach the ranges `choose` scales for their
+    /// size (a piglin's gold sword at 1.0, a vindicator's axe and a pillager's crossbow at 15/16).
+    #[test]
+    fn borrowed_movesets_reach_their_scaled_ranges() {
+        use super::super::moves::{Family, MoveId::*};
+        let cases = [
+            (Family::Piglin, SwordSlash, 13.0, 1.0),
+            (Family::Piglin, SwordCombo, 13.0, 1.0),
+            (Family::Piglin, SwordThrust, 13.0, 1.0),
+            (Family::ZombifiedPiglin, SwordThrust, 13.0, 1.0),
+            (Family::Vindicator, AxeChop, 11.0, 0.9375),
+            (Family::Vindicator, AxeCombo, 11.0, 0.9375),
+            (Family::Pillager, CrossbowShove, 8.0, 0.9375),
+        ];
+        for (f, id, blade, s) in cases {
+            let m = moves::get(id);
+            let total = reach_of(m, blade, s) + m.lunge * 2.1;
+            let wanted = m.range.1 * f.reach_scale();
+            assert!(total + 0.05 >= wanted, "{f:?} {id:?}: reaches {total:.2}, chosen up to {wanted:.2}");
+        }
+    }
+
     /// Every window of a combo can land on a player standing at the near end of its range.
     #[test]
     fn every_combo_hit_lands_up_close() {

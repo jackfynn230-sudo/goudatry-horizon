@@ -29,6 +29,9 @@ pub fn mob_max(kind: &str, baby: bool, armor: f64) -> f32 {
         "minecraft:wither_skeleton" => 48.0,
         "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged" | "minecraft:witch" => 26.0,
         "minecraft:vindicator" | "minecraft:zombified_piglin" => 45.0,
+        // Pass 2b: piglins and pillagers are light; a vex is tiny.
+        "minecraft:piglin" | "minecraft:pillager" => 30.0,
+        "minecraft:vex" => 12.0,
         "minecraft:ravager" | "minecraft:iron_golem" | "minecraft:warden" | "minecraft:hoglin" | "minecraft:zoglin" => 120.0,
         _ => 35.0,
     };

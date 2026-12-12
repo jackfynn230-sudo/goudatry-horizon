@@ -1,7 +1,8 @@
 //! The mob goals. A moveset family's `Attack` (the zombie family, and pass 2's skeletons, wither
-//! skeletons, piglin brutes and witches) runs the move the server picked and holds the
-//! MOVE and LOOK locks through wind-up, strike and recovery (and through a stagger), above
-//! vanilla's melee goal. Other hostiles get `Staggered`, which only holds them still while their
+//! skeletons, piglin brutes and witches; pass 2b's piglins, zombified piglins, vindicators,
+//! pillagers and vexes) runs the move the server picked and holds the MOVE and LOOK locks
+//! through wind-up, strike and recovery (and through a stagger), above vanilla's melee goal. A
+//! vex is held between its charges too, so vanilla's unannounced charge never runs. Other hostiles get `Staggered`, which only holds them still while their
 //! poise is broken. The goals decide; `server::tick` sweeps the arcs and writes to the world.
 
 use super::moves::{self, Family, MoveId};
@@ -107,8 +108,10 @@ impl Goal for Attack {
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
         let id = cx.mob().entity().id();
         let now = game_time(cx);
-        // Also registers the mob with the server's registry on its first call.
-        server::goal_view(id, &self.kind, now).active.is_some()
+        // Also registers the mob with the server's registry on its first call. A vex is held
+        // between its charges too, circling as the server steers it.
+        let v = server::goal_view(id, &self.kind, now);
+        v.active.is_some() || v.hold
     }
 
     fn can_continue(&mut self, cx: &mut GoalContext<'_>) -> bool {
@@ -122,7 +125,11 @@ impl Goal for Attack {
     fn tick(&mut self, cx: &mut GoalContext<'_>) {
         let id = cx.mob().entity().id();
         let now = game_time(cx);
-        let Some(g) = server::goal_view(id, &self.kind, now).active else { return };
+        let Some(g) = server::goal_view(id, &self.kind, now).active else {
+            // Held between moves: the server steers it; vanilla's navigation stays off.
+            cx.stop_navigation();
+            return;
+        };
         let host = cx.host();
         let Some(pos) = cx.mob().entity().position(host) else { return };
         let y = f64::from(g.facing).to_radians();

@@ -129,11 +129,16 @@ pub struct Active {
     pub quaked: bool,
     /// It hopped back.
     pub hopped: bool,
+    /// A dash's line, fixed as it sets off (a vex's charge).
+    pub dash_dir: Option<V3>,
+    /// The dash is over: it struck, was parried, or flew its length.
+    pub dash_done: bool,
 }
 
 impl Active {
     pub fn new(mv: MoveId, start: i64, facing: f32, target: u32, stretch: f32) -> Active {
-        let windows = moves::get(mv).windows.len();
+        // A dash keeps its bodies hit in one set, as a window would.
+        let windows = moves::get(mv).windows.len().max(usize::from(moves::get(mv).dash.is_some()));
         Active {
             drop: 0.0,
             mv,
@@ -153,6 +158,8 @@ impl Active {
             retreat: None,
             quaked: false,
             hopped: false,
+            dash_dir: None,
+            dash_done: false,
         }
     }
     /// Timeline ticks at game time `now`.
@@ -171,7 +178,12 @@ pub struct MobCombat {
     pub next_ready: i64,
     /// When its special is ready again: a zombie's grab, a brute's slam.
     pub special_ready: i64,
-    sent: Option<(u8, i64, i32, i32, i32)>,
+    /// A pillager's last flight ended with its target still close: next it shoves.
+    pub cornered: bool,
+    /// Until when its goal holds it between moves (a vex circling its target, so vanilla's
+    /// unannounced charge never runs).
+    pub hold_until: i64,
+    sent: Option<(u8, i64, i32, i32, i32, i32)>,
 }
 
 impl MobCombat {
@@ -184,6 +196,8 @@ impl MobCombat {
             active: None,
             next_ready: 0,
             special_ready: 0,
+            cornered: false,
+            hold_until: 0,
             sent: None,
         }
     }
@@ -290,6 +304,7 @@ pub const HOSTILES: &[&str] = &[
     "minecraft:blaze",
     "minecraft:breeze",
     "minecraft:creaking",
+    "minecraft:vex",
 ];
 
 /// What a zombie's arc may hit besides players and its own target.
@@ -323,6 +338,44 @@ pub const SLIDE: f64 = 2.1;
 pub fn lunge_push(forward: V3, lunge: f64, gap: Option<f64>) -> V3 {
     let v = gap.map_or(lunge, |g| ((g - LUNGE_STOP) / SLIDE).clamp(0.0, lunge));
     [forward[0] * v, 0.0, forward[2] * v]
+}
+
+/// How close (blocks) a vex circles its target, and how high above its eyes.
+pub const VEX_ORBIT: f64 = 3.0;
+pub const VEX_ORBIT_UP: f64 = 0.8;
+/// A vex's top speed while circling, blocks per tick.
+pub const VEX_CRUISE: f64 = 0.3;
+
+/// Where a vex circling a target whose eyes are at `eye` wants to be at game time `now` (each
+/// vex on its own phase, `seed`).
+pub fn vex_orbit_point(eye: V3, now: i64, seed: u32) -> V3 {
+    let a = now as f64 * 0.035 + f64::from(seed % 628) * 0.01;
+    [eye[0] + a.cos() * VEX_ORBIT, eye[1] + VEX_ORBIT_UP, eye[2] + a.sin() * VEX_ORBIT]
+}
+
+/// A vex's velocity towards `to` from `at`: easing in, never faster than its cruise.
+pub fn vex_steer(at: V3, to: V3) -> V3 {
+    let v = scale(sub(to, at), 0.12);
+    let l = len(v);
+    if l > VEX_CRUISE { scale(v, VEX_CRUISE / l) } else { v }
+}
+
+/// Where a dashing body (centre `body`, moving `step` this tick) first meets a player's box,
+/// grown by its own half-width: the point on the box. None if it passes clear.
+pub fn dash_contact(body: V3, step: V3, bbox: [V3; 2]) -> Option<V3> {
+    const PAD: f64 = 0.3;
+    let lo = sub(bbox[0], [PAD; 3]);
+    let hi = add(bbox[1], [PAD; 3]);
+    let t = anim::segment_box(body, add(body, step), lo, hi)?;
+    let at = add(body, scale(step, t));
+    Some([at[0].clamp(bbox[0][0], bbox[1][0]), at[1].clamp(bbox[0][1], bbox[1][1]), at[2].clamp(bbox[0][2], bbox[1][2])])
+}
+
+/// Where a pillager runs to: `FLEE_DIST` from its target, straight away from it.
+pub fn flee_point(from: V3, target: V3) -> V3 {
+    let d = [from[0] - target[0], 0.0, from[2] - target[2]];
+    let d = if len(d) > 1e-6 { norm(d) } else { [0.0, 0.0, 1.0] };
+    add(from, scale(d, moves::FLEE_DIST))
 }
 
 /// Whether a body at `feet` stands in a shockwave `radius` wide around `at` (on the ground: a
@@ -770,7 +823,9 @@ pub fn tick(host: &mut dyn ServerHost) {
             .iter()
             .map(|(&id, m)| {
                 let deciding = m.family.is_some() && now >= m.next_ready && !m.staggered(now);
-                (id, m.active.is_some() || deciding || !m.sized || s.tick % 100 == 0)
+                // A vex circles its target between charges, steered from here every tick.
+                let vex = m.family == Some(Family::Vex);
+                (id, m.active.is_some() || deciding || vex || !m.sized || s.tick % 100 == 0)
             })
             .collect()
     };
@@ -861,11 +916,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                     // stomped.
                     if now >= m.next_ready && !m.staggered(now) && !crate::ragdoll::server::is_down(id) {
                         let dist = ((tpos[0] - sn.pos[0]).powi(2) + (tpos[2] - sn.pos[2]).powi(2)).sqrt();
-                        if dist <= f.decide_range() && (tpos[1] - sn.pos[1]).abs() <= 2.0 {
+                        if dist <= f.decide_range() && (tpos[1] - sn.pos[1]).abs() <= f.max_rise() {
                             let roll = s.rng.get_or_insert_with(|| Rng::new(now as u64)).f() as f32;
                             let down = crate::ragdoll::server::is_down(tid);
                             let Some(m) = s.mobs.get_mut(&id) else { continue };
-                            match moves::choose(f, dist, roll, now >= m.special_ready, sn.trident, down) {
+                            let crossbow = sn.held == "minecraft:crossbow";
+                            // A pillager's (or crossbow piglin's) special is being cornered.
+                            let special = if f == Family::Pillager || (f == Family::Piglin && crossbow) { m.cornered } else { now >= m.special_ready };
+                            match moves::choose_with(f, dist, roll, special, sn.trident, crossbow, down) {
                                 Some(mv) => {
                                     let mut stretch = f.slowness();
                                     if f == Family::Drowned && sn.wet {
@@ -877,8 +935,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                                     let mut a = Active::new(mv, now, yaw_towards(sn.pos, tpos), tid, stretch);
                                     // The arms aim at its chest (a stomp is all leg, a throw
                                     // all flask); a throw marks the target's feet.
-                                    if moves::get(mv).throw.is_some() {
+                                    let chosen = moves::get(mv);
+                                    if chosen.throw.is_some() {
                                         a.mark = Some(tpos);
+                                    } else if chosen.flee {
+                                        a.retreat = Some(flee_point(sn.pos, tpos));
+                                    } else if chosen.dash.is_some() {
+                                        // A vex's line: at the target's chest.
+                                        a.mark = Some(add(tpos, [0.0, theight * 0.6, 0.0]));
                                     } else if mv != MoveId::Stomp {
                                         let size = if sn.baby { 0.5 } else { f.render_scale() };
                                         let shoulder = sn.pos[1] + moves::SHOULDER * size;
@@ -894,6 +958,21 @@ pub fn tick(host: &mut dyn ServerHost) {
                 }
             }
             let Some(m) = s.mobs.get_mut(&id) else { continue };
+            // A vex between charges circles its target (its goal holds it, so vanilla's own
+            // unannounced charge never runs).
+            if family == Some(Family::Vex) {
+                match sn.target {
+                    Some((_, tpos, theight)) => {
+                        m.hold_until = now + 10;
+                        if m.active.is_none() {
+                            let eye = add(tpos, [0.0, theight * 0.9, 0.0]);
+                            let body = add(sn.pos, [0.0, 0.4, 0.0]);
+                            hops.push((sn.entity, vex_steer(body, vex_orbit_point(eye, now, id))));
+                        }
+                    }
+                    None => m.hold_until = 0,
+                }
+            }
             let Some(mut a) = m.active.take() else { continue };
             // Knocked down mid-move (injury Phase 3): the move is over, and a hold lets go.
             if a.mv != MoveId::Stagger && crate::ragdoll::server::is_down(id) {
@@ -913,11 +992,14 @@ pub fn tick(host: &mut dyn ServerHost) {
             // Through most of the wind-up it keeps turning to its target; then it commits.
             a.aim = None;
             if !matches!(a.mv, MoveId::Stagger | MoveId::Hold) && t1 < mv.commit_at() {
-                if let Some((_, tpos, _)) = sn.target {
+                if let Some((_, tpos, theight)) = sn.target {
                     a.facing = yaw_towards(sn.pos, tpos);
                     a.aim = Some(tpos);
                     if mv.throw.is_some() {
                         a.mark = Some(tpos);
+                    }
+                    if mv.dash.is_some() {
+                        a.mark = Some(add(tpos, [0.0, theight * 0.6, 0.0]));
                     }
                 }
             }
@@ -935,7 +1017,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     s.sounds.push(Sound::At { pos: eye, sound: "minecraft:block.bell.use", volume: 0.9, pitch: 1.6 });
                 }
             }
-            if a.sounded == 1 && t1 >= mv.strike_at() && !mv.windows.is_empty() {
+            if a.sounded == 1 && t1 >= mv.strike_at() && (!mv.windows.is_empty() || mv.dash.is_some()) {
                 a.sounded = 2;
                 s.sounds.push(Sound::At { pos: eye, sound: "minecraft:entity.player.attack.sweep", volume: 0.7, pitch: 0.65 });
             }
@@ -1036,6 +1118,54 @@ pub fn tick(host: &mut dyn ServerHost) {
                 }
                 if a.mv == MoveId::Stagger || a.mv == MoveId::Hold {
                     break;
+                }
+            }
+            // A vex's charge: halted through the wind-up, then a dash along its locked line that
+            // strikes the first player it meets (a roll lets it fly on through).
+            if let (Some((d0, d1)), true) = (mv.dash, a.mv == mv.id) {
+                let body = add(sn.pos, [0.0, 0.4, 0.0]);
+                if t1 < d0 {
+                    // Holding still, drawing back a touch from its line.
+                    let back = a.mark.map_or([0.0; 3], |mk| scale(norm(sub(body, mk)), 0.02));
+                    hops.push((sn.entity, back));
+                } else if !a.dash_done {
+                    let fwd = frame.forward();
+                    let dir = *a.dash_dir.get_or_insert_with(|| a.mark.map_or(fwd, |mk| norm(sub(mk, body))));
+                    if t0 >= d1 {
+                        a.dash_done = true;
+                        hops.push((sn.entity, scale(dir, 0.1)));
+                    } else {
+                        let step = scale(dir, moves::VEX_DASH_SPEED);
+                        let mut struck = None;
+                        for &(pid, uuid, bbox, ppos, _) in &player_boxes {
+                            if a.hit[0].contains(&pid) {
+                                continue;
+                            }
+                            if let Some(point) = dash_contact(body, step, bbox) {
+                                struck = Some((pid, uuid, ppos, point));
+                                break;
+                            }
+                        }
+                        if let Some((pid, uuid, ppos, point)) = struck {
+                            a.hit[0].insert(pid);
+                            match strike_player(s, now, id, uuid, pid, mv, attack * mv.damage, sn.pos, ppos, point, dir) {
+                                Struck::Missed => {}
+                                Struck::Parried => {
+                                    hops.push((sn.entity, scale(dir, -0.4)));
+                                    a = Active::new(MoveId::Stagger, now, a.facing, 0, 1.0);
+                                }
+                                Struck::Landed(hit) => {
+                                    a.dash_done = true;
+                                    hops.push((sn.entity, scale(dir, -0.25)));
+                                    s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.vex.hurt", volume: 0.8, pitch: 1.4 });
+                                    hits.push(hit);
+                                }
+                            }
+                        }
+                        if a.mv == mv.id && !a.dash_done {
+                            hops.push((sn.entity, step));
+                        }
+                    }
                 }
             }
             // The brute's slam: a shockwave where the axe meets the ground, for whoever stands on it.
@@ -1164,6 +1294,16 @@ pub fn tick(host: &mut dyn ServerHost) {
                 if a.mv == MoveId::AxeSlam {
                     m.special_ready = now + SLAM_COOLDOWN;
                 }
+                // A pillager's flight: still close at its end means cornered, and it looks again
+                // straight away; a shove spends that.
+                let mut gap = gap;
+                if a.mv == MoveId::Flee {
+                    m.cornered = sn.target.is_some_and(|(_, tpos, _)| flat_dist(sn.pos, tpos) < moves::CORNERED);
+                    gap = 2;
+                }
+                if a.mv == MoveId::CrossbowShove {
+                    m.cornered = false;
+                }
                 m.next_ready = now + gap;
                 m.active = chain.then(|| {
                     let mut next = Active::new(MoveId::SwipeBack, now, a.facing, a.target, a.stretch);
@@ -1180,10 +1320,10 @@ pub fn tick(host: &mut dyn ServerHost) {
             // The mark in quarter blocks, so a witch's ring follows its target.
             let current = m.active.as_ref().map(|a| {
                 let mk = a.mark.unwrap_or([0.0; 3]);
-                (a.mv as u8, a.start, (a.facing / 4.0).round() as i32, (mk[0] * 4.0).round() as i32, (mk[2] * 4.0).round() as i32)
+                (a.mv as u8, a.start, (a.facing / 4.0).round() as i32, (mk[0] * 4.0).round() as i32, (mk[1] * 4.0).round() as i32, (mk[2] * 4.0).round() as i32)
             });
-            let current_or_none = current.unwrap_or((0, 0, 0, 0, 0));
-            if m.sent.unwrap_or((0, 0, 0, 0, 0)) == current_or_none {
+            let current_or_none = current.unwrap_or((0, 0, 0, 0, 0, 0));
+            if m.sent.unwrap_or((0, 0, 0, 0, 0, 0)) == current_or_none {
                 continue;
             }
             m.sent = Some(current_or_none);
@@ -1305,6 +1445,64 @@ pub fn tick(host: &mut dyn ServerHost) {
     }
 }
 
+/// How a strike that isn't an arm's arc (a vex's dash) went.
+enum Struck {
+    /// Rolled through, or a Creative player: nothing happened.
+    Missed,
+    /// Parried: the attacker staggers.
+    Parried,
+    /// It lands (blocked or not): the hit to land.
+    Landed(Hit),
+}
+
+/// A strike that isn't an arm's arc meets a player: a roll dodges it, and a guard blocks or
+/// parries it as it would an arc. `from` is where the attacker is.
+#[allow(clippy::too_many_arguments)]
+fn strike_player(s: &mut Combat, now: i64, attacker: u32, uuid: u128, pid: u32, mv: &moves::Move, amount: f32, from: V3, ppos: V3, point: V3, dir: V3) -> Struck {
+    let Some(p) = s.players.get_mut(&uuid) else { return Struck::Missed };
+    if p.creative || now < p.roll_iframes_until {
+        return Struck::Missed;
+    }
+    let mut amount = amount;
+    let mut poise_dmg = mv.poise;
+    let mut flashes: Vec<(u8, &'static str, f32)> = Vec::new();
+    match defense::decide(p.guard, now, p.facing, horizontal(sub(from, ppos)), mv.fast, mv.unblockable, true) {
+        Defense::Open => {}
+        Defense::Parry => {
+            s.flash(net::FLASH_PARRY, point);
+            s.sound(point, "minecraft:item.shield.block", 1.0, 1.3);
+            s.sound(point, "minecraft:block.anvil.place", 0.5, 1.8);
+            if let Some(me) = s.mobs.get_mut(&attacker) {
+                me.poise.hit(poise::PARRY, now, poise::MOB_STAGGER);
+            }
+            return Struck::Parried;
+        }
+        Defense::Block { through, shield } => {
+            let cost = stamina::block_cost(amount, shield) * mv.guard_cost;
+            if p.stamina.take_block(cost) > 0.0 {
+                amount *= defense::BROKEN_THROUGH;
+                p.guard.since = None;
+                poise_dmg = poise::PARRY;
+                flashes.push((net::FLASH_GUARD_BREAK, "minecraft:item.shield.break", 1.0));
+            } else {
+                amount *= through;
+                poise_dmg *= 0.4;
+                let snd = if shield { "minecraft:item.shield.block" } else { "minecraft:entity.player.attack.strong" };
+                flashes.push((net::FLASH_BLOCK, snd, 1.4));
+            }
+        }
+    }
+    let staggered = p.poise.hit(poise_dmg, now, poise::PLAYER_STAGGER);
+    for (kind, sound, pitch) in flashes {
+        s.flash(kind, point);
+        s.sound(point, sound, 0.9, pitch);
+    }
+    if staggered {
+        s.flash(net::FLASH_STAGGER, point);
+    }
+    Struck::Landed(Hit::melee(pid, attacker, amount, StrikeContact { point, dir, kind: mv.kind, force: amount }))
+}
+
 fn player_of(snaps: &[PlayerSnap], id: u32) -> PlayerRef {
     snaps.iter().find(|sn| sn.entity.id() == id).map(|sn| sn.player).expect("the snapshot holds every player it boxed")
 }
@@ -1407,6 +1605,8 @@ pub struct GoalMove {
 
 pub struct GoalView {
     pub active: Option<GoalMove>,
+    /// Held between moves too (a vex circling its target, steered by the server).
+    pub hold: bool,
 }
 
 pub fn goal_view(id: u32, kind: &str, now: i64) -> GoalView {
@@ -1414,6 +1614,7 @@ pub fn goal_view(id: u32, kind: &str, now: i64) -> GoalView {
     let m = s.mobs.entry(id).or_insert_with(|| MobCombat::new(kind));
     GoalView {
         active: m.active.as_ref().map(|a| GoalMove { mv: a.mv, t: a.t(now), facing: a.facing, aim: a.aim, retreat: a.retreat }),
+        hold: now < m.hold_until,
     }
 }
 
@@ -1444,6 +1645,38 @@ mod tests {
             assert!(slide >= 0.0 && gap - slide >= gap.min(LUNGE_STOP) - 1e-9, "gap {gap}: slides {slide:.2}");
         }
         assert_eq!(lunge_push(f, 0.8, Some(0.4))[2], 0.0);
+    }
+
+    #[test]
+    fn a_pillager_runs_straight_away() {
+        let to = flee_point([0.0, 64.0, 0.0], [0.0, 64.0, 2.0]);
+        assert!((to[2] + moves::FLEE_DIST).abs() < 1e-9 && to[0].abs() < 1e-9);
+        let on_top = flee_point([1.0, 64.0, 1.0], [1.0, 64.0, 1.0]);
+        assert!((len(sub(on_top, [1.0, 64.0, 1.0])) - moves::FLEE_DIST).abs() < 1e-9);
+    }
+
+    /// A dash meets a player in its path, on the body; one to the side is passed by.
+    #[test]
+    fn a_dash_strikes_what_is_in_its_path() {
+        let bbox = [[-0.3, 64.0, 2.7], [0.3, 65.8, 3.3]];
+        let body = [0.0, 65.0, 2.0];
+        let step = [0.0, 0.0, 1.0];
+        let p = dash_contact(body, step, bbox).expect("hits");
+        assert!(p[2] >= 2.7 - 1e-9 && p[1] > 64.0 && p[1] < 65.8);
+        assert!(dash_contact([1.2, 65.0, 2.0], step, bbox).is_none(), "passes beside");
+        assert!(dash_contact([0.0, 65.0, 0.0], step, bbox).is_none(), "not there yet");
+    }
+
+    #[test]
+    fn a_vex_circles_its_target_at_its_cruise() {
+        let eye = [0.0, 65.6, 0.0];
+        for now in [0, 40, 90, 200] {
+            let p = vex_orbit_point(eye, now, 7);
+            let flat = ((p[0] - eye[0]).powi(2) + (p[2] - eye[2]).powi(2)).sqrt();
+            assert!((flat - VEX_ORBIT).abs() < 1e-9 && (p[1] - eye[1] - VEX_ORBIT_UP).abs() < 1e-9);
+        }
+        assert!(len(vex_steer([0.0; 3], [50.0, 0.0, 0.0])) <= VEX_CRUISE + 1e-9);
+        assert!(len(vex_steer([0.0; 3], [0.5, 0.0, 0.0])) < VEX_CRUISE, "eases in");
     }
 
     #[test]

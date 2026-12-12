@@ -100,6 +100,13 @@ pub enum MoveId {
     SplashHarm = 18,
     /// A witch's slowness potion thrown straight down at your feet.
     SplashSlow = 19,
+    // ---- combat pass 2b ----
+    /// A pillager (or crossbow piglin) runs from a target that came too close, to get range.
+    Flee = 20,
+    /// A cornered pillager's crossbow shoved into you: a shove back, a hop away, then it shoots.
+    CrossbowShove = 21,
+    /// A vex's charge: it halts and glows, a line shows where it will strike, then it dashes.
+    VexCharge = 22,
 }
 
 impl MoveId {
@@ -125,6 +132,9 @@ impl MoveId {
             17 => AxeSlam,
             18 => SplashHarm,
             19 => SplashSlow,
+            20 => Flee,
+            21 => CrossbowShove,
+            22 => VexCharge,
             _ => return None,
         })
     }
@@ -166,6 +176,13 @@ pub struct Move {
     /// The share of `arm_drop` its arms take: 1 for a strike aimed along the arm (a zombie's
     /// swipe), less for a weapon's arc designed to come down through the chest anyway.
     pub aim: f32,
+    /// A dash (a vex's charge): the whole body flies along a line, from and to these timeline
+    /// ticks. The line is shown from the start of the wind-up and locks at `commit_at`.
+    pub dash: Option<(f32, f32)>,
+    /// It runs to a point away from its target instead of striking (a pillager getting range).
+    pub flee: bool,
+    /// Whether the body is redrawn in the move's pose (a flight keeps vanilla's walk).
+    pub drawn: bool,
 }
 
 /// The defaults the moves fill in from.
@@ -189,6 +206,9 @@ const BASE: Move = Move {
     throw: None,
     stand: false,
     aim: 1.0,
+    dash: None,
+    flee: false,
+    drawn: true,
 };
 
 impl Move {
@@ -197,7 +217,11 @@ impl Move {
     }
     /// When the first window opens: the wind-up's end.
     pub fn strike_at(&self) -> f32 {
-        self.windows.first().map_or(self.length(), |w| w.from)
+        match (self.windows.first(), self.dash) {
+            (Some(w), _) => w.from,
+            (None, Some((from, _))) => from,
+            _ => self.length(),
+        }
     }
     pub fn recovery_from(&self) -> f32 {
         self.windows.last().map_or(0.0, |w| w.to)
@@ -207,6 +231,8 @@ impl Move {
     pub fn commit_at(&self) -> f32 {
         match self.throw {
             Some((release, _)) => release - 6.0,
+            // A dash locks its line a little earlier, so the warning shows where it will go.
+            None if self.dash.is_some() => self.strike_at() - 4.0,
             None => self.strike_at() - 3.0,
         }
     }
@@ -745,6 +771,52 @@ pub static SPLASH_SLOW: Move = Move {
     ..BASE
 };
 
+// ---- combat pass 2b ----
+
+// A pillager's flight: vanilla's walk (not redrawn) to a point away from its target.
+static FLEE_KEYS: [(f32, Pose); 2] = [(0.0, REST), (30.0, REST)];
+/// How far a pillager runs from its target.
+pub const FLEE_DIST: f64 = 7.0;
+/// Still this close (feet to feet) when its flight ends: it is cornered.
+pub const CORNERED: f64 = 3.0;
+pub static FLEE: Move = Move {
+    id: MoveId::Flee,
+    keys: &FLEE_KEYS,
+    range: (0.0, 4.5),
+    flee: true,
+    drawn: false,
+    ..BASE
+};
+/// The skeleton's bow-bash, with a crossbow: a harder shove, then a hop back to shoot.
+pub static CROSSBOW_SHOVE: Move = Move {
+    id: MoveId::CrossbowShove,
+    keys: &BASH_KEYS,
+    windows: &[w(10.0, 13.0, Side::Right)],
+    damage: 0.5,
+    poise: 14.0,
+    range: (0.0, 1.5),
+    lunge: 0.25,
+    shove: 1.1,
+    hop: 0.5,
+    ..BASE
+};
+// A vex's charge: 14 ticks halted with the line showing, a dash of up to 10, then it drifts.
+static VEX_KEYS: [(f32, Pose); 2] = [(0.0, REST), (36.0, REST)];
+/// How fast a vex dashes, blocks per tick.
+pub const VEX_DASH_SPEED: f64 = 1.0;
+pub static VEX_CHARGE: Move = Move {
+    id: MoveId::VexCharge,
+    keys: &VEX_KEYS,
+    damage: 1.0,
+    poise: 14.0,
+    kind: StrikeKind::Cut,
+    range: (1.5, 8.0),
+    stand: true,
+    dash: Some((14.0, 24.0)),
+    drawn: false,
+    ..BASE
+};
+
 /// Where a witch's flask is `t` ticks into a throw: raised from its hand (`hand`) over its head
 /// through the wind-up, then arcing down onto `mark` between the release and the landing.
 pub fn flask_at(t: f32, throw: (f32, f32), hand: [f64; 3], mark: [f64; 3]) -> [f64; 3] {
@@ -788,6 +860,9 @@ pub fn get(id: MoveId) -> &'static Move {
         MoveId::AxeSlam => &AXE_SLAM,
         MoveId::SplashHarm => &SPLASH_HARM,
         MoveId::SplashSlow => &SPLASH_SLOW,
+        MoveId::Flee => &FLEE,
+        MoveId::CrossbowShove => &CROSSBOW_SHOVE,
+        MoveId::VexCharge => &VEX_CHARGE,
     }
 }
 
@@ -807,11 +882,17 @@ pub enum Family {
     WitherSkeleton,
     Brute,
     Witch,
+    // ---- pass 2b ----
+    Piglin,
+    ZombifiedPiglin,
+    Vindicator,
+    Pillager,
+    Vex,
 }
 
 impl Family {
     /// Every kind with a moveset (the goal registration walks it).
-    pub const KINDS: [&'static str; 10] = [
+    pub const KINDS: [&'static str; 15] = [
         "minecraft:zombie",
         "minecraft:husk",
         "minecraft:drowned",
@@ -822,6 +903,11 @@ impl Family {
         "minecraft:wither_skeleton",
         "minecraft:piglin_brute",
         "minecraft:witch",
+        "minecraft:piglin",
+        "minecraft:zombified_piglin",
+        "minecraft:vindicator",
+        "minecraft:pillager",
+        "minecraft:vex",
     ];
 
     pub fn of(kind: &str) -> Option<Family> {
@@ -836,12 +922,22 @@ impl Family {
             "minecraft:wither_skeleton" => Family::WitherSkeleton,
             "minecraft:piglin_brute" => Family::Brute,
             "minecraft:witch" => Family::Witch,
+            "minecraft:piglin" => Family::Piglin,
+            "minecraft:zombified_piglin" => Family::ZombifiedPiglin,
+            "minecraft:vindicator" => Family::Vindicator,
+            "minecraft:pillager" => Family::Pillager,
+            "minecraft:vex" => Family::Vex,
             _ => return None,
         })
     }
     /// How much longer its moves take (a husk is heavier and slower).
     pub fn slowness(self) -> f32 {
-        if self == Family::Husk { 1.15 } else { 1.0 }
+        match self {
+            Family::Husk => 1.15,
+            // A vindicator swings the brute's axe moves, quicker.
+            Family::Vindicator => 0.85,
+            _ => 1.0,
+        }
     }
     /// How big vanilla draws it (`HuskRenderer` draws husks at 1.0625, wither skeletons are 1.2,
     /// a witch is a villager's 15/16).
@@ -849,9 +945,31 @@ impl Family {
         match self {
             Family::Husk => 1.0625,
             Family::WitherSkeleton => 1.2,
-            Family::Witch => 0.9375,
+            Family::Witch | Family::Vindicator | Family::Pillager => 0.9375,
             _ => 1.0,
         }
+    }
+    /// Its size against the body its moveset was tuned on (a piglin swings the wither skeleton's
+    /// sword moves at 1.0 instead of 1.2): `choose` shrinks the ranges by it.
+    pub fn reach_scale(self) -> f64 {
+        match self {
+            Family::Piglin | Family::ZombifiedPiglin => 1.0 / 1.2,
+            Family::Vindicator | Family::Pillager => 0.9375,
+            _ => 1.0,
+        }
+    }
+    /// How far above or below its target it may stand and still pick a move (a vex flies).
+    pub fn max_rise(self) -> f64 {
+        if self == Family::Vex { 4.5 } else { 2.0 }
+    }
+    /// Its body is drawn whole by us mid-move and vanilla's cancelled: a stray's or bogged's
+    /// clothing is a separate model, and an illager's crossed arms aren't a humanoid part.
+    pub fn whole(self) -> bool {
+        self.outer().is_some() || matches!(self, Family::Vindicator | Family::Pillager)
+    }
+    /// An illager: its head's hat is hidden, as `IllagerModel` hides it.
+    pub fn illager(self) -> bool {
+        matches!(self, Family::Vindicator | Family::Pillager)
     }
     pub fn damage(self) -> f32 {
         if self == Family::Husk { 1.15 } else { 1.0 }
@@ -859,7 +977,7 @@ impl Family {
     /// Whether a move redraws its body with bent limbs (a witch's arms are one folded part, so
     /// it keeps vanilla's body and its telegraph is the flask).
     pub fn redrawn(self) -> bool {
-        self != Family::Witch
+        !matches!(self, Family::Witch | Family::Vex)
     }
     /// The model layer and texture we redraw it from.
     pub fn layer(self, baby: bool) -> &'static str {
@@ -878,6 +996,11 @@ impl Family {
             (Family::WitherSkeleton, _) => "minecraft:wither_skeleton#main",
             (Family::Brute, _) => "minecraft:piglin_brute#main",
             (Family::Witch, _) => "minecraft:witch#main",
+            (Family::Piglin, _) => "minecraft:piglin#main",
+            (Family::ZombifiedPiglin, _) => "minecraft:zombified_piglin#main",
+            (Family::Vindicator, _) => "minecraft:vindicator#main",
+            (Family::Pillager, _) => "minecraft:pillager#main",
+            (Family::Vex, _) => "minecraft:vex#main",
         }
     }
     pub fn texture(self) -> &'static str {
@@ -892,6 +1015,11 @@ impl Family {
             Family::WitherSkeleton => "entity/skeleton/wither_skeleton",
             Family::Brute => "entity/piglin/piglin_brute",
             Family::Witch => "entity/witch/witch",
+            Family::Piglin => "entity/piglin/piglin",
+            Family::ZombifiedPiglin => "entity/piglin/zombified_piglin",
+            Family::Vindicator => "entity/illager/vindicator",
+            Family::Pillager => "entity/illager/pillager",
+            Family::Vex => "entity/illager/vex",
         }
     }
     /// The clothing layer vanilla draws over it with a model of its own (a stray's rags, a
@@ -917,6 +1045,11 @@ impl Family {
             Family::WitherSkeleton => 0xC890FF,
             Family::Brute => 0xFFC14D,
             Family::Witch => 0xC070FF,
+            Family::Piglin => 0xFFD966,
+            Family::ZombifiedPiglin => 0xFF9EC0,
+            Family::Vindicator => 0xB8D0D8,
+            Family::Pillager => 0x9FB4B0,
+            Family::Vex => 0x9FD8FF,
         }
     }
     pub fn growl(self) -> &'static str {
@@ -931,6 +1064,11 @@ impl Family {
             Family::WitherSkeleton => "minecraft:entity.wither_skeleton.ambient",
             Family::Brute => "minecraft:entity.piglin_brute.angry",
             Family::Witch => "minecraft:entity.witch.celebrate",
+            Family::Piglin => "minecraft:entity.piglin.angry",
+            Family::ZombifiedPiglin => "minecraft:entity.zombified_piglin.angry",
+            Family::Vindicator => "minecraft:entity.vindicator.ambient",
+            Family::Pillager => "minecraft:entity.pillager.ambient",
+            Family::Vex => "minecraft:entity.vex.charge",
         }
     }
     /// How far (horizontally, feet to feet) it looks for a move: its longest move's far end.
@@ -940,6 +1078,10 @@ impl Family {
             Family::WitherSkeleton => SWORD_THRUST.range.1,
             Family::Brute => AXE_SLAM.range.1,
             Family::Witch => SPLASH_HARM.range.1,
+            Family::Piglin | Family::Pillager => FLEE.range.1,
+            Family::ZombifiedPiglin => SWORD_THRUST.range.1 * Family::ZombifiedPiglin.reach_scale(),
+            Family::Vindicator => AXE_CHOP.range.1 * Family::Vindicator.reach_scale(),
+            Family::Vex => VEX_CHARGE.range.1,
             _ => DECIDE_RANGE,
         }
     }
@@ -950,7 +1092,10 @@ impl Family {
             Family::Skeleton | Family::Stray | Family::Bogged => (40, 30),
             Family::Witch => (60, 40),
             Family::Brute => (14, 18),
-            Family::WitherSkeleton => (10, 14),
+            Family::WitherSkeleton | Family::Piglin | Family::ZombifiedPiglin | Family::Vindicator => (10, 14),
+            // Long enough to load and fire the crossbow after a shove.
+            Family::Pillager => (30, 20),
+            Family::Vex => (30, 40),
             _ => (8, 14),
         }
     }
@@ -970,9 +1115,35 @@ pub const DECIDE_RANGE: f64 = 2.6;
 ///
 /// A target lying on the ground (injury Phase 3) is only ever stomped: from close enough, or
 /// nothing yet (it walks in). Skeletons leave a downed target to their bows; a witch splashes it.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn choose(family: Family, dist: f64, roll: f32, special_ready: bool, trident: bool, target_down: bool) -> Option<MoveId> {
+    choose_with(family, dist, roll, special_ready, trident, false, target_down)
+}
+
+/// `choose`, knowing whether it holds a crossbow (a piglin with one fights like a pillager). A
+/// pillager's `special_ready` is whether its last flight left it cornered.
+pub fn choose_with(family: Family, dist: f64, roll: f32, special_ready: bool, trident: bool, crossbow: bool, target_down: bool) -> Option<MoveId> {
+    // Ranges are tuned on the moveset's own body; a smaller one reaches less far.
+    let dist = dist / family.reach_scale();
     let in_range = |m: &Move| dist >= m.range.0 && dist <= m.range.1;
     match family {
+        Family::Pillager => pillager(dist, special_ready, target_down),
+        Family::Piglin if crossbow => pillager(dist, special_ready, target_down),
+        Family::Piglin => swords(dist, roll, target_down, false),
+        Family::ZombifiedPiglin => swords(dist, roll, target_down, special_ready),
+        Family::Vindicator => {
+            if target_down {
+                return in_range(&STOMP).then_some(MoveId::Stomp);
+            }
+            if !in_range(&AXE_CHOP) {
+                None
+            } else if roll < 0.6 {
+                Some(MoveId::AxeChop)
+            } else {
+                Some(MoveId::AxeCombo)
+            }
+        }
+        Family::Vex => (!target_down && in_range(&VEX_CHARGE)).then_some(MoveId::VexCharge),
         Family::Skeleton | Family::Stray | Family::Bogged => {
             if target_down {
                 None
@@ -982,21 +1153,7 @@ pub fn choose(family: Family, dist: f64, roll: f32, special_ready: bool, trident
                 in_range(&BOW_BASH).then_some(MoveId::BowBash)
             }
         }
-        Family::WitherSkeleton => {
-            if target_down {
-                return in_range(&STOMP).then_some(MoveId::Stomp);
-            }
-            let thrust = in_range(&SWORD_THRUST);
-            if dist > SWORD_SLASH.range.1 {
-                (thrust && roll < 0.7).then_some(MoveId::SwordThrust)
-            } else if roll < 0.4 {
-                Some(MoveId::SwordSlash)
-            } else if roll < 0.8 || !thrust {
-                Some(MoveId::SwordCombo)
-            } else {
-                Some(MoveId::SwordThrust)
-            }
-        }
+        Family::WitherSkeleton => swords(dist, roll, target_down, false),
         Family::Brute => {
             if target_down {
                 return in_range(&STOMP).then_some(MoveId::Stomp);
@@ -1042,11 +1199,47 @@ pub fn choose(family: Family, dist: f64, roll: f32, special_ready: bool, trident
     }
 }
 
+/// The sword set (a wither skeleton's, a piglin's): a thrust from range, a slash or combo up
+/// close. `grab` adds a zombified piglin's zombie grab when it is ready.
+fn swords(dist: f64, roll: f32, target_down: bool, grab: bool) -> Option<MoveId> {
+    let in_range = |m: &Move| dist >= m.range.0 && dist <= m.range.1;
+    if target_down {
+        return in_range(&STOMP).then_some(MoveId::Stomp);
+    }
+    if grab && in_range(&GRAB) && roll < 0.2 {
+        return Some(MoveId::Grab);
+    }
+    let thrust = in_range(&SWORD_THRUST);
+    if dist > SWORD_SLASH.range.1 {
+        (thrust && roll < 0.7).then_some(MoveId::SwordThrust)
+    } else if roll < 0.4 {
+        Some(MoveId::SwordSlash)
+    } else if roll < 0.8 || !thrust {
+        Some(MoveId::SwordCombo)
+    } else {
+        Some(MoveId::SwordThrust)
+    }
+}
+
+/// A pillager: too close, it runs for range; cornered (its last flight didn't get away) or
+/// pressed right up against, it shoves with the crossbow. A downed target is left to the bolts.
+fn pillager(dist: f64, cornered: bool, target_down: bool) -> Option<MoveId> {
+    if target_down || dist > FLEE.range.1 {
+        return None;
+    }
+    let shove = dist >= CROSSBOW_SHOVE.range.0 && dist <= CROSSBOW_SHOVE.range.1;
+    if shove && (cornered || dist <= 1.0) {
+        Some(MoveId::CrossbowShove)
+    } else {
+        Some(MoveId::Flee)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    pub(crate) const ALL: [MoveId; 19] = [
+    pub(crate) const ALL: [MoveId; 22] = [
         MoveId::Swipe,
         MoveId::SwipeBack,
         MoveId::Slam,
@@ -1066,6 +1259,9 @@ mod tests {
         MoveId::AxeSlam,
         MoveId::SplashHarm,
         MoveId::SplashSlow,
+        MoveId::Flee,
+        MoveId::CrossbowShove,
+        MoveId::VexCharge,
     ];
 
     #[test]
@@ -1124,7 +1320,7 @@ mod tests {
             assert_eq!(get(id).id, id);
         }
         assert_eq!(MoveId::from_u8(0), None);
-        assert_eq!(MoveId::from_u8(20), None);
+        assert_eq!(MoveId::from_u8(23), None);
     }
 
     #[test]
@@ -1134,8 +1330,8 @@ mod tests {
             assert!(f.decide_range() > 0.0);
             assert!(f.layer(false).ends_with("#main"), "{k}");
         }
-        assert_eq!(Family::of("minecraft:piglin"), None);
-        assert_eq!(Family::of("minecraft:vindicator"), None);
+        assert_eq!(Family::of("minecraft:evoker"), None);
+        assert_eq!(Family::of("minecraft:ravager"), None);
         assert!(!Family::Witch.redrawn());
         assert!(Family::Brute.redrawn());
     }
@@ -1180,6 +1376,77 @@ mod tests {
         assert!(AXE_SLAM.strike_at() >= 28.0);
         assert!(AXE_SLAM.unblockable && !AXE_SLAM.grab && AXE_SLAM.quake > 0.0);
         assert!(!AXE_CHOP.unblockable && !AXE_COMBO.unblockable);
+    }
+
+    /// Pass 2b: a sword piglin swings the sword set at its own (smaller) reach; with a crossbow it
+    /// fights like a pillager.
+    #[test]
+    fn piglins_swing_swords_or_fight_like_pillagers() {
+        let f = Family::Piglin;
+        let k = f.reach_scale();
+        for roll in [0.1, 0.5, 0.9] {
+            let up_close = choose_with(f, 1.0, roll, true, false, false, false).unwrap();
+            assert!(matches!(up_close, MoveId::SwordSlash | MoveId::SwordCombo | MoveId::SwordThrust));
+        }
+        assert_eq!(choose_with(f, SWORD_THRUST.range.1 * k - 0.05, 0.3, true, false, false, false), Some(MoveId::SwordThrust));
+        assert_eq!(choose_with(f, SWORD_THRUST.range.1 * k + 0.1, 0.3, true, false, false, false), None);
+        assert_eq!(choose_with(f, 3.0, 0.3, false, false, true, false), Some(MoveId::Flee));
+        assert_eq!(choose_with(f, 0.8, 0.3, false, false, true, false), Some(MoveId::CrossbowShove));
+        assert_eq!(choose_with(f, 0.8, 0.1, true, false, false, false).map(|m| m == MoveId::Grab), Some(false), "no grab");
+    }
+
+    #[test]
+    fn zombified_piglins_add_the_grab() {
+        let f = Family::ZombifiedPiglin;
+        let d = 1.5 * f.reach_scale();
+        assert_eq!(choose(f, d, 0.1, true, false, false), Some(MoveId::Grab));
+        assert_ne!(choose(f, d, 0.1, false, false, false), Some(MoveId::Grab), "only when ready");
+        assert_eq!(choose(f, 0.8, 0.5, true, false, true), Some(MoveId::Stomp));
+    }
+
+    #[test]
+    fn vindicators_chop_and_combo_but_never_slam() {
+        let f = Family::Vindicator;
+        for roll in [0.0, 0.2, 0.4, 0.6, 0.8, 0.99] {
+            let m = choose(f, 1.0, roll, true, false, false).unwrap();
+            assert!(matches!(m, MoveId::AxeChop | MoveId::AxeCombo), "{m:?}");
+        }
+        assert_eq!(choose(f, 2.5, 0.3, true, false, false), None);
+        assert!(f.slowness() < 1.0, "quicker than the brute");
+    }
+
+    /// A pillager runs from a target inside 4.5 blocks; if its flight left it cornered, or the
+    /// target is right on it, it shoves. A downed target is left to its crossbow.
+    #[test]
+    fn pillagers_run_then_shove_when_cornered() {
+        let f = Family::Pillager;
+        let k = f.reach_scale();
+        assert_eq!(choose(f, 3.5, 0.5, false, false, false), Some(MoveId::Flee));
+        assert_eq!(choose(f, 1.2, 0.5, false, false, false), Some(MoveId::Flee));
+        assert_eq!(choose(f, 1.2, 0.5, true, false, false), Some(MoveId::CrossbowShove));
+        assert_eq!(choose(f, 0.8, 0.5, false, false, false), Some(MoveId::CrossbowShove));
+        assert_eq!(choose(f, FLEE.range.1 * k + 0.1, 0.5, false, false, false), None);
+        assert_eq!(choose(f, 3.0, 0.5, true, false, true), None);
+        assert_eq!(choose(f, 3.0, 0.5, true, false, false), Some(MoveId::Flee), "cornered but not close: runs again");
+        assert!(FLEE.flee && !FLEE.drawn && FLEE.windows.is_empty());
+        assert!(CROSSBOW_SHOVE.shove > BOW_BASH.shove && CROSSBOW_SHOVE.hop > 0.0);
+    }
+
+    /// A vex charges from range; its line locks before the dash, at least 0.6 s after it shows.
+    #[test]
+    fn vexes_charge_with_a_warning() {
+        let f = Family::Vex;
+        assert_eq!(choose(f, 4.0, 0.5, false, false, false), Some(MoveId::VexCharge));
+        assert_eq!(choose(f, 1.0, 0.5, false, false, false), None);
+        assert_eq!(choose(f, 9.0, 0.5, false, false, false), None);
+        let m = &VEX_CHARGE;
+        let (from, to) = m.dash.unwrap();
+        assert_eq!(m.strike_at(), from);
+        assert!(m.commit_at() < from && m.commit_at() >= 8.0);
+        assert!(from >= 12.0, "over half a second of warning");
+        assert!(to > from && to < m.length());
+        assert!(m.stand && !m.drawn && !m.unblockable);
+        assert!(!f.redrawn() && f.max_rise() > 2.0);
     }
 
     #[test]

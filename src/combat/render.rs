@@ -33,6 +33,9 @@ const CRACK: u32 = 0xFF_B347;
 const CRACK_HOT: u32 = 0xFF_F2D0;
 /// How long before a fang bites its crack starts to show (ticks): Jack's half second.
 pub const CRACK_LEAD: f64 = 10.0;
+/// A vex's charge warning: the line to where it will strike, and its hot core once locked.
+const VEX_WARN: u32 = 0xFF_4F8C;
+const VEX_HOT: u32 = 0xFF_E8F0;
 
 type Piece = (Vec<ModelPolygon>, PartPose);
 
@@ -92,6 +95,10 @@ fn drawn(host: &dyn ClientHost, id: u32, kind: &str, baby: bool) -> Option<(Fami
         return None;
     }
     let seen = client::client().moves.get(&id).cloned()?;
+    // A pillager's flight keeps vanilla's walk.
+    if !MoveId::from_u8(seen.mv.id).is_some_and(|m| moves::get(m).drawn) {
+        return None;
+    }
     let cam = host.camera()?.position;
     let at = host.entity(id)?.position(host)?;
     (len(sub(at, cam)) < NEAR).then_some((family, seen))
@@ -109,7 +116,7 @@ fn move_t(host: &dyn ClientHost, seen: &Seen, partial: f32) -> Option<(MoveId, f
 pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bool {
     let m = e.entity;
     let Some((family, seen)) = drawn(host, m.id, m.kind, m.baby) else { return false };
-    if family.outer().is_some_and(|(layer, _)| baked(host, layer).is_some()) && draw_body(host, m, None, &mut *e.draw, family, &seen) {
+    if family.whole() && family.outer().is_none_or(|(layer, _)| baked(host, layer).is_some()) && draw_body(host, m, None, &mut *e.draw, family, &seen) {
         return true;
     }
     // The head too: redrawn on the leaning, turned body so it stays on the neck.
@@ -212,7 +219,8 @@ fn draw_body(host: &dyn ClientHost, m: &MobRender<'_>, parts: Option<&PosedParts
         let mut children: Vec<(String, ModelPart)> = Vec::new();
         // The head on the neck: it leans with the body and, mid-move, looks where the move goes
         // (the body is already turned there); its own look pitch is kept.
-        let mut head = model.head.clone();
+        // An illager's hat stays hidden, as `IllagerModel` hides it.
+        let mut head = if family.illager() { without_hat(&model.head) } else { model.head.clone() };
         let hv = vanilla(HumanoidPart::Head).unwrap_or(head.initial_pose());
         let hb = head.initial_pose();
         head.load_pose(PartPose::offset_and_rotation(
@@ -284,6 +292,12 @@ fn draw_body(host: &dyn ClientHost, m: &MobRender<'_>, parts: Option<&PosedParts
     true
 }
 
+/// A head without its hat overlay.
+fn without_hat(head: &ModelPart) -> ModelPart {
+    let children: Vec<(String, ModelPart)> = head.children().filter(|(n, _)| *n != "hat").map(|(n, c)| (n.to_string(), c.clone())).collect();
+    ModelPart::new(head.polygons.clone(), children, head.initial_pose())
+}
+
 // ---- world geometry -----------------------------------------------------------------------------
 
 struct Mesh {
@@ -348,6 +362,20 @@ impl Mesh {
         let side = [-d[2] / l * w * 0.5, 0.0, d[0] / l * w * 0.5];
         self.quad(add(a, side), add(b, side), sub(b, side), sub(a, side), color);
     }
+    /// A glowing beam from `a` to `b`, `w` thick: two crossed quads, so it shows from any side.
+    fn lance(&mut self, a: V3, b: V3, w: f64, color: u32) {
+        let d = sub(b, a);
+        if len(d) < 1e-6 {
+            return;
+        }
+        let d = norm(d);
+        let side = norm(cross(d, if d[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
+        let up = cross(d, side);
+        for s in [side, up] {
+            let o = scale(s, w * 0.5);
+            self.quad(add(a, o), add(b, o), sub(b, o), sub(a, o), color);
+        }
+    }
     /// A low glowing fin standing on the ground from `a` to `b`, `h` tall.
     fn fin(&mut self, a: V3, b: V3, h: f64, color: u32) {
         self.quad(a, b, add(b, [0.0, h, 0.0]), add(a, [0.0, h, 0.0]), color);
@@ -368,6 +396,47 @@ impl Mesh {
             }
         }
     }
+}
+
+/// A vex's warning line through its wind-up (timeline tick `t`, dash starting at `from`, the
+/// line locking at `commit`): how far out the line has raced (0..1), how bright it is, and
+/// whether it has locked. None once the dash has begun.
+pub fn dash_warning(t: f32, from: f32, commit: f32) -> Option<(f64, f64, bool)> {
+    if !(0.0..from).contains(&t) {
+        return None;
+    }
+    let grow = f64::from(t / 6.0).clamp(0.0, 1.0);
+    let bright = 0.3 + 0.7 * f64::from(t / from).clamp(0.0, 1.0);
+    Some((grow, bright, t >= commit))
+}
+
+/// A vex's charge: through the wind-up a glowing line races from it to where it will strike
+/// (and a block past), pulsing brighter, a hot core once it locks, and the vex itself flaring;
+/// through the dash a streak behind it, fading after.
+#[allow(clippy::too_many_arguments)]
+fn draw_dash(mesh: &mut Mesh, body: V3, mark: V3, vel: V3, t: f32, dash: (f32, f32), commit: f32, seed: u64) {
+    if let Some((grow, bright, locked)) = dash_warning(t, dash.0, commit) {
+        let dir = norm(sub(mark, body));
+        let end = add(mark, dir);
+        let tip = add(body, scale(sub(end, body), grow));
+        let pulse = 0.75 + 0.25 * f64::from((t * 1.6).sin());
+        mesh.lance(body, tip, 0.05 + 0.07 * bright, argb(0.25 + 0.5 * bright * pulse, VEX_WARN));
+        if locked {
+            mesh.lance(body, tip, 0.025, argb(0.95, VEX_HOT));
+        }
+        if grow >= 1.0 {
+            mesh.diamond(mark, 0.08 + 0.05 * pulse, 1.4, f64::from(t) * 0.25, argb(0.8 * bright, VEX_WARN));
+        }
+        mesh.burst(body, 0.3 + 0.12 * pulse, 8, seed, argb(0.35 + 0.45 * bright, VEX_WARN));
+        return;
+    }
+    let after = t - dash.1.min(dash.0 + 10.0);
+    let fade = if after > 0.0 { 1.0 - f64::from(after / 6.0) } else { 1.0 };
+    if fade <= 0.0 || len(vel) < 0.05 {
+        return;
+    }
+    mesh.lance(sub(body, scale(vel, 2.5)), body, 0.12, argb(0.55 * fade, VEX_WARN));
+    mesh.lance(sub(body, scale(vel, 1.2)), body, 0.04, argb(0.9 * fade, VEX_HOT));
 }
 
 /// A witch's throw at timeline tick `t`: the glowing flask raised over its head then arcing onto
@@ -510,6 +579,20 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
             }
             continue;
         }
+        // A vex's charge: the warning line, then the streak.
+        if let Some(dash) = mv.dash {
+            let mark = [seen.mv.mark_x, seen.mv.mark_y, seen.mv.mark_z];
+            if mark != [0.0; 3] {
+                let body = add(feet, [0.0, 0.4, 0.0]);
+                let vel = pos.get(&id).map_or([0.0; 3], |(a, b)| sub(*b, *a));
+                draw_dash(&mut mesh, body, mark, vel, t, dash, mv.commit_at(), u64::from(id));
+            }
+            continue;
+        }
+        // A pillager's flight: nothing to show.
+        if mv.flee {
+            continue;
+        }
 
         // The unblockable warning: a red diamond over the head through the wind-up's end.
         let strike = mv.strike_at();
@@ -645,6 +728,22 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A vex's line races out over 6 ticks, brightens until the dash, locks at the commit, and
+    /// is gone once the dash begins.
+    #[test]
+    fn the_vex_warning_races_out_brightens_and_locks() {
+        let m = &moves::VEX_CHARGE;
+        let (from, _) = m.dash.unwrap();
+        let c = m.commit_at();
+        let (g0, b0, l0) = dash_warning(0.5, from, c).unwrap();
+        let (g1, b1, l1) = dash_warning(6.0, from, c).unwrap();
+        let (_, b2, l2) = dash_warning(from - 0.5, from, c).unwrap();
+        assert!(g0 < 0.2 && (g1 - 1.0).abs() < 1e-9);
+        assert!(b0 < b1 && b1 < b2);
+        assert!(!l0 && !l1 && l2);
+        assert!(dash_warning(from, from, c).is_none());
+    }
 
     #[test]
     fn a_crack_shows_half_a_second_ahead_then_flares_and_fades() {
