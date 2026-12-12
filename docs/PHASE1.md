@@ -1,8 +1,9 @@
 # Injury port, Phase 1: body core
 
-Status, December 11, 2026: written and compile-checked against the Dec 6 SDK
-(`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`, Rust 1.99.1). Not yet play-tested. The checklist
-is in [PLAYTEST_PHASE1.md](PLAYTEST_PHASE1.md).
+Status, December 11, 2026: compiled against the Dec 6 SDK
+(`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`, Rust 1.99.1) and built into GTmod as version
+`native-11cd443-460ceda4b26e`. That build replaces the Storm Hammer scout. Not yet
+play-tested. The checklist is in [PLAYTEST_PHASE1.md](PLAYTEST_PHASE1.md).
 
 This is a rewrite of the Java `injury/` core, not a translation. The rules and numbers come from
 [JAVA_PHASE1_SPEC.md](JAVA_PHASE1_SPEC.md). That spec was extracted from the Java source, and it
