@@ -1,6 +1,6 @@
 # Play-test checklist: combat pass 2 (humanoids)
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-fc3755f24910`), in a **Survival** world
+Play **GTmod** in the Horizon launcher (`native-11cd443-0f6813c28934`), in a **Survival** world
 with cheats on. Arcs and splashes never hit Creative players. Spawn mobs with eggs or `/summon`.
 If the game crashes, send these files:
 - the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;
@@ -83,16 +83,51 @@ Nether).
 - [ ] Mashing movement keys breaks free, and you're **pushed back** off the zombie.
 - [ ] Other lunges (husk, drowned thrust, wither skeleton thrust) still close the gap from range.
 
-## 7. Shaders and servers
+## 7. Piglins and zombified piglins (pass 2b)
 
-- [ ] **Shaders on:** the arcs, rings, flasks, cracks and flashes all still show and glow.
+`/summon piglin` holding a golden sword (in the Nether, or quickly before it zombifies), and
+`/summon zombified_piglin`. Hit one to make it angry.
+- [ ] Up close it **slashes** or does a **three-hit combo**; from 2-2.5 blocks it **thrusts**.
+- [ ] Gold arc trails (piglin) or pink ones (zombified piglin) follow the sword.
+- [ ] A zombified piglin sometimes **grabs** you (red flash and bell, pin, bite), like a zombie.
+- [ ] A piglin holding a **crossbow** runs from you instead (see 9).
+- [ ] Piglins stay put during a wind-up and don't keep walking mid-swing (they run on vanilla's
+  Brain AI; note any drifting).
+
+## 8. Vindicators (pass 2b)
+
+`/summon vindicator` (in Survival it attacks on sight).
+- [ ] Its arms uncross and it swings the axe in a **chop then sweep**, or a **three-hit combo**,
+  a bit quicker than a brute.
+- [ ] It never does the red-flash slam.
+- [ ] Its body looks right mid-swing: no hat floating, no crossed arms left behind.
+
+## 9. Pillagers (pass 2b)
+
+`/summon pillager`, then run straight at it.
+- [ ] Inside about 4 blocks it **turns and runs** about 7 blocks away, then shoots again.
+- [ ] Chase it into a corner (or catch it against a wall): it **shoves** you back hard with the
+  crossbow, **hops back**, and fires.
+- [ ] Standing right on top of it also gets the shove.
+- [ ] It never shoves from range.
+
+## 10. Vexes (pass 2b)
+
+`/summon vex` (or let an evoker summon them).
+- [ ] Vexes **circle** you about 3 blocks out, a little above head height, instead of darting in
+  without warning.
+- [ ] Before each charge the vex **stops and flares pink**, and a **glowing pink line** races out
+  to your chest.
+- [ ] The line gets brighter, and a **white core** shows when it locks (about half a second in).
+- [ ] Then it **dashes** along the line. Step off the line after it locks and it misses.
+- [ ] Block the dash: less damage. Parry it: gold clang, and the vex is knocked back and stunned.
+- [ ] Roll through it: no damage, and it flies on past.
+- [ ] A streak trails behind it as it dashes.
+- [ ] No vex hurts you without the line first.
+
+## 11. Shaders and servers
+
+- [ ] **Shaders on:** the arcs, rings, flasks, cracks, vex lines and flashes all still show and glow.
 - [ ] **On a server** (or a LAN world with a second player): the other player sees the same moves,
   rings and cracks, and gets shoved and splashed the same way.
 - [ ] No vanilla particles or flat sprites come from any of these effects.
-
-## Questions for Jack (not built yet)
-
-- Piglins and zombified piglins: sword movesets beyond the zombie family's?
-- Vindicators: axe combos like the brute's?
-- Pillagers up close: bash, kick, back off?
-- Evoker vexes: any telegraph?

@@ -6,8 +6,9 @@ decisions" table. Pass 1 (stamina, roll, guard, poise, lock-on, the zombie famil
 built, the numbers it starts from, and what it leaves for later. The play-test steps are in
 [PLAYTEST_COMBAT2.md](PLAYTEST_COMBAT2.md).
 
-Build: GTmod `native-11cd443-fc3755f24910` (Dec 12), source commit `c843c4d`. It compiles and
-its tests pass. **Nothing in pass 2 has been play-tested yet.**
+Build: GTmod `native-11cd443-0f6813c28934` (Dec 12). Source commits: `c843c4d` (pass 2),
+`5ac14c8` (grab fix), `8711229` (pass 2b). It compiles and its tests pass. **Nothing in pass 2
+or 2b has been play-tested yet.**
 
 ## What Jack picked, and what was built
 
@@ -19,8 +20,14 @@ its tests pass. **Nothing in pass 2 has been play-tested yet.**
 | Witches in melee range: a telegraphed splash, then back off | A **harming** or **slowness** flask lobbed onto your feet, with a glowing ring on the ground where it will land. After throwing, the witch runs about 6 blocks away. No melee. |
 | Evoker fangs: a glowing ground crack ~0.5 s ahead | A 3D glowing crack along the ground at every fang. It races in from the evoker's side half a second before the bite, flares as the fang bites, then fades. |
 
-Not built (ask Jack first): piglins' and zombified piglins' swords beyond the zombie family's
-moves, vindicators' axe combos, pillagers up close, and evoker vex telegraphs.
+Pass 2b, built after Jack answered the open questions (COMBAT_DESIGN.md "Pass 2b decisions"):
+
+| Pick | Built |
+| --- | --- |
+| Piglins and zombified piglins: sword moves | A sword piglin uses the wither skeleton's **slash, combo and thrust** at its own size. A zombified piglin gets the same, plus the **zombie grab** (pin and bite). A piglin holding a crossbow fights like a pillager. |
+| Vindicators: axe combos | The brute's **chop** and **three-hit combo**, 15% quicker, at a vindicator's size. No slam: that stays the brute's. |
+| Pillagers: run for range, shove and shoot if cornered | A player inside 4.5 blocks makes it **run** about 7 blocks straight away, in vanilla's walk. If it is still within 3 blocks when the run ends (cornered), or you are right on it, it **shoves with the crossbow**: a hard shove back and a hop away. Then vanilla's crossbow goal shoots. |
+| Vexes: a warning | No more unannounced charges. A vex **halts and flares**, and a **glowing line races out** to your chest and a block past it. The line brightens, and a hot white core shows once it **locks** (0.5 s in). At 0.7 s the vex **dashes** along it at 1 block a tick. The dash can be blocked or parried; a parry staggers the vex. A roll lets it fly through. Between charges vexes **circle** 3 blocks out, a little above your eyes. |
 
 ## Files
 
@@ -71,6 +78,23 @@ default of 2); the server falls back to 3 if a mob has none.
   `Warmup` and yaw and sends them to players within 64 blocks in that dimension. Fangs bite at
   join + warmup + 8 ticks. Their damage is magic, so a roll's i-frames dodge them.
 
+### Pass 2b numbers
+
+| Move | Who | Chosen from (blocks, before size scaling) | Timing (ticks) | Damage | Poise | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Slash / combo / thrust | piglin, zombified piglin | as the wither skeleton's, x 1/1.2 | as the wither skeleton's | same multiples | same | zombified piglins: grab 20% of the time when ready |
+| Chop / combo | vindicator | as the brute's, x 0.9375 | as the brute's x 0.85 | same multiples | same | no slam |
+| Flee | pillager, crossbow piglin | 0-4.5 (x 0.9375) | 30, then looks again after 2 | — | — | runs 7 blocks; cornered if still under 3 |
+| Crossbow shove | pillager, crossbow piglin | 0-1.5 (x 0.9375), when cornered or within 1.0 | hits 10-13, length 24 | 0.5x | 14 | shove 1.1, hop back 0.5; pause 30-50 to shoot |
+| Charge | vex | 1.5-8 horizontal, up to 4.5 above or below | wind-up 14 (locks at 10), dash 14-24, length 36 | 1.0x | 14 | dash 1 block/tick, stops at the first player it strikes; pause 30-70 |
+
+- **Size scaling:** `Family::reach_scale` shrinks a borrowed moveset's ranges for a smaller body.
+  The test `borrowed_movesets_reach_their_scaled_ranges` checks that each one still reaches.
+- **Poise:** piglin and pillager 30, vex 12 (vindicator and zombified piglin were already 45).
+- **Vex control:** the combat goal holds a vex whenever it has a target, so vanilla's charge and
+  wander goals never run. The server steers it every tick with `set_velocity`. Vanilla vex melee
+  hits are cancelled like the other families', so only the telegraphed dash hurts.
+
 ## Telegraphs (client)
 
 - The skeleton family, wither skeletons and brutes get pass 1's bent-limb redraw: arms bending at
@@ -101,6 +125,18 @@ default of 2); the server falls back to 3 if a mob has none.
 - **The brute slam's contact** lands at shoulder to head height, so the injury's site raycast can
   fall back to the usual mob strike site. Damage always lands.
 - **Babies, armour and Creative players** have the same limits as pass 1.
+- **Piglins and brutes run on vanilla's Brain AI**, not goals. Our goal holds them through a move,
+  but the brain may still set its own walk target. A piglin or brute could drift or keep walking
+  during a wind-up. If it does, the fix is to clear the brain's walk target during moves.
+- **Vindicators and pillagers** are drawn whole mid-move (their crossed-arms part isn't a humanoid
+  part, so it can't be hidden alone), with the hat overlay stripped as `IllagerModel` hides it.
+  A raid captain's banner disappears mid-move.
+- **A pillager's run** goes straight away from you. It can run into a wall; then its run ends
+  cornered and it shoves.
+- **Vexes** keep vanilla's model and pose; the line and flare are the telegraph. The vanilla
+  "charging" pose (arms up, red) no longer shows.
+- **The vex dash's block and parry** use a copy of the arc's guard logic (`strike_player`), not
+  the arc code itself.
 - **Shields** still take no durability.
 - **Pass 1 fixes (Dec 12, after Jack's report that the grab slid past him)**:
   - **Lunges stop touching the target.** A lunge used to add its full push (a grab's carried a
@@ -114,8 +150,11 @@ default of 2); the server falls back to 3 if a mob has none.
 
 ## Checks run
 
-- `cargo check` and `cargo test --lib` (toolchain 1.99.1, Dec 6 SDK): **119 passed**, 2 ignored
-  (probe printers). The grab fix added 2 (a lunge stops at its target; the grab closes on a player
+- `cargo check` and `cargo test --lib` (toolchain 1.99.1, Dec 6 SDK): **129 passed**, 2 ignored
+  (probe printers). Pass 2b added 10: each new family's choices (piglins, zombified piglins,
+  vindicators, pillagers, vexes), borrowed movesets reaching their scaled ranges, a pillager
+  running straight away, a dash striking what's in its path, a vex's orbit and cruise speed, and
+  the warning line's timing. The grab fix added 2 (a lunge stops at its target; the grab closes on a player
   0.6 to 1.0 blocks away). Pass 2 added 19 tests:
   - every move id and family kind round-trips;
   - each family chooses only its own moves at the right ranges;
@@ -133,5 +172,4 @@ default of 2); the server falls back to 3 if a mob has none.
 ## Next
 
 - Play-test and tune the table above.
-- Ask Jack: piglin and zombified piglin swords, vindicator axes, pillagers up close, vex
-  telegraphs.
+- Watch piglins and brutes for Brain AI drift during moves (see Known limits).
