@@ -1,6 +1,6 @@
 # Play-test: combat pass 4 (other hostiles)
 
-Build: GTmod `native-11cd443-ef5fda53918e`. Creative is fine for spawning, but test the hits in Survival.
+Build: GTmod `native-11cd443-1baf7ba2652e`. Creative is fine for spawning, but test the hits in Survival.
 
 ## 1. Spiders
 - [ ] A spider bites with a short lunge. Its head dips and its front legs lift a little, and the
@@ -44,6 +44,13 @@ Build: GTmod `native-11cd443-ef5fda53918e`. Creative is fine for spawning, but t
   guard breaks.
 - [ ] Rolling through a small fireball takes no damage.
 
-## 8. Anything odd
+## 8. Added after the first look (Dec 12)
+- [ ] Press **R** for combat mode (the action bar says so). Left click at a block swings and
+  never mines; R again mines as usual. R can be rebound under GoudaTry in Controls.
+- [ ] Parry a skeleton's arrow just as it reaches you: it flies back at the skeleton. A shield
+  stops arrows. A shulker's bullet is knocked out of the air by a parry.
+- [ ] Zombies now hurt villagers and iron golems again (their swings land on the mob they fight).
+
+## 9. Anything odd
 - [ ] Any part that doubles, disappears or floats off the body mid-move. Tell me which mob and
   which move.
