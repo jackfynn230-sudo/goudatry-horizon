@@ -1,0 +1,543 @@
+//! The combat client: what the server told us (own stamina and poise, nearby mobs' moves, hit
+//! effects), and the local inputs: double-tap dodge rolls, the guard, lock-on, struggling free
+//! of a grab, and the stamina bar that replaces the hunger row.
+
+use super::moves::{self, MoveId};
+use super::net::{self, Flash, MobMove, SelfState};
+use super::stamina;
+use crate::math::*;
+use mod_api::{
+    CalculatePlayerTurnEvent, ClientHost, EntityRef, GuiDraw, Hand, Host, KeyRegistration, MouseScrollingEvent,
+    MovementInputEvent, PlayerRef, Registrar, Text,
+};
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+pub const MOD: &str = "goudatry";
+pub const LOCK_KEY: &str = "lock_on";
+
+/// Ticks between two taps of one direction key that make a roll.
+const DOUBLE_TAP: i64 = 7;
+/// Ticks the roll's push lasts, and its speed in blocks per tick.
+const ROLL_PUSH: i64 = 6;
+const ROLL_SPEED: f64 = 0.62;
+const ROLL_COOLDOWN: i64 = 16;
+/// Lock-on: picked within this cone (degrees) and distance, lost past this distance or
+/// after this many ticks out of sight.
+const LOCK_CONE: f64 = 35.0;
+const LOCK_RANGE: f64 = 20.0;
+const LOCK_BREAK: f64 = 28.0;
+const LOCK_BLIND: i32 = 30;
+/// A mouse turn this big in one tick (degrees) flicks to the next target that way.
+const FLICK: f32 = 18.0;
+/// Where pick block goes when lock-on takes middle mouse: the first of these nobody uses.
+const PICK_KEYS: &[&str] =
+    &["key.keyboard.r", "key.keyboard.g", "key.keyboard.z", "key.keyboard.b", "key.keyboard.v", "key.keyboard.n", "key.keyboard.h"];
+
+/// A mob's move as this client draws it.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub mv: MobMove,
+    /// The facing drawn, eased toward the server's.
+    pub facing: f32,
+    pub prev_facing: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct ShownFlash {
+    pub flash: Flash,
+    pub at: i64,
+}
+
+#[derive(Default)]
+pub struct Client {
+    pub me: SelfState,
+    pub have_self: bool,
+    pub moves: HashMap<u32, Seen>,
+    pub flashes: Vec<ShownFlash>,
+    /// Client ticks since start.
+    pub tick: i64,
+    /// Where tracked entities were last tick and this one (for smooth drawing between ticks).
+    pub pos: HashMap<u32, (V3, V3)>,
+    // input
+    keys: [bool; 4],
+    tapped: [i64; 4],
+    roll_dir: [f64; 2],
+    roll_until: i64,
+    roll_ready: i64,
+    roll_send: Option<[f64; 2]>,
+    guard_sent: Option<(bool, bool)>,
+    /// The guard is up: Some(true) with a shield, Some(false) with a weapon.
+    pub guarding: Option<bool>,
+    struggle: u8,
+    jump_was: bool,
+    // lock-on
+    pub lock: Option<u32>,
+    blind: i32,
+    set_yaw: Option<f32>,
+    pick_checked: bool,
+    // HUD
+    shown_stamina: Option<f32>,
+}
+
+pub fn client() -> MutexGuard<'static, Client> {
+    static C: OnceLock<Mutex<Client>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(Client::default())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn register_keys(r: &mut dyn Registrar) {
+    r.register_key_mapping(
+        KeyRegistration::new(LOCK_KEY, "key.mouse.middle").label("key.goudatry.lock_on").category("key.categories.goudatry"),
+    );
+}
+
+// ---- packets ------------------------------------------------------------------------------------
+
+pub fn on_self(s: SelfState) {
+    let mut c = client();
+    c.me = s;
+    c.have_self = true;
+}
+
+pub fn on_moves(list: Vec<MobMove>) {
+    let mut c = client();
+    for m in list {
+        let id = m.entity as u32;
+        if m.id == 0 {
+            c.moves.remove(&id);
+            continue;
+        }
+        match c.moves.get_mut(&id) {
+            Some(seen) => {
+                // A new move snaps to its facing; the same move eases toward it.
+                if seen.mv.started != m.started || seen.mv.id != m.id {
+                    seen.facing = m.facing;
+                    seen.prev_facing = m.facing;
+                }
+                seen.mv = m;
+            }
+            None => {
+                c.moves.insert(id, Seen { facing: m.facing, prev_facing: m.facing, mv: m });
+            }
+        }
+    }
+}
+
+pub fn on_flashes(list: Vec<Flash>) {
+    let mut c = client();
+    let at = c.tick;
+    for f in list {
+        c.flashes.push(ShownFlash { flash: f, at });
+    }
+    if c.flashes.len() > 64 {
+        let cut = c.flashes.len() - 64;
+        c.flashes.drain(..cut);
+    }
+}
+
+// ---- helpers ------------------------------------------------------------------------------------
+
+fn local(host: &dyn ClientHost) -> Option<PlayerRef> {
+    host.local_player()
+}
+
+pub fn game_time(host: &dyn ClientHost) -> Option<i64> {
+    local(host)?.entity().level(host)?.game_time(host)
+}
+
+fn item_id(host: &dyn Host, player: PlayerRef, hand: Hand) -> Option<String> {
+    let st = host.living(player.entity())?.hand_item(host, hand)?;
+    (st.count() > 0).then(|| st.item().id(host))
+}
+
+pub fn wrap(a: f32) -> f32 {
+    let mut a = a % 360.0;
+    if a > 180.0 {
+        a -= 360.0;
+    }
+    if a < -180.0 {
+        a += 360.0;
+    }
+    a
+}
+
+fn yaw_to(from: V3, to: V3) -> f32 {
+    super::server::yaw_to(from, to)
+}
+
+fn pitch_to(from: V3, to: V3) -> f32 {
+    let d = sub(to, from);
+    let flat = (d[0] * d[0] + d[2] * d[2]).sqrt();
+    (-(d[1].atan2(flat))).to_degrees() as f32
+}
+
+/// The point to look at on a body: two thirds up its box.
+pub fn aim_point(host: &dyn Host, e: EntityRef) -> Option<V3> {
+    let b = e.bounding_box(host)?;
+    Some([(b[0][0] + b[1][0]) / 2.0, b[0][1] + (b[1][1] - b[0][1]) * 0.66, (b[0][2] + b[1][2]) / 2.0])
+}
+
+fn alive(host: &dyn Host, e: EntityRef) -> bool {
+    host.living(e).and_then(|l| l.health(host)).is_some_and(|h| h > 0.0)
+}
+
+// ---- tick ---------------------------------------------------------------------------------------
+
+pub fn tick(host: &mut dyn ClientHost) {
+    let now = game_time(&*host);
+    let mut c = client();
+    c.tick += 1;
+    let tick = c.tick;
+    c.flashes.retain(|f| tick - f.at < 20);
+    let Some(player) = local(&*host) else {
+        c.moves.clear();
+        c.lock = None;
+        return;
+    };
+    let me = player.entity();
+
+    // Drop moves that ended (a client that missed the stop, or a mob gone).
+    if let Some(now) = now {
+        c.moves.retain(|&id, s| {
+            let m = moves::get(MoveId::from_u8(s.mv.id).unwrap_or(MoveId::Swipe));
+            let t = (now - s.mv.started) as f32 / s.mv.stretch.max(0.1);
+            t < m.length() + 4.0 && host.entity(id).is_some()
+        });
+    }
+    for s in c.moves.values_mut() {
+        s.prev_facing = s.facing;
+        s.facing += wrap(s.mv.facing - s.facing) * 0.5;
+    }
+    // Positions of the mobs drawn and the lock target, for smooth geometry.
+    let mut track: Vec<u32> = c.moves.keys().copied().collect();
+    track.extend(c.lock);
+    let mut pos = HashMap::new();
+    for id in track {
+        if let Some(p) = host.entity(id).and_then(|e| e.position(&*host)) {
+            let prev = c.pos.get(&id).map_or(p, |v| v.1);
+            pos.insert(id, (prev, p));
+        }
+    }
+    c.pos = pos;
+
+    // Pick block off middle mouse, once.
+    if !c.pick_checked && host.playing() {
+        c.pick_checked = true;
+        move_pick_block(host);
+    }
+
+    // The roll: tell the server, and push.
+    if let Some([dx, dz]) = c.roll_send.take() {
+        if let Some(sync) = net::ROLL.get() {
+            let _ = sync.send(&mut *host, &net::Roll { dx: dx as f32, dz: dz as f32 });
+        }
+    }
+    if tick < c.roll_until {
+        if let Some(v) = me.velocity(&*host) {
+            let [dx, dz] = c.roll_dir;
+            // Full speed, easing off over the last two ticks.
+            let left = (c.roll_until - tick) as f64;
+            let ease = (left / 2.0).min(1.0);
+            host.set_local_player_velocity([dx * ROLL_SPEED * ease, v[1].min(0.1), dz * ROLL_SPEED * ease]);
+        }
+    }
+
+    // The guard: right click held with a shield, or a melee weapon in the main hand.
+    let use_down = host.mapping("key.use").ok().flatten().is_some_and(|m| m.down);
+    let main = item_id(&*host, player, Hand::Main);
+    let off = item_id(&*host, player, Hand::Off);
+    let is_shield = |id: &Option<String>| id.as_deref() == Some("minecraft:shield");
+    let melee = main.as_deref().is_some_and(is_melee);
+    let shield = is_shield(&main) || is_shield(&off);
+    let guard = if use_down && host.playing() && (shield || melee) && c.me.flags & (net::STAGGERED | net::GRABBED) == 0 {
+        Some(shield)
+    } else {
+        None
+    };
+    c.guarding = guard;
+    let state = (guard.is_some(), guard.unwrap_or(false));
+    if c.guard_sent != Some(state) {
+        c.guard_sent = Some(state);
+        if let Some(sync) = net::GUARD.get() {
+            let _ = sync.send(&mut *host, &net::GuardInput { up: state.0, shield: state.1 });
+        }
+    }
+
+    // Struggling: taps sent while grabbed.
+    if c.struggle > 0 {
+        let taps = c.struggle;
+        c.struggle = 0;
+        if c.me.flags & net::GRABBED != 0 {
+            if let Some(sync) = net::STRUGGLE.get() {
+                let _ = sync.send(&mut *host, &net::Struggle { taps });
+            }
+        }
+    }
+
+    // Lock-on: toggle, keep, lose.
+    let mut toggled = false;
+    while host.consume_click(MOD, LOCK_KEY) {
+        toggled = !toggled;
+    }
+    let eye = me.eye_position(&*host);
+    let rot = me.rotation(&*host);
+    if toggled {
+        if c.lock.is_some() {
+            c.lock = None;
+        } else if let (Some(eye), Some(rot)) = (eye, rot) {
+            c.lock = pick_target(&*host, me, eye, rot[0], None, 0);
+            c.blind = 0;
+            c.set_yaw = None;
+        }
+    }
+    if let (Some(id), Some(eye), Some(rot)) = (c.lock, eye, rot) {
+        let target = host.entity(id).filter(|&e| alive(&*host, e));
+        let aim = target.and_then(|e| aim_point(&*host, e));
+        match (target, aim) {
+            (Some(t), Some(aim)) if len(sub(aim, eye)) < LOCK_BREAK => {
+                let seen = me.level(&*host).and_then(|l| l.line_of_sight(&*host, eye, aim)).unwrap_or(true);
+                c.blind = if seen { 0 } else { c.blind + 1 };
+                if c.blind > LOCK_BLIND {
+                    c.lock = None;
+                } else {
+                    // A hard mouse turn flicks to the next target that way.
+                    let mut target = t;
+                    if let Some(last) = c.set_yaw {
+                        let turn = wrap(rot[0] - last);
+                        if turn.abs() > FLICK {
+                            if let Some(next) = pick_target(&*host, me, eye, rot[0], Some(t), turn.signum() as i32) {
+                                c.lock = Some(next);
+                                target = host.entity(next).unwrap_or(t);
+                            }
+                        }
+                    }
+                    let aim = aim_point(&*host, target).unwrap_or(aim);
+                    let want_yaw = yaw_to(eye, aim);
+                    let want_pitch = pitch_to(eye, aim).clamp(-60.0, 60.0);
+                    let yaw = rot[0] + wrap(want_yaw - rot[0]) * 0.45;
+                    let pitch = rot[1] + (want_pitch - rot[1]) * 0.35;
+                    let _ = host.set_local_rotation(yaw, pitch);
+                    c.set_yaw = Some(yaw);
+                }
+            }
+            _ => c.lock = None,
+        }
+    }
+    if c.lock.is_none() {
+        c.set_yaw = None;
+    }
+}
+
+fn is_melee(id: &str) -> bool {
+    let path = id.rsplit(':').next().unwrap_or(id);
+    path.ends_with("_sword") || path.ends_with("_axe") || path == "mace"
+}
+
+/// The target to lock: inside the cone nearest the crosshair (hostiles first); or, switching
+/// from `from`, the nearest one on side `dir` (+1 right, -1 left) of it.
+fn pick_target(host: &dyn Host, me: EntityRef, eye: V3, yaw: f32, from: Option<EntityRef>, dir: i32) -> Option<u32> {
+    let level = me.level(host)?;
+    let r = LOCK_RANGE;
+    let list = level.entities_in(host, sub(eye, [r, r, r]), add(eye, [r, r, r]))?;
+    let base = from.and_then(|f| aim_point(host, f)).map_or(yaw, |p| yaw_to(eye, p));
+    let mut best: Option<(f64, u32)> = None;
+    for e in list {
+        if e == me || Some(e) == from || !alive(host, e) {
+            continue;
+        }
+        let kind = e.kind(host).map(|k| k.id(host)).unwrap_or_default();
+        if kind == "minecraft:armor_stand" {
+            continue;
+        }
+        let Some(aim) = aim_point(host, e) else { continue };
+        let d = len(sub(aim, eye));
+        if d > r {
+            continue;
+        }
+        if !level.line_of_sight(host, eye, aim).unwrap_or(true) {
+            continue;
+        }
+        let off = f64::from(wrap(yaw_to(eye, aim) - base));
+        let hostile = super::server::is_hostile(&kind);
+        let score = if dir == 0 {
+            if off.abs() > LOCK_CONE {
+                continue;
+            }
+            off.abs() + d * 0.8 - if hostile { 15.0 } else { 0.0 }
+        } else {
+            // Switching: the nearest turn that way, within a half circle of the view.
+            if off * f64::from(dir) <= 2.0 || f64::from(wrap(yaw_to(eye, aim) - yaw)).abs() > 90.0 {
+                continue;
+            }
+            off.abs() + d * 0.3
+        };
+        if best.is_none_or(|(s, _)| score < s) {
+            best = Some((score, e.id()));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+fn move_pick_block(host: &mut dyn ClientHost) {
+    let binds = host.all_keybinds();
+    let ours = binds.iter().find(|b| b.owner == MOD && b.id == LOCK_KEY).map(|b| b.key.clone());
+    let Some(pick) = binds.iter().find(|b| b.owner.is_empty() && b.id == "key.pickItem") else { return };
+    if ours.as_deref() != Some(pick.key.as_str()) {
+        return;
+    }
+    let used: Vec<&str> = binds.iter().map(|b| b.key.as_str()).collect();
+    let Some(free) = PICK_KEYS.iter().find(|k| !used.contains(k)) else { return };
+    if host.set_keybind("", "key.pickItem", free, 0) {
+        let name = free.rsplit('.').next().unwrap_or(free).to_uppercase();
+        let _ = host.show_action_bar(Text::literal(format!("Pick block moved to {name}: middle mouse is now lock-on")));
+    }
+}
+
+// ---- input hooks --------------------------------------------------------------------------------
+
+/// Movement input: double-tap rolls, guard and stagger slowdowns, the grab's pin and struggling.
+pub fn movement_input(host: &dyn ClientHost, e: &mut MovementInputEvent) {
+    let mut c = client();
+    let tick = c.tick;
+    let flags = c.me.flags;
+    let keys = [e.forward_key, e.backward_key, e.left_key, e.right_key];
+    let grabbed = flags & net::GRABBED != 0;
+    for k in 0..4 {
+        if keys[k] && !c.keys[k] {
+            if grabbed {
+                c.struggle = c.struggle.saturating_add(1);
+            } else if tick - c.tapped[k] <= DOUBLE_TAP && (k != 0 || c.lock.is_some()) {
+                c.tapped[k] = -100;
+                try_roll(host, &mut c, k);
+            } else {
+                c.tapped[k] = tick;
+            }
+        }
+    }
+    if grabbed && e.jump && !c.jump_was {
+        c.struggle = c.struggle.saturating_add(1);
+    }
+    c.jump_was = e.jump;
+    c.keys = keys;
+    if grabbed {
+        e.forward = 0.0;
+        e.strafe = 0.0;
+        e.jump = false;
+    } else if flags & net::STAGGERED != 0 {
+        e.forward *= 0.25;
+        e.strafe *= 0.25;
+        e.jump = false;
+    } else if c.guarding == Some(false) {
+        e.forward *= 0.5;
+        e.strafe *= 0.5;
+    }
+    let winded = c.have_self && flags & net::WINDED != 0;
+    if winded || grabbed || flags & net::STAGGERED != 0 || c.guarding.is_some() || tick < c.roll_until {
+        e.sprint = false;
+    }
+}
+
+fn try_roll(host: &dyn ClientHost, c: &mut Client, key: usize) {
+    let tick = c.tick;
+    if tick < c.roll_ready || c.me.flags & (net::STAGGERED | net::GRABBED | net::WINDED) != 0 {
+        return;
+    }
+    if c.have_self && c.me.stamina < 1.0 {
+        return;
+    }
+    let Some(player) = local(host) else { return };
+    let me = player.entity();
+    if !me.on_ground(host).unwrap_or(false) {
+        return;
+    }
+    let Some(rot) = me.rotation(host) else { return };
+    let y = f64::from(rot[0]).to_radians();
+    let forward = [-y.sin(), y.cos()];
+    let left = [y.cos(), y.sin()];
+    let dir = match key {
+        0 => forward,
+        1 => [-forward[0], -forward[1]],
+        2 => left,
+        _ => [-left[0], -left[1]],
+    };
+    c.roll_dir = dir;
+    c.roll_until = tick + ROLL_PUSH;
+    c.roll_ready = tick + ROLL_COOLDOWN;
+    c.roll_send = Some(dir);
+    // Predict the spend; the server's state follows.
+    c.me.stamina = (c.me.stamina - stamina::ROLL).max(0.0);
+}
+
+/// Scrolling while locked on switches targets instead of the hotbar slot.
+pub fn scroll(host: &mut dyn ClientHost, e: &MouseScrollingEvent) -> bool {
+    let mut c = client();
+    let Some(id) = c.lock else { return false };
+    if e.scroll[1] == 0.0 {
+        return false;
+    }
+    let Some(player) = local(&*host) else { return false };
+    let me = player.entity();
+    let (Some(eye), Some(rot)) = (me.eye_position(&*host), me.rotation(&*host)) else { return false };
+    let from = host.entity(id);
+    let dir = if e.scroll[1] < 0.0 { 1 } else { -1 };
+    if let Some(next) = pick_target(&*host, me, eye, rot[0], from, dir) {
+        c.lock = Some(next);
+        c.blind = 0;
+    }
+    true
+}
+
+/// Locked on, the mouse turns the view more gently, so the lock holds against small movements.
+pub fn player_turn(e: &mut CalculatePlayerTurnEvent) {
+    if client().lock.is_some() {
+        e.mouse_sensitivity *= 0.6;
+    }
+}
+
+/// Whether the local player is mid-roll (the renderer may tuck them later; the HUD uses it now).
+pub fn rolling() -> bool {
+    let c = client();
+    c.tick < c.roll_until
+}
+
+// ---- HUD ----------------------------------------------------------------------------------------
+
+/// The stamina bar, where the food row was: left of `x_right`, 80 pixels wide.
+pub fn stamina_row(x_right: i32, y: i32, tick: i32, out: &mut Vec<GuiDraw>) {
+    let mut c = client();
+    let me = c.me.clone();
+    let have = c.have_self;
+    let (value, cap) = if have { (me.stamina, me.cap) } else { (stamina::MAX, stamina::MAX) };
+    let shown = c.shown_stamina.get_or_insert(value);
+    *shown += (value - *shown) * 0.35;
+    let shown = *shown;
+    let (x0, x1) = (x_right - 81, x_right - 1);
+    let (y0, y1) = (y + 2, y + 7);
+    let w = (x1 - x0) as f32;
+    let at = |v: f32| x0 + (v / stamina::MAX * w).round().clamp(0.0, w) as i32;
+    out.push(fill(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 0xFF10_151A));
+    out.push(fill(x0, y0, x1, y1, 0xFF2A_3028));
+    // The part injuries and blood loss took away.
+    if cap < stamina::MAX {
+        out.push(fill(at(cap), y0, x1, y1, 0xFF4A_1E1E));
+    }
+    let winded = me.flags & net::WINDED != 0;
+    let colour = if winded {
+        if (tick / 4) % 2 == 0 { 0xFFC8_3A2E } else { 0xFF8A_2A22 }
+    } else {
+        0xFF6F_C45A
+    };
+    out.push(fill(x0, y0, at(shown), y1, colour));
+    out.push(fill(x0, y0, at(shown), y0 + 1, 0x60FF_FFFF));
+    // Poise, a thin line under it, only when hurt.
+    if have && me.poise_max > 0.0 && me.poise < me.poise_max {
+        let p = (me.poise / me.poise_max).clamp(0.0, 1.0);
+        let staggered = me.flags & net::STAGGERED != 0;
+        out.push(fill(x0, y1 + 1, x1, y1 + 3, 0xC010_151A));
+        out.push(fill(x0, y1 + 1, x0 + (p * w) as i32, y1 + 2, if staggered { 0xFFFF_5A3C } else { 0xFFE0_C060 }));
+    }
+}
+
+fn fill(x0: i32, y0: i32, x1: i32, y1: i32, color: u32) -> GuiDraw {
+    GuiDraw::Fill { x0, y0, x1, y1, color }
+}

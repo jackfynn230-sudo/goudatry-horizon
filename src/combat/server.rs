@@ -1,0 +1,1083 @@
+//! Server side of combat: every player's stamina, poise, guard and roll; every tracked mob's
+//! poise and current move; the arcs swept each tick; and the damage hooks.
+//!
+//! As in the injury system, the damage hooks and the mob goals can't write to the world, so
+//! they decide under the lock and `tick` (end of the server tick) does the world writes: hits,
+//! lunges, sounds, packets. The lock is never held while calling into the game, because `hurt`
+//! re-enters our own damage hooks.
+
+use super::anim::{self, Frame, Reach};
+use super::contact::{self, StrikeContact, StrikeKind};
+use super::defense::{self, Defense, Guard};
+use super::moves::{self, Family, MoveId};
+use super::net::{self, Flash, MobMove, MobMoves, SelfState};
+use super::poise::{self, Poise};
+use super::stamina::{self, Stamina};
+use crate::math::*;
+use mod_api::{
+    AttributeModifier, AttributeOperation, EntityRef, EquipmentSlot, GameMode, Hand, Identifier, LevelSide, LivingIncomingDamageEvent,
+    ModifierLifetime, PlayerRef, ServerHost, SoundSource,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+/// Roll timing, in ticks from the request: invulnerable until `ROLL_IFRAMES`, rolling until
+/// `ROLL_TICKS`, the next roll from `ROLL_COOLDOWN`.
+pub const ROLL_IFRAMES: i64 = 9;
+pub const ROLL_TICKS: i64 = 12;
+pub const ROLL_COOLDOWN: i64 = 16;
+/// Taps that break a grab.
+pub const STRUGGLE_FREE: u8 = 8;
+/// A critical hit on a staggered mob.
+pub const CRIT: f32 = 2.5;
+/// How far mob moves are sent.
+const MOVE_RANGE: f64 = 64.0;
+const STAGGER_SLOW: &str = "goudatry:combat_stagger";
+
+#[derive(Clone, Debug)]
+pub struct PlayerCombat {
+    pub entity: u32,
+    pub stamina: Stamina,
+    pub poise: Poise,
+    pub guard: Guard,
+    pub roll_iframes_until: i64,
+    pub roll_until: i64,
+    pub roll_ready: i64,
+    pub grabbed_by: Option<u32>,
+    pub struggle: u8,
+    pub creative: bool,
+    /// Where they faced last tick (horizontal), for the guard's front.
+    pub facing: [f64; 2],
+    slowed: bool,
+    last_sent: Option<SelfState>,
+    last_pos: Option<V3>,
+}
+
+impl PlayerCombat {
+    fn new(entity: u32) -> Self {
+        PlayerCombat {
+            entity,
+            stamina: Stamina::default(),
+            poise: Poise::new(poise::player_max(0.0)),
+            guard: Guard::default(),
+            roll_iframes_until: 0,
+            roll_until: 0,
+            roll_ready: 0,
+            grabbed_by: None,
+            struggle: 0,
+            creative: false,
+            facing: [0.0, 1.0],
+            slowed: false,
+            last_sent: None,
+            last_pos: None,
+        }
+    }
+    fn busy(&self, now: i64) -> bool {
+        self.poise.staggered(now) || self.grabbed_by.is_some() || now < self.roll_until
+    }
+}
+
+/// A move a mob is making.
+#[derive(Clone, Debug)]
+pub struct Active {
+    pub mv: MoveId,
+    pub start: i64,
+    /// The way it faces, degrees (Minecraft yaw); follows the target until just before the strike.
+    pub facing: f32,
+    pub target: u32,
+    /// Ticks per timeline tick.
+    pub stretch: f32,
+    /// Weapon length in texels, read on the first tick (`None` until then).
+    pub blade: Option<f32>,
+    pub sharp: bool,
+    /// Bodies already hit, per window.
+    pub hit: Vec<HashSet<u32>>,
+    pub lunged: bool,
+    pub sounded: u8,
+    /// The body a hold has.
+    pub victim: Option<u32>,
+    /// The hold was broken by struggling.
+    pub broken: bool,
+}
+
+impl Active {
+    pub fn new(mv: MoveId, start: i64, facing: f32, target: u32, stretch: f32) -> Active {
+        let windows = moves::get(mv).windows.len();
+        Active {
+            mv,
+            start,
+            facing,
+            target,
+            stretch,
+            blade: None,
+            sharp: false,
+            hit: vec![HashSet::new(); windows],
+            lunged: false,
+            sounded: 0,
+            victim: None,
+            broken: false,
+        }
+    }
+    /// Timeline ticks at game time `now`.
+    pub fn t(&self, now: i64) -> f32 {
+        (now - self.start) as f32 / self.stretch.max(0.1)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MobCombat {
+    pub kind: String,
+    pub family: Option<Family>,
+    pub poise: Poise,
+    pub sized: bool,
+    pub active: Option<Active>,
+    pub next_ready: i64,
+    pub grab_ready: i64,
+    sent: Option<(u8, i64)>,
+}
+
+impl MobCombat {
+    pub fn new(kind: &str) -> MobCombat {
+        MobCombat {
+            kind: kind.to_string(),
+            family: Family::of(kind),
+            poise: Poise::new(poise::mob_max(kind, false, 0.0)),
+            sized: false,
+            active: None,
+            next_ready: 0,
+            grab_ready: 0,
+            sent: None,
+        }
+    }
+    pub fn staggered(&self, now: i64) -> bool {
+        self.poise.staggered(now)
+    }
+    /// Break off whatever it is doing and stagger.
+    fn stagger(&mut self, now: i64) {
+        self.active = Some(Active::new(MoveId::Stagger, now, self.active.as_ref().map_or(0.0, |a| a.facing), 0, 1.0));
+        self.next_ready = self.next_ready.max(now + poise::MOB_STAGGER + 6);
+    }
+}
+
+/// A hit decided under the lock, landed after.
+struct Hit {
+    victim: u32,
+    attacker: u32,
+    amount: f32,
+    contact: StrikeContact,
+    hunger: f32,
+}
+
+enum Sound {
+    At { pos: V3, sound: &'static str, volume: f32, pitch: f32 },
+}
+
+#[derive(Default)]
+pub struct Combat {
+    pub players: HashMap<u128, PlayerCombat>,
+    pub by_entity: HashMap<u32, u128>,
+    pub mobs: HashMap<u32, MobCombat>,
+    pub now: i64,
+    /// The body our own arc is hurting right now: the hooks leave its defence alone.
+    ours: Option<u32>,
+    flashes: Vec<Flash>,
+    sounds: Vec<Sound>,
+    rng: Option<Rng>,
+    tick: u64,
+}
+
+pub fn combat() -> MutexGuard<'static, Combat> {
+    static S: OnceLock<Mutex<Combat>> = OnceLock::new();
+    S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Combat {
+    fn rng(&mut self) -> &mut Rng {
+        let t = self.tick;
+        self.rng.get_or_insert_with(|| Rng::new(0xC0_4BA7 ^ t))
+    }
+    fn flash(&mut self, kind: u8, at: V3) {
+        self.flashes.push(Flash { kind, x: at[0], y: at[1], z: at[2] });
+    }
+    fn sound(&mut self, pos: V3, sound: &'static str, volume: f32, pitch: f32) {
+        self.sounds.push(Sound::At { pos, sound, volume, pitch });
+    }
+    pub fn player_by_entity(&self, id: u32) -> Option<&PlayerCombat> {
+        self.by_entity.get(&id).and_then(|u| self.players.get(u))
+    }
+}
+
+/// Mob types that get poise and a stagger goal (and are never hit by a zombie's arc).
+pub const HOSTILES: &[&str] = &[
+    "minecraft:zombie",
+    "minecraft:husk",
+    "minecraft:drowned",
+    "minecraft:zombie_villager",
+    "minecraft:skeleton",
+    "minecraft:stray",
+    "minecraft:bogged",
+    "minecraft:wither_skeleton",
+    "minecraft:spider",
+    "minecraft:cave_spider",
+    "minecraft:creeper",
+    "minecraft:enderman",
+    "minecraft:piglin",
+    "minecraft:piglin_brute",
+    "minecraft:zombified_piglin",
+    "minecraft:vindicator",
+    "minecraft:pillager",
+    "minecraft:evoker",
+    "minecraft:witch",
+    "minecraft:hoglin",
+    "minecraft:zoglin",
+    "minecraft:ravager",
+    "minecraft:silverfish",
+    "minecraft:endermite",
+    "minecraft:slime",
+    "minecraft:magma_cube",
+    "minecraft:blaze",
+    "minecraft:breeze",
+    "minecraft:creaking",
+];
+
+/// What a zombie's arc may hit besides players and its own target.
+const PREY: &[&str] = &["minecraft:villager", "minecraft:wandering_trader", "minecraft:iron_golem", "minecraft:snow_golem", "minecraft:turtle"];
+
+pub fn is_hostile(kind: &str) -> bool {
+    HOSTILES.contains(&kind)
+}
+
+fn horizontal(v: V3) -> [f64; 2] {
+    [v[0], v[2]]
+}
+
+fn yaw_towards(from: V3, to: V3) -> f32 {
+    let (dx, dz) = (to[0] - from[0], to[2] - from[2]);
+    (-dx).atan2(dz).to_degrees() as f32
+}
+
+// ---- inputs from clients ------------------------------------------------------------------------
+
+pub fn on_roll(player: PlayerRef, dx: f32, dz: f32) {
+    let mut s = combat();
+    let now = s.now;
+    let Some(p) = s.players.get_mut(&player.uuid()) else { return };
+    let _ = (dx, dz);
+    if p.creative {
+        p.roll_iframes_until = now + ROLL_IFRAMES;
+        p.roll_until = now + ROLL_TICKS;
+        return;
+    }
+    if p.busy(now) || now < p.roll_ready || !p.stamina.spend(stamina::ROLL) {
+        return;
+    }
+    p.roll_iframes_until = now + ROLL_IFRAMES;
+    p.roll_until = now + ROLL_TICKS;
+    p.roll_ready = now + ROLL_COOLDOWN;
+    p.guard.since = None;
+}
+
+pub fn on_guard(player: PlayerRef, up: bool, shield: bool) {
+    let mut s = combat();
+    let now = s.now;
+    let Some(p) = s.players.get_mut(&player.uuid()) else { return };
+    if up && !p.busy(now) {
+        if p.guard.since.is_none() {
+            p.guard.since = Some(now);
+        }
+        p.guard.shield = shield;
+    } else if !up {
+        p.guard.since = None;
+    }
+}
+
+pub fn on_struggle(player: PlayerRef, taps: u8) {
+    let mut s = combat();
+    let Some(p) = s.players.get_mut(&player.uuid()) else { return };
+    let Some(mob) = p.grabbed_by else { return };
+    p.struggle = p.struggle.saturating_add(taps.min(4));
+    if p.struggle >= STRUGGLE_FREE {
+        if let Some(a) = s.mobs.get_mut(&mob).and_then(|m| m.active.as_mut()) {
+            a.broken = true;
+        }
+    }
+}
+
+/// A player's swing at something (`attack_entity`): costs stamina; refused while staggered,
+/// grabbed or rolling.
+pub fn on_player_attack(uuid: u128) -> bool {
+    let mut s = combat();
+    let now = s.now;
+    let Some(p) = s.players.get_mut(&uuid) else { return true };
+    if p.creative {
+        return true;
+    }
+    if p.busy(now) {
+        return false;
+    }
+    p.stamina.spend(stamina::ATTACK);
+    true
+}
+
+// ---- damage hooks -------------------------------------------------------------------------------
+
+const DODGE_EXEMPT: &[&str] = &[
+    "minecraft:out_of_world",
+    "minecraft:generic_kill",
+    "minecraft:starve",
+    "minecraft:drown",
+    "minecraft:in_wall",
+    "minecraft:outside_border",
+    "minecraft:fall",
+    "minecraft:wither",
+    "minecraft:magic",
+    "minecraft:freeze",
+    "goudatry:bleeding",
+];
+
+/// Roll invulnerability (`entity_invulnerability_check`): on the server only, for hits that come
+/// from something (an entity, a position, an explosion), never the void, falls or the body itself.
+pub fn invulnerable(level: &LevelSide<'_>, entity: i32, damage_type: &str, has_source: bool) -> bool {
+    if !matches!(level, LevelSide::Server(_)) || DODGE_EXEMPT.contains(&damage_type) || !has_source {
+        return false;
+    }
+    let s = combat();
+    s.player_by_entity(entity as u32).is_some_and(|p| s.now < p.roll_iframes_until)
+}
+
+const MELEE: &[&str] = &["minecraft:mob_attack", "minecraft:mob_attack_no_aggro", "minecraft:player_attack", "minecraft:sting"];
+
+/// `living_incoming_damage`: cancel a zombie's leftover vanilla melee, run a guard against
+/// everything else, wear poise, and land criticals on staggered mobs.
+pub fn on_incoming(event: &mut LivingIncomingDamageEvent<'_>) -> bool {
+    if event.cancelled {
+        return false;
+    }
+    let victim = event.entity as u32;
+    let dtype = event.source.damage_type;
+    let direct = event.source.direct.max(0) as u32;
+    let causing = event.source.causing.max(0) as u32;
+    let mut guard = combat();
+    let s = &mut *guard;
+    if s.ours == Some(victim) {
+        return false;
+    }
+    let now = s.now;
+    if dtype == "minecraft:mob_attack" && s.mobs.get(&direct).is_some_and(|m| m.family.is_some()) {
+        // Only our arcs hurt.
+        contact::clear(victim);
+        return true;
+    }
+    let amount = event.container.new_damage();
+    if !(amount > 0.0) {
+        return false;
+    }
+    let melee = MELEE.contains(&dtype);
+    let projectile = crate::injury::rules::is_projectile(dtype);
+    let attacker = if direct != 0 { direct } else { causing };
+    if let Some(&uuid) = s.by_entity.get(&victim) {
+        let vpos = event.victim.position;
+        let facing = horizontal(event.victim.view);
+        let mut through = 1.0f32;
+        if let (true, Some(src)) = (melee || projectile, event.source.position) {
+            let Some(p) = s.players.get(&uuid) else { return false };
+            let d = defense::decide(p.guard, now, facing, horizontal(sub(src, vpos)), false, false, melee);
+            let chest = add(vpos, [0.0, 1.2, 0.0]);
+            match d {
+                Defense::Open => {}
+                Defense::Parry => {
+                    s.flash(net::FLASH_PARRY, chest);
+                    s.sound(chest, "minecraft:item.shield.block", 1.0, 1.3);
+                    s.sound(chest, "minecraft:block.anvil.place", 0.5, 1.8);
+                    break_attacker(s, attacker, now);
+                    return true;
+                }
+                Defense::Block { through: t, shield } => {
+                    let Some(p) = s.players.get_mut(&uuid) else { return false };
+                    if p.creative {
+                        through = t;
+                    } else if p.stamina.take_block(stamina::block_cost(amount, shield)) > 0.0 {
+                        through = defense::BROKEN_THROUGH;
+                        p.guard.since = None;
+                        p.poise.hit(poise::PARRY, now, poise::PLAYER_STAGGER);
+                        s.flash(net::FLASH_GUARD_BREAK, chest);
+                        s.sound(chest, "minecraft:item.shield.break", 1.0, 1.0);
+                    } else {
+                        through = t;
+                        s.flash(net::FLASH_BLOCK, chest);
+                        s.sound(chest, if shield { "minecraft:item.shield.block" } else { "minecraft:entity.player.attack.strong" }, 0.9, 1.4);
+                    }
+                    event.container.set_new_damage(amount * through);
+                }
+            }
+        }
+        if melee || projectile {
+            if let Some(p) = s.players.get_mut(&uuid) {
+                if !p.creative && p.poise.hit(poise::from_damage(amount * through), now, poise::PLAYER_STAGGER) {
+                    s.flash(net::FLASH_STAGGER, add(vpos, [0.0, 1.2, 0.0]));
+                }
+            }
+        }
+        return false;
+    }
+    // A mob.
+    if !is_hostile(event.kind) {
+        return false;
+    }
+    let by_player = s.by_entity.contains_key(&causing) || s.by_entity.contains_key(&direct);
+    let m = s.mobs.entry(victim).or_insert_with(|| MobCombat::new(event.kind));
+    let at = add(event.victim.position, [0.0, 1.0, 0.0]);
+    if by_player && dtype == "minecraft:player_attack" && m.staggered(now) {
+        let _ = event.container.scale_original(CRIT);
+        m.poise.recover();
+        m.active = None;
+        s.flash(net::FLASH_CRIT, at);
+        s.sound(at, "minecraft:entity.player.attack.crit", 1.0, 0.7);
+        s.sound(at, "minecraft:block.anvil.land", 0.35, 0.6);
+        return false;
+    }
+    if (melee || projectile) && m.poise.hit(poise::from_damage(amount), now, poise::MOB_STAGGER) {
+        m.stagger(now);
+        s.flash(net::FLASH_STAGGER, at);
+        s.sound(at, "minecraft:entity.player.attack.knockback", 1.0, 0.8);
+    }
+    false
+}
+
+/// `living_shield_block`: a tracked player's shield is the guard's business (it already took its
+/// share in `on_incoming`, or the guard broke), so vanilla's own full block is turned off.
+pub fn overrides_shield(victim: i32) -> bool {
+    let s = combat();
+    s.by_entity.get(&(victim as u32)).and_then(|u| s.players.get(u)).is_some_and(|p| !p.creative)
+}
+
+/// A parried attacker breaks: a tracked mob staggers, a player staggers.
+fn break_attacker(s: &mut Combat, attacker: u32, now: i64) {
+    if let Some(&u) = s.by_entity.get(&attacker) {
+        if let Some(p) = s.players.get_mut(&u) {
+            if !p.creative {
+                p.poise.hit(poise::PARRY, now, poise::PLAYER_STAGGER);
+            }
+        }
+    } else if let Some(m) = s.mobs.get_mut(&attacker) {
+        m.poise.hit(poise::PARRY, now, poise::MOB_STAGGER);
+        m.stagger(now);
+    }
+}
+
+// ---- the tick -----------------------------------------------------------------------------------
+
+struct PlayerSnap {
+    player: PlayerRef,
+    entity: EntityRef,
+    uuid: u128,
+    pos: V3,
+    bbox: [V3; 2],
+    look: V3,
+    sprinting: bool,
+    food: i32,
+    armor: f64,
+    creative: bool,
+    alive: bool,
+    cap: f32,
+}
+
+fn player_snap(host: &dyn mod_api::Host, player: PlayerRef) -> Option<PlayerSnap> {
+    let entity = player.entity();
+    let living = host.living(entity)?;
+    let uuid = player.uuid();
+    let (integrity, blood) = {
+        let inj = crate::injury::server::server();
+        inj.bodies.get(&uuid).map_or((1.0, 1.0), |b| {
+            use crate::injury::body::Region::*;
+            let parts = [Torso, LeftThigh, RightThigh, LeftShin, RightShin];
+            let sum: f32 = parts.iter().map(|&r| if b.missing(r) { 0.0 } else { b.integrity(r) }).sum();
+            (sum / parts.len() as f32, b.blood)
+        })
+    };
+    let mode = player.game_mode(host);
+    Some(PlayerSnap {
+        player,
+        entity,
+        uuid,
+        pos: entity.position(host)?,
+        bbox: entity.bounding_box(host)?,
+        look: entity.view_vector(host).unwrap_or([0.0, 0.0, 1.0]),
+        sprinting: entity.is_sprinting(host).unwrap_or(false),
+        food: player.food(host).map_or(20, |f| f.level),
+        armor: living.attribute_value(host, "minecraft:armor").unwrap_or(0.0),
+        creative: matches!(mode, Some(GameMode::Creative | GameMode::Spectator)),
+        alive: living.health(host).unwrap_or(0.0) > 0.0,
+        cap: stamina::cap_for(integrity, blood),
+    })
+}
+
+/// Vanilla's sprint costs 0.1 exhaustion a metre; sprinting costs stamina instead, so it's handed
+/// back (`player_tick_pre`, before the food tick spends it).
+pub fn refund_sprint(host: &mut dyn ServerHost, player: PlayerRef) {
+    let entity = player.entity();
+    let Some(pos) = entity.position(&*host) else { return };
+    let sprinting = entity.is_sprinting(&*host).unwrap_or(false);
+    let last = {
+        let mut s = combat();
+        let Some(p) = s.players.get_mut(&player.uuid()) else { return };
+        p.last_pos.replace(pos)
+    };
+    let Some(last) = last else { return };
+    if !sprinting {
+        return;
+    }
+    let dist = ((pos[0] - last[0]).powi(2) + (pos[2] - last[2]).powi(2)).sqrt();
+    if !(dist > 0.0 && dist < 2.0) {
+        return;
+    }
+    if let Some(food) = player.food(&*host) {
+        let back = (0.1 * dist) as f32;
+        player.set_exhaustion(host, (food.exhaustion - back).max(0.0));
+    }
+}
+
+pub fn forget_player(uuid: u128) {
+    let mut s = combat();
+    if let Some(p) = s.players.remove(&uuid) {
+        s.by_entity.remove(&p.entity);
+        if let Some(m) = p.grabbed_by.and_then(|id| s.mobs.get_mut(&id)) {
+            m.active = None;
+        }
+    }
+}
+
+/// A fresh start after death: full stamina and poise, no guard.
+pub fn respawned(uuid: u128) {
+    let mut s = combat();
+    if let Some(p) = s.players.get_mut(&uuid) {
+        let entity = p.entity;
+        *p = PlayerCombat::new(entity);
+    }
+}
+
+pub fn tick(host: &mut dyn ServerHost) {
+    let players = host.players().server_players();
+    let snaps: Vec<PlayerSnap> = players.into_iter().filter_map(|p| player_snap(&*host, p)).collect();
+    let now = snaps
+        .first()
+        .and_then(|sn| sn.entity.level(&*host))
+        .and_then(|l| l.game_time(&*host))
+        .unwrap_or_else(|| combat().now + 1);
+
+    // ---- players ----
+    let mut slow: Vec<(EntityRef, bool)> = Vec::new();
+    let mut unsprint: Vec<EntityRef> = Vec::new();
+    let mut pin: Vec<EntityRef> = Vec::new();
+    let mut self_states: Vec<(PlayerRef, SelfState)> = Vec::new();
+    {
+        let mut guard = combat();
+        let s = &mut *guard;
+        s.now = now;
+        s.tick += 1;
+        let online: HashSet<u128> = snaps.iter().map(|sn| sn.uuid).collect();
+        s.players.retain(|u, _| online.contains(u));
+        s.by_entity.clear();
+        for sn in &snaps {
+            let p = s.players.entry(sn.uuid).or_insert_with(|| PlayerCombat::new(sn.entity.id()));
+            p.entity = sn.entity.id();
+            s.by_entity.insert(p.entity, sn.uuid);
+            p.creative = sn.creative;
+            p.facing = horizontal(sn.look);
+            if !sn.alive {
+                p.guard.since = None;
+                p.grabbed_by = None;
+                continue;
+            }
+            p.stamina.cap = if sn.creative { stamina::MAX } else { sn.cap };
+            if sn.creative {
+                p.stamina.value = p.stamina.cap;
+                p.stamina.winded = false;
+            } else {
+                let rate = stamina::hunger_rate(sn.food) * if p.guard.since.is_some() { 0.35 } else { 1.0 };
+                let sprint = sn.sprinting && sn.pos != p.last_pos.unwrap_or(sn.pos);
+                p.stamina.tick(rate, sn.sprinting || sprint);
+                if p.stamina.winded && sn.sprinting {
+                    unsprint.push(sn.entity);
+                }
+            }
+            p.poise.set_max(poise::player_max(sn.armor));
+            p.poise.tick(now);
+            let staggered = p.poise.staggered(now);
+            if staggered {
+                p.guard.since = None;
+            }
+            if staggered != p.slowed {
+                p.slowed = staggered;
+                slow.push((sn.entity, staggered));
+            }
+            if p.grabbed_by.is_some() {
+                pin.push(sn.entity);
+            }
+            let flags = u8::from(p.stamina.winded) * net::WINDED
+                | u8::from(staggered) * net::STAGGERED
+                | u8::from(p.grabbed_by.is_some()) * net::GRABBED
+                | u8::from(now < p.roll_until) * net::ROLLING;
+            let state = SelfState {
+                stamina: (p.stamina.value * 2.0).round() / 2.0,
+                cap: p.stamina.cap.round(),
+                poise: p.poise.value.round(),
+                poise_max: p.poise.max.round(),
+                flags,
+                grabbed_by: p.grabbed_by.map_or(-1, |m| m as i32),
+            };
+            if p.last_sent.as_ref() != Some(&state) || s.tick % 40 == 0 {
+                p.last_sent = Some(state.clone());
+                self_states.push((sn.player, state));
+            }
+        }
+    }
+
+    // ---- mobs: read the world for each moving mob, then decide under the lock ----
+    struct MobSnap {
+        id: u32,
+        entity: EntityRef,
+        pos: V3,
+        baby: bool,
+        blade: f32,
+        sharp: bool,
+        attack: f32,
+        armor: f64,
+        level: Option<mod_api::LevelRef>,
+    }
+    let ids: Vec<(u32, bool)> = {
+        let s = combat();
+        s.mobs.iter().map(|(&id, m)| (id, m.active.is_some() || !m.sized || s.tick % 100 == 0)).collect()
+    };
+    let mut gone: Vec<u32> = Vec::new();
+    let mut mob_snaps: HashMap<u32, MobSnap> = HashMap::new();
+    for (id, needed) in ids {
+        if !needed {
+            continue;
+        }
+        let Some(entity) = host.entity(id) else {
+            gone.push(id);
+            continue;
+        };
+        let Some(living) = host.living(entity) else {
+            gone.push(id);
+            continue;
+        };
+        if living.health(&*host).unwrap_or(0.0) <= 0.0 {
+            gone.push(id);
+            continue;
+        }
+        let Some(pos) = entity.position(&*host) else { continue };
+        let held = living.hand_item(&*host, Hand::Main).filter(|st| st.count() > 0).map(|st| st.item().id(&*host));
+        let (blade, sharp) = blade_of(held.as_deref());
+        mob_snaps.insert(
+            id,
+            MobSnap {
+                id,
+                entity,
+                pos,
+                baby: living.baby(&*host).unwrap_or(false),
+                blade,
+                sharp,
+                attack: living.attribute_value(&*host, "minecraft:attack_damage").unwrap_or(3.0) as f32,
+                armor: living.attribute_value(&*host, "minecraft:armor").unwrap_or(0.0),
+                level: entity.level(&*host),
+            },
+        );
+    }
+
+    let mut hits: Vec<Hit> = Vec::new();
+    let mut lunges: Vec<(EntityRef, V3)> = Vec::new();
+    let mut moves_out: Vec<(MobMove, V3, Option<mod_api::LevelRef>)> = Vec::new();
+    let mut bitten_free: Vec<(EntityRef, V3)> = Vec::new();
+    {
+        let mut guard = combat();
+        let s = &mut *guard;
+        for id in &gone {
+            if let Some(m) = s.mobs.remove(id) {
+                if let Some(v) = m.active.and_then(|a| a.victim) {
+                    release(s, v);
+                }
+            }
+        }
+        let player_boxes: Vec<(u32, u128, [V3; 2], V3)> = snaps.iter().filter(|sn| sn.alive).map(|sn| (sn.entity.id(), sn.uuid, sn.bbox, sn.pos)).collect();
+        let mob_ids: Vec<u32> = s.mobs.keys().copied().collect();
+        for id in mob_ids {
+            let Some(sn) = mob_snaps.get(&id) else {
+                if let Some(m) = s.mobs.get_mut(&id) {
+                    m.poise.tick(now);
+                }
+                continue;
+            };
+            let Some(m) = s.mobs.get_mut(&id) else { continue };
+            m.poise.tick(now);
+            if !m.sized || s.tick % 100 == 0 {
+                let max = poise::mob_max(&m.kind, sn.baby, sn.armor);
+                m.poise.set_max(max);
+                m.sized = true;
+            }
+            let family = m.family;
+            let Some(mut a) = m.active.take() else { continue };
+            let mv = moves::get(a.mv);
+            if a.blade.is_none() {
+                a.blade = Some(sn.blade);
+                a.sharp = sn.sharp;
+            }
+            let reach = Reach { blade: f64::from(a.blade.unwrap_or(0.0)), along: mv.item_pitch != 0.0 && a.blade.unwrap_or(0.0) > 0.0 };
+            let t1 = a.t(now);
+            let t0 = a.t(now - 1).max(0.0);
+            let scale_ = if sn.baby { 0.5 } else { 1.0 };
+            let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_ };
+            let eye = add(sn.pos, [0.0, 1.6 * scale_, 0.0]);
+            // Cues: the growl as the wind-up starts, a bell for an unblockable one, the whoosh.
+            if a.sounded == 0 && a.mv != MoveId::Stagger && a.mv != MoveId::Hold {
+                a.sounded = 1;
+                let pitch = if a.mv == MoveId::Slam { 0.75 } else { 1.15 };
+                if let Some(f) = family {
+                    s.sounds.push(Sound::At { pos: eye, sound: f.growl(), volume: 1.0, pitch });
+                }
+                if mv.unblockable {
+                    s.sounds.push(Sound::At { pos: eye, sound: "minecraft:block.bell.use", volume: 0.9, pitch: 1.6 });
+                }
+            }
+            if a.sounded == 1 && t1 >= mv.strike_at() && !mv.windows.is_empty() {
+                a.sounded = 2;
+                s.sounds.push(Sound::At { pos: eye, sound: "minecraft:entity.player.attack.sweep", volume: 0.7, pitch: 0.65 });
+            }
+            if !a.lunged && mv.lunge > 0.0 && t1 >= mv.strike_at() {
+                a.lunged = true;
+                lunges.push((sn.entity, scale(frame.forward(), mv.lunge)));
+            }
+            // The arcs.
+            let attack = sn.attack * family.map_or(1.0, |f| f.damage());
+            for (wi, w) in mv.windows.iter().enumerate() {
+                if t1 < w.from || t0 > w.to {
+                    continue;
+                }
+                let pieces = anim::sweep(mv, w, t0, t1, &frame, reach);
+                if pieces.is_empty() {
+                    continue;
+                }
+                // Players.
+                for &(pid, uuid, bbox, ppos) in &player_boxes {
+                    if a.hit[wi].contains(&pid) || len(sub(ppos, sn.pos)) > 7.0 {
+                        continue;
+                    }
+                    let Some((point, dir)) = anim::first_contact(&pieces, bbox, 0.1) else { continue };
+                    let Some(p) = s.players.get_mut(&uuid) else { continue };
+                    if p.creative || now < p.roll_iframes_until {
+                        continue;
+                    }
+                    a.hit[wi].insert(pid);
+                    if mv.grab {
+                        if p.grabbed_by.is_none() {
+                            p.grabbed_by = Some(id);
+                            p.struggle = 0;
+                            p.guard.since = None;
+                            let mut hold = Active::new(MoveId::Hold, now, a.facing, pid, a.stretch);
+                            hold.victim = Some(pid);
+                            hold.sounded = 3;
+                            s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.zombie.attack_iron_door", volume: 0.6, pitch: 1.4 });
+                            a = hold;
+                        }
+                        break;
+                    }
+                    let kind = if mv.kind == StrikeKind::Blunt && a.sharp { StrikeKind::Cut } else { mv.kind };
+                    let mut amount = attack * mv.damage;
+                    let mut poise_dmg = mv.poise;
+                    let to_attacker = horizontal(sub(sn.pos, ppos));
+                    match defense::decide(p.guard, now, p.facing, to_attacker, mv.fast, mv.unblockable, true) {
+                        Defense::Open => {}
+                        Defense::Parry => {
+                            s.flashes.push(Flash { kind: net::FLASH_PARRY, x: point[0], y: point[1], z: point[2] });
+                            s.sounds.push(Sound::At { pos: point, sound: "minecraft:item.shield.block", volume: 1.0, pitch: 1.3 });
+                            s.sounds.push(Sound::At { pos: point, sound: "minecraft:block.anvil.place", volume: 0.5, pitch: 1.8 });
+                            if let Some(me) = s.mobs.get_mut(&id) {
+                                me.poise.hit(poise::PARRY, now, poise::MOB_STAGGER);
+                            }
+                            a = Active::new(MoveId::Stagger, now, a.facing, 0, 1.0);
+                            break;
+                        }
+                        Defense::Block { through, shield } => {
+                            let cost = stamina::block_cost(amount, shield) * mv.guard_cost;
+                            if p.stamina.take_block(cost) > 0.0 {
+                                amount *= defense::BROKEN_THROUGH;
+                                p.guard.since = None;
+                                poise_dmg = poise::PARRY;
+                                s.flashes.push(Flash { kind: net::FLASH_GUARD_BREAK, x: point[0], y: point[1], z: point[2] });
+                                s.sounds.push(Sound::At { pos: point, sound: "minecraft:item.shield.break", volume: 1.0, pitch: 1.0 });
+                            } else {
+                                amount *= through;
+                                poise_dmg *= 0.4;
+                                s.flashes.push(Flash { kind: net::FLASH_BLOCK, x: point[0], y: point[1], z: point[2] });
+                                let snd = if shield { "minecraft:item.shield.block" } else { "minecraft:entity.player.attack.strong" };
+                                s.sounds.push(Sound::At { pos: point, sound: snd, volume: 0.9, pitch: 1.4 });
+                            }
+                        }
+                    }
+                    let Some(p) = s.players.get_mut(&uuid) else { continue };
+                    if p.poise.hit(poise_dmg, now, poise::PLAYER_STAGGER) {
+                        s.flashes.push(Flash { kind: net::FLASH_STAGGER, x: point[0], y: point[1], z: point[2] });
+                    }
+                    if a.mv == MoveId::Slam {
+                        s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.zombie.attack_wooden_door", volume: 0.7, pitch: 0.9 });
+                    }
+                    hits.push(Hit { victim: pid, attacker: id, amount, contact: StrikeContact { point, dir, kind, force: amount }, hunger: 0.0 });
+                }
+                if a.mv == MoveId::Stagger || a.mv == MoveId::Hold {
+                    break;
+                }
+            }
+            // Holds: the bite, or a broken hold.
+            if a.mv == MoveId::Hold {
+                if let Some(v) = a.victim {
+                    let held = s.player_by_entity(v).and_then(|p| p.grabbed_by) == Some(id);
+                    if a.broken || !held {
+                        release(s, v);
+                        if a.broken {
+                            if let Some(me) = s.mobs.get_mut(&id) {
+                                me.poise.hit(poise::PARRY, now, 20);
+                            }
+                            if let Some(pv) = player_boxes.iter().find(|b| b.0 == v) {
+                                bitten_free.push((host_entity_of(&snaps, v), scale(norm(sub(pv.3, sn.pos)), 0.6)));
+                            }
+                            a = Active::new(MoveId::Stagger, now, a.facing, 0, 1.0);
+                        } else {
+                            a.victim = None;
+                        }
+                    } else if t0 < moves::BITE_AT && t1 >= moves::BITE_AT {
+                        let head = player_boxes.iter().find(|b| b.0 == v).map(|b| b.2);
+                        if let Some(bb) = head {
+                            // The neck or a shoulder, from the front.
+                            let side = if (now & 1) == 0 { 0.18 } else { -0.18 };
+                            let left = frame.left();
+                            let point = add([(bb[0][0] + bb[1][0]) / 2.0, bb[1][1] - 0.42, (bb[0][2] + bb[1][2]) / 2.0], scale(left, side));
+                            let dir = scale(frame.forward(), 1.0);
+                            let amount = attack * moves::HOLD.damage;
+                            let hunger = if family == Some(Family::Husk) { 10.0 } else { 0.0 };
+                            hits.push(Hit { victim: v, attacker: id, amount, contact: StrikeContact { point, dir: norm(dir), kind: StrikeKind::Stab, force: amount }, hunger });
+                            s.flashes.push(Flash { kind: net::FLASH_BITE, x: point[0], y: point[1], z: point[2] });
+                            s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.fox.bite", volume: 1.0, pitch: 0.6 });
+                        }
+                        release(s, v);
+                        a.victim = None;
+                    }
+                }
+            }
+            // The end of a move, and the chained backhand.
+            let done = a.t(now) >= moves::get(a.mv).length();
+            let Some(m) = s.mobs.get_mut(&id) else { continue };
+            if done {
+                let roll = s.rng.get_or_insert_with(|| Rng::new(now as u64)).f();
+                let chain = a.mv == MoveId::Swipe && roll < 0.4;
+                let gap = 8 + (roll * 14.0) as i64;
+                if a.mv == MoveId::Grab || a.mv == MoveId::Hold {
+                    m.grab_ready = now + 120;
+                }
+                m.next_ready = now + gap;
+                m.active = chain.then(|| Active::new(MoveId::SwipeBack, now, a.facing, a.target, a.stretch));
+            } else {
+                m.active = Some(a);
+            }
+        }
+        // Who needs to hear about which move.
+        for (&id, m) in s.mobs.iter_mut() {
+            let current = m.active.as_ref().map(|a| (a.mv as u8, a.start));
+            let current_or_none = current.unwrap_or((0, 0));
+            if m.sent.unwrap_or((0, 0)) == current_or_none {
+                continue;
+            }
+            m.sent = Some(current_or_none);
+            let Some(sn) = mob_snaps.get(&id) else { continue };
+            let mm = match &m.active {
+                Some(a) => MobMove {
+                    entity: id as i32,
+                    id: a.mv as u8,
+                    started: a.start,
+                    facing: a.facing,
+                    blade: a.blade.unwrap_or(sn.blade),
+                    stretch: a.stretch,
+                },
+                None => MobMove { entity: id as i32, ..MobMove::default() },
+            };
+            moves_out.push((mm, sn.pos, sn.level));
+        }
+        let _ = mob_snaps.values().map(|m| m.id).count();
+    }
+
+    // ---- world writes ----
+    for (e, on) in slow {
+        set_slow(host, e, on);
+    }
+    for e in unsprint {
+        if let Some(l) = host.living(e) {
+            l.set_sprinting(host, false);
+        }
+    }
+    for e in pin {
+        let v = e.velocity(&*host).unwrap_or([0.0; 3]);
+        e.set_velocity(host, [0.0, v[1].min(0.0), 0.0]);
+    }
+    for (e, push) in lunges {
+        let v = e.velocity(&*host).unwrap_or([0.0; 3]);
+        e.set_velocity(host, [v[0] + push[0], v[1].max(0.0) + 0.05, v[2] + push[2]]);
+    }
+    for (e, push) in bitten_free {
+        e.set_velocity(host, [push[0], 0.25, push[2]]);
+    }
+    for hit in hits {
+        land(host, &snaps, hit);
+    }
+    let (flashes, sounds) = {
+        let mut s = combat();
+        (std::mem::take(&mut s.flashes), std::mem::take(&mut s.sounds))
+    };
+    for Sound::At { pos, sound, volume, pitch } in sounds {
+        if let Some(level) = snaps.iter().find_map(|sn| sn.entity.level(&*host)) {
+            level.play_sound(host, sound, pos, SoundSource::Hostile, volume, pitch);
+        }
+    }
+    if let Some(sync) = net::FLASHES.get() {
+        if !flashes.is_empty() {
+            for sn in &snaps {
+                let near: Vec<Flash> = flashes.iter().filter(|f| len(sub([f.x, f.y, f.z], sn.pos)) < MOVE_RANGE).cloned().collect();
+                if !near.is_empty() {
+                    let _ = sync.send(host, sn.player, &net::Flashes { flashes: near });
+                }
+            }
+        }
+    }
+    if let Some(sync) = net::MOB_MOVES.get() {
+        if !moves_out.is_empty() {
+            for sn in &snaps {
+                let level = sn.entity.level(&*host);
+                let near: Vec<MobMove> =
+                    moves_out.iter().filter(|(_, pos, l)| *l == level && len(sub(*pos, sn.pos)) < MOVE_RANGE).map(|(m, _, _)| m.clone()).collect();
+                if !near.is_empty() {
+                    let _ = sync.send(host, sn.player, &MobMoves { moves: near });
+                }
+            }
+        }
+    }
+    if let Some(sync) = net::SELF_STATE.get() {
+        for (p, state) in self_states {
+            let _ = sync.send(host, p, &state);
+        }
+    }
+}
+
+fn host_entity_of(snaps: &[PlayerSnap], id: u32) -> EntityRef {
+    snaps.iter().find(|sn| sn.entity.id() == id).map(|sn| sn.entity).expect("the snapshot holds every player it boxed")
+}
+
+fn release(s: &mut Combat, victim: u32) {
+    if let Some(&u) = s.by_entity.get(&victim) {
+        if let Some(p) = s.players.get_mut(&u) {
+            p.grabbed_by = None;
+            p.struggle = 0;
+        }
+    }
+}
+
+/// Land one hit: the contact goes to the injury system, the guard and poise were already decided.
+fn land(host: &mut dyn ServerHost, snaps: &[PlayerSnap], hit: Hit) {
+    let Some(victim) = host.entity(hit.victim) else { return };
+    let attacker = host.entity(hit.attacker);
+    combat().ours = Some(hit.victim);
+    contact::set(hit.victim, hit.contact);
+    // Our combos are timed by the moveset, not vanilla's hurt cooldown.
+    victim.set_invulnerable_time(host, 0);
+    let _ = victim.hurt(host, "minecraft:mob_attack", hit.amount, attacker, attacker);
+    contact::clear(hit.victim);
+    combat().ours = None;
+    if hit.hunger > 0.0 {
+        if let Some(sn) = snaps.iter().find(|sn| sn.entity.id() == hit.victim) {
+            sn.player.add_exhaustion(host, hit.hunger);
+        }
+    }
+}
+
+fn set_slow(host: &mut dyn ServerHost, entity: EntityRef, on: bool) {
+    let (Some(living), Ok(id)) = (host.living(entity), Identifier::parse(STAGGER_SLOW)) else { return };
+    living.remove_attribute_modifier(host, "minecraft:movement_speed", &id);
+    if on {
+        let m = AttributeModifier::new(id, -0.6, AttributeOperation::AddMultipliedTotal);
+        living.add_attribute_modifier(host, "minecraft:movement_speed", m, ModifierLifetime::Transient);
+    }
+}
+
+/// A held item's reach in texels and whether it cuts.
+pub fn blade_of(item: Option<&str>) -> (f32, bool) {
+    let Some(id) = item else { return (0.0, false) };
+    let path = id.rsplit(':').next().unwrap_or(id);
+    if path == "trident" || path.ends_with("spear") {
+        (24.0, true)
+    } else if path.ends_with("_sword") {
+        (13.0, true)
+    } else if path.ends_with("_axe") {
+        (11.0, true)
+    } else if path.ends_with("_shovel") || path.ends_with("_pickaxe") || path.ends_with("_hoe") || path == "mace" {
+        (10.0, false)
+    } else {
+        (0.0, false)
+    }
+}
+
+/// The armour a mob wears on its chest and legs, for the renderer (worn pieces follow vanilla's
+/// pose, so an animated mob hides them).
+pub fn worn(host: &dyn mod_api::Host, entity: EntityRef) -> [bool; 2] {
+    let Some(l) = host.living(entity) else { return [false; 2] };
+    let slot = |s: EquipmentSlot| l.equipment(host, s).is_some_and(|st| st.count() > 0);
+    [slot(EquipmentSlot::Chest), slot(EquipmentSlot::Legs) || slot(EquipmentSlot::Feet)]
+}
+
+// ---- the goals' side --------------------------------------------------------------------------
+
+/// What a goal wants to know about its mob this tick.
+pub struct GoalView {
+    pub active: Option<(MoveId, f32, f32)>,
+    pub ready: bool,
+    pub grab_ready: bool,
+}
+
+pub fn goal_view(id: u32, kind: &str, now: i64) -> GoalView {
+    let mut s = combat();
+    let m = s.mobs.entry(id).or_insert_with(|| MobCombat::new(kind));
+    GoalView {
+        active: m.active.as_ref().map(|a| (a.mv, a.t(now), a.facing)),
+        ready: now >= m.next_ready && !m.staggered(now),
+        grab_ready: now >= m.grab_ready,
+    }
+}
+
+pub fn goal_start(id: u32, mv: MoveId, now: i64, facing: f32, target: u32, stretch: f32) {
+    let mut s = combat();
+    if let Some(m) = s.mobs.get_mut(&id) {
+        m.active = Some(Active::new(mv, now, facing, target, stretch));
+    }
+}
+
+pub fn goal_wait(id: u32, until: i64) {
+    let mut s = combat();
+    if let Some(m) = s.mobs.get_mut(&id) {
+        m.next_ready = m.next_ready.max(until);
+    }
+}
+
+pub fn goal_face(id: u32, facing: f32) {
+    let mut s = combat();
+    if let Some(a) = s.mobs.get_mut(&id).and_then(|m| m.active.as_mut()) {
+        a.facing = facing;
+    }
+}
+
+pub fn yaw_to(from: V3, to: V3) -> f32 {
+    yaw_towards(from, to)
+}
+
+/// `/combat diagnostics`-style summary for the injury diagnostics line.
+pub fn stats() -> String {
+    let s = combat();
+    let moving = s.mobs.values().filter(|m| m.active.is_some()).count();
+    format!("Combat: {} players, {} mobs tracked, {} moving", s.players.len(), s.mobs.len(), moving)
+}

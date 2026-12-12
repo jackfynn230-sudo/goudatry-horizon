@@ -1,13 +1,15 @@
 //! GoudaTry for Horizon (Minecraft 26.3 in Rust). One mod, one folder per feature under
 //! `src/<feature>/`; this file wires the features into Horizon's hooks.
 
+mod combat;
 mod injury;
 mod math;
 mod terrain;
 
 use injury::items::{BANDAGE, SPLINT, Supply};
 use mod_api::{
-    AttackEntityEvent, ClientHost, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
+    AttackEntityEvent, CalculatePlayerTurnEvent, ClientHost, EntityInvulnerabilityCheckEvent, LevelSide, LivingShieldBlockEvent, MouseScrollingEvent,
+    PlayerTickPreEvent, RenderLivingPostEvent, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
     EntitySizeEvent, Flow, GuiDraw, Hand, HealthHudEvent, HearsProjectileImpactsEvent, Hooks, Host, HostSide,
     InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
     KeyMappingPreEvent, LeftClickBlockEvent, LevelRandomHost, LivingDamagePreEvent, LivingIncomingDamageEvent,
@@ -47,6 +49,17 @@ impl Hooks for GoudaTry {
         let splint = r.item_key(SPLINT);
         r.item_part(splint, Supply::Splint);
         injury::net::register(r);
+        combat::net::register(r);
+        combat::client::register_keys(r);
+        // The zombie family fights with movesets; every other hostile can at least be staggered.
+        for kind in ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager"] {
+            r.entity_part(kind, combat::goal::ZombieGoals);
+        }
+        for kind in combat::server::HOSTILES {
+            if combat::moves::Family::of(kind).is_none() {
+                r.entity_part(kind, combat::goal::StaggerGoals);
+            }
+        }
         terrain::register(r);
     }
 
@@ -70,8 +83,34 @@ impl Hooks for GoudaTry {
     }
 
     fn living_incoming_damage(&self, _level: &mut dyn LevelRandomHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        // Combat first: a dodged, parried or leftover vanilla zombie hit never reaches the body.
+        if combat::server::on_incoming(event) {
+            combat::contact::clear(event.entity as u32);
+            return Flow::Cancel;
+        }
         injury::server::on_incoming_damage(event);
         Flow::Continue
+    }
+
+    fn entity_invulnerability_check(&self, level: LevelSide<'_>, event: &mut EntityInvulnerabilityCheckEvent<'_>) {
+        let s = event.source;
+        let has_source = s.causing != 0 || s.direct != 0 || s.position.is_some();
+        if combat::server::invulnerable(&level, event.entity, s.damage_type, has_source) {
+            event.invulnerable = true;
+        }
+    }
+
+    fn player_tick_pre(&self, host: HostSide, event: &mut PlayerTickPreEvent) {
+        if let HostSide::Server(server) = host {
+            combat::server::refund_sprint(server, event.player);
+        }
+    }
+
+    fn living_shield_block(&self, _level: &mut dyn LevelRandomHost, event: &mut LivingShieldBlockEvent<'_>) {
+        if event.block.blocked && combat::server::overrides_shield(event.entity) {
+            event.block.blocked = false;
+            event.block.blocked_damage = 0.0;
+        }
     }
 
     fn living_damage_pre(&self, _level: &mut dyn LevelRandomHost, event: &mut LivingDamagePreEvent<'_>) {
@@ -82,6 +121,7 @@ impl Hooks for GoudaTry {
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
+            combat::server::tick(host);
             injury::server::tick(host);
         }
     }
@@ -91,10 +131,12 @@ impl Hooks for GoudaTry {
     }
 
     fn player_logged_out(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
+        combat::server::forget_player(event.player);
         injury::server::unload_body(host, event.player);
     }
 
     fn player_respawned(&self, _host: &mut dyn ServerHost, event: &mut PlayerRespawnedEvent<'_>) {
+        combat::server::respawned(event.player);
         injury::server::fresh_body(event.player);
     }
 
@@ -153,7 +195,12 @@ impl Hooks for GoudaTry {
     }
 
     fn attack_entity(&self, host: &mut dyn ServerHost, _event: &mut AttackEntityEvent<'_>) -> Flow {
-        main_hand_blocked(host)
+        if matches!(main_hand_blocked(host), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        // Swings cost stamina, and none land while staggered, grabbed or rolling.
+        let Some(player) = host.players().acting_player() else { return Flow::Continue };
+        if combat::server::on_player_attack(player.uuid()) { Flow::Continue } else { Flow::Cancel }
     }
 
     fn left_click_block(&self, host: &mut dyn ServerHost, _event: &mut LeftClickBlockEvent) -> Flow {
@@ -164,12 +211,14 @@ impl Hooks for GoudaTry {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         injury::client::tick(host);
+        combat::client::tick(host);
         injury::visuals::tick(host);
         injury::blood::tick(&*host);
     }
 
     fn client_resources_reloaded(&self, _host: &mut dyn ClientHost, _event: &mut ClientResourcesReloadedEvent) {
         injury::blood::resources_reloaded();
+        combat::render::reload();
     }
 
     fn standalone_models(&self, _cx: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
@@ -178,6 +227,7 @@ impl Hooks for GoudaTry {
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         injury::blood::submit(host, event);
+        combat::render::submit(host, event);
     }
 
     fn key_mapping_pre(&self, host: &mut dyn ClientHost, event: &mut KeyMappingPreEvent<'_>) -> Flow {
@@ -188,7 +238,12 @@ impl Hooks for GoudaTry {
     }
 
     fn render_living_pre(&self, host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
+        combat::render::living_pre(host, event);
         injury::render::living_pre(host, event)
+    }
+
+    fn render_living_post(&self, host: &dyn ClientHost, event: &mut RenderLivingPostEvent<'_>) {
+        combat::render::living_post(host, event);
     }
 
     fn render_player_pre(&self, host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) -> Flow {
@@ -202,8 +257,9 @@ impl Hooks for GoudaTry {
         injury::visuals::player_post(host, event);
     }
 
-    fn render_worn_equipment(&self, _host: &dyn ClientHost, event: &mut RenderWornEquipmentEvent<'_>) {
+    fn render_worn_equipment(&self, host: &dyn ClientHost, event: &mut RenderWornEquipmentEvent<'_>) {
         injury::render::worn_equipment(event);
+        combat::render::worn_equipment(host, event);
     }
 
     fn render_arm(&self, host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> Flow {
@@ -250,7 +306,16 @@ impl Hooks for GoudaTry {
         injury::client::health_hud(event)
     }
 
-    fn movement_input(&self, _host: &dyn ClientHost, event: &mut MovementInputEvent) {
+    fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut MouseScrollingEvent) -> Flow {
+        if combat::client::scroll(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn calculate_player_turn(&self, _host: &dyn ClientHost, event: &mut CalculatePlayerTurnEvent) {
+        combat::client::player_turn(event);
+    }
+
+    fn movement_input(&self, host: &dyn ClientHost, event: &mut MovementInputEvent) {
+        combat::client::movement_input(host, event);
         // Both legs out: no sprinting (the server also forces it off).
         if injury::client::client().body.as_ref().is_some_and(|b| b.impairment().legs_unavailable == 2) {
             event.sprint = false;

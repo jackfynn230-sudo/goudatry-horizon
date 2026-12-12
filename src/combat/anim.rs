@@ -1,0 +1,277 @@
+//! Where a posed humanoid's arms are in the world. The server sweeps these points for hits and
+//! the client draws the arms, the held weapon and the trail through the same maths, so what you
+//! see swing is what can hit you.
+//!
+//! The model frame is vanilla's: texels, +y down from the neck (the feet 24 down), the front
+//! towards -z, the right arm at x = -5. `LivingEntityRenderer` turns it into the entity's frame
+//! with `scale(1, -1, -1)` and a 1.501-block lift, and that frame into the world by the body yaw.
+
+use super::moves::{Arm, Move, Pose, Side, Window};
+use crate::math::*;
+
+/// The elbow's height in an arm's own frame (texels below the shoulder pivot).
+pub const ELBOW: f64 = 4.0;
+/// The grip: where a held item sits in the arm (`ItemInHandLayer`), texels.
+pub const GRIP: [f64; 3] = [0.0, 10.0, -1.0];
+/// Fingertips, for a bare-handed swipe.
+pub const FINGERS: [f64; 3] = [0.0, 12.5, -0.5];
+
+/// A mob's body in the world: its feet, the way it faces, its size.
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    pub feet: V3,
+    pub yaw_deg: f64,
+    pub scale: f64,
+}
+
+impl Frame {
+    pub fn forward(&self) -> V3 {
+        let y = self.yaw_deg.to_radians();
+        [-y.sin(), 0.0, y.cos()]
+    }
+    pub fn left(&self) -> V3 {
+        let y = self.yaw_deg.to_radians();
+        [y.cos(), 0.0, y.sin()]
+    }
+    /// A model-frame point (texels) to the world.
+    pub fn world(&self, m: [f64; 3]) -> V3 {
+        let (x, y, z) = (m[0] / 16.0 * self.scale, (1.501 - m[1] / 16.0) * self.scale, -m[2] / 16.0 * self.scale);
+        add(add(add(self.feet, scale(self.left(), x)), [0.0, y, 0.0]), scale(self.forward(), z))
+    }
+}
+
+/// `rotationZYX(z, y, x)` applied to a vector: x first, then y, then z.
+pub fn rot_zyx(v: [f64; 3], z: f64, y: f64, x: f64) -> [f64; 3] {
+    let (sx, cx) = x.sin_cos();
+    let v = [v[0], v[1] * cx - v[2] * sx, v[1] * sx + v[2] * cx];
+    let (sy, cy) = y.sin_cos();
+    let v = [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
+    let (sz, cz) = z.sin_cos();
+    [v[0] * cz - v[1] * sz, v[0] * sz + v[1] * cz, v[2]]
+}
+
+/// `bodymesh::bend` for one point: below the joint, turned about x by up to `angle`.
+pub fn bend_point(p: [f64; 3], joint: f64, angle: f64) -> [f64; 3] {
+    let t = ((p[1] - joint + 1.0) / 2.0).clamp(0.0, 1.0);
+    let a = angle * t * t * (3.0 - 2.0 * t);
+    if a == 0.0 {
+        return p;
+    }
+    let (s, c) = a.sin_cos();
+    let dy = p[1] - joint;
+    [p[0], joint + dy * c - p[2] * s, dy * s + p[2] * c]
+}
+
+fn arm_of(pose: &Pose, right: bool) -> Arm {
+    if right { pose.right } else { pose.left }
+}
+
+/// An arm's shoulder pivot in the model frame, carried round by the torso's twist (as vanilla's
+/// attack animation moves it).
+pub fn shoulder(pose: &Pose, right: bool, extra_twist: f64) -> [f64; 3] {
+    let sx = if right { -5.0 } else { 5.0 };
+    let t = f64::from(pose.twist) + extra_twist;
+    [sx * t.cos(), 2.0, -sx * t.sin()]
+}
+
+/// The arm's absolute rotations (x, y, z) with the twist added to its yaw.
+pub fn arm_rotation(pose: &Pose, right: bool, extra_twist: f64) -> [f64; 3] {
+    let a = arm_of(pose, right);
+    [f64::from(a.pitch), f64::from(a.yaw) + f64::from(pose.twist) + extra_twist, f64::from(a.roll)]
+}
+
+/// A point of the arm's own frame (texels) to the model frame, with the elbow bent.
+pub fn arm_point(pose: &Pose, right: bool, local: [f64; 3], extra_twist: f64) -> [f64; 3] {
+    let a = arm_of(pose, right);
+    let q = bend_point(local, ELBOW, f64::from(a.elbow));
+    let [x, y, z] = arm_rotation(pose, right, extra_twist);
+    let r = rot_zyx(q, z, y, x);
+    let p = shoulder(pose, right, extra_twist);
+    [p[0] + r[0], p[1] + r[1], p[2] + r[2]]
+}
+
+/// What a strike is made with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    /// Weapon length in texels (0 bare-handed).
+    pub blade: f64,
+    /// The weapon points along the forearm (a thrust) instead of across the grip.
+    pub along: bool,
+}
+
+impl Reach {
+    pub const BARE: Reach = Reach { blade: 0.0, along: false };
+    pub fn tip(&self) -> [f64; 3] {
+        if self.blade <= 0.0 {
+            FINGERS
+        } else if self.along {
+            [GRIP[0], GRIP[1] + self.blade, GRIP[2]]
+        } else {
+            [GRIP[0], GRIP[1], GRIP[2] - self.blade]
+        }
+    }
+}
+
+/// One arm's elbow, hand and weapon tip in the world.
+#[derive(Clone, Copy, Debug)]
+pub struct Limb {
+    pub elbow: V3,
+    pub hand: V3,
+    pub tip: V3,
+}
+
+pub fn limb(frame: &Frame, pose: &Pose, right: bool, reach: Reach) -> Limb {
+    let w = |p: [f64; 3]| frame.world(arm_point(pose, right, p, 0.0));
+    Limb { elbow: w([0.0, ELBOW, 0.0]), hand: w(GRIP), tip: w(reach.tip()) }
+}
+
+fn sides(side: Side) -> &'static [bool] {
+    match side {
+        Side::Right => &[true],
+        Side::Left => &[false],
+        Side::Both => &[true, false],
+    }
+}
+
+/// A piece of the swept arc: a segment that can hit, and the blow's direction there.
+#[derive(Clone, Copy, Debug)]
+pub struct Piece {
+    pub a: V3,
+    pub b: V3,
+    pub dir: V3,
+}
+
+/// The segments a window sweeps between move ticks `t0` and `t1` (sampled four times a tick):
+/// each arm's forearm and weapon at each sample, and the paths the hand and the tip took.
+pub fn sweep(m: &Move, w: &Window, t0: f32, t1: f32, frame: &Frame, reach: Reach) -> Vec<Piece> {
+    let (lo, hi) = (t0.max(w.from), t1.min(w.to));
+    if hi <= lo {
+        return Vec::new();
+    }
+    let steps = ((hi - lo) * 4.0).ceil().max(1.0) as usize;
+    let mut out = Vec::new();
+    for &right in sides(w.side) {
+        let mut prev = limb(frame, &m.pose_at(lo), right, reach);
+        for i in 1..=steps {
+            let t = lo + (hi - lo) * i as f32 / steps as f32;
+            let now = limb(frame, &m.pose_at(t), right, reach);
+            let travel = sub(now.tip, prev.tip);
+            let dir = if len(travel) > 1e-4 { norm(travel) } else { norm(sub(now.tip, now.hand)) };
+            for (a, b) in [(now.elbow, now.hand), (now.hand, now.tip), (prev.tip, now.tip), (prev.hand, now.hand)] {
+                out.push(Piece { a, b, dir });
+            }
+            prev = now;
+        }
+    }
+    out
+}
+
+/// Where segment a-b first enters the box (lo, hi), as its fraction along the segment.
+pub fn segment_box(a: V3, b: V3, lo: V3, hi: V3) -> Option<f64> {
+    let d = sub(b, a);
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for k in 0..3 {
+        if d[k].abs() < 1e-12 {
+            if a[k] < lo[k] || a[k] > hi[k] {
+                return None;
+            }
+            continue;
+        }
+        let (p, q) = ((lo[k] - a[k]) / d[k], (hi[k] - a[k]) / d[k]);
+        t0 = t0.max(p.min(q));
+        t1 = t1.min(p.max(q));
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some(t0)
+}
+
+/// The first piece that meets a body's box (grown by `pad`), and where: the point, clamped onto
+/// the unpadded box, and the blow's direction.
+pub fn first_contact(pieces: &[Piece], bbox: [V3; 2], pad: f64) -> Option<(V3, V3)> {
+    let lo = sub(bbox[0], [pad; 3]);
+    let hi = add(bbox[1], [pad; 3]);
+    for p in pieces {
+        if let Some(t) = segment_box(p.a, p.b, lo, hi) {
+            let at = add(p.a, scale(sub(p.b, p.a), t));
+            let clamped = [at[0].clamp(bbox[0][0], bbox[1][0]), at[1].clamp(bbox[0][1], bbox[1][1]), at[2].clamp(bbox[0][2], bbox[1][2])];
+            return Some((clamped, p.dir));
+        }
+    }
+    None
+}
+
+/// Mix the vanilla pose `a` towards ours by `t` (move start and end blend in and out).
+pub fn blend_weight(t: f32, length: f32) -> f32 {
+    let fade_in = (t / 3.0).clamp(0.0, 1.0);
+    let fade_out = ((length - t) / 4.0).clamp(0.0, 1.0);
+    let w = fade_in.min(fade_out);
+    w * w * (3.0 - 2.0 * w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::moves::{self, REST};
+    use super::*;
+
+    const SOUTH: Frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: 1.0 };
+
+    #[test]
+    fn rest_arms_reach_forward_at_shoulder_height() {
+        let r = limb(&SOUTH, &REST, true, Reach::BARE);
+        // Facing south (+z): the hand is in front, a little to the zombie's right (-x... its
+        // left is +x when facing south), at about shoulder height.
+        assert!(r.hand[2] > 0.5, "{:?}", r.hand);
+        assert!(r.hand[0] < 0.0, "{:?}", r.hand);
+        assert!((r.hand[1] - 65.375).abs() < 0.15, "{:?}", r.hand);
+    }
+
+    #[test]
+    fn the_swipe_crosses_from_right_to_left() {
+        let start = limb(&SOUTH, &moves::SWIPE.pose_at(14.0), true, Reach::BARE);
+        let end = limb(&SOUTH, &moves::SWIPE.pose_at(18.0), true, Reach::BARE);
+        // Its right is -x facing south; it ends on its left (+x).
+        assert!(start.tip[0] < -0.3, "{:?}", start.tip);
+        assert!(end.tip[0] > 0.2, "{:?}", end.tip);
+    }
+
+    #[test]
+    fn the_slam_comes_down() {
+        let top = limb(&SOUTH, &moves::SLAM.pose_at(22.0), true, Reach::BARE);
+        let low = limb(&SOUTH, &moves::SLAM.pose_at(26.0), true, Reach::BARE);
+        assert!(top.tip[1] > 66.0, "{:?}", top.tip);
+        assert!(low.tip[1] < 65.2, "{:?}", low.tip);
+    }
+
+    #[test]
+    fn a_body_in_front_is_hit_and_one_behind_is_not() {
+        let m = &moves::SWIPE;
+        let pieces = sweep(m, &m.windows[0], 13.0, 19.0, &SOUTH, Reach::BARE);
+        assert!(!pieces.is_empty());
+        let front = [[-0.3, 64.0, 0.5], [0.3, 65.8, 1.1]];
+        let behind = [[-0.3, 64.0, -1.6], [0.3, 65.8, -1.0]];
+        assert!(first_contact(&pieces, front, 0.1).is_some());
+        assert!(first_contact(&pieces, behind, 0.1).is_none());
+    }
+
+    #[test]
+    fn segments_enter_boxes() {
+        assert_eq!(segment_box([0.0, 0.0, -2.0], [0.0, 0.0, 2.0], [-1.0; 3], [1.0; 3]), Some(0.25));
+        assert_eq!(segment_box([2.0, 0.0, -2.0], [2.0, 0.0, 2.0], [-1.0; 3], [1.0; 3]), None);
+    }
+
+    #[test]
+    fn the_bend_matches_bodymesh() {
+        let p = bend_point([0.0, 10.0, 0.0], ELBOW, -0.8);
+        assert!(p[2] < -2.0, "{p:?}");
+        assert_eq!(bend_point([0.0, 2.0, 0.0], ELBOW, -0.8), [0.0, 2.0, 0.0]);
+    }
+
+    #[test]
+    fn blending_fades_in_and_out() {
+        assert_eq!(blend_weight(0.0, 30.0), 0.0);
+        assert_eq!(blend_weight(15.0, 30.0), 1.0);
+        assert_eq!(blend_weight(30.0, 30.0), 0.0);
+    }
+}

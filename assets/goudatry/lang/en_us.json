@@ -12,5 +12,7 @@
   "item.goudatry.severed_limb": "Severed Limb",
   "subtitles.goudatry.injury.sever": "Limb is severed",
   "subtitles.goudatry.injury.crush": "Limb is crushed off",
-  "item.goudatry.severed_head": "Severed Head"
+  "item.goudatry.severed_head": "Severed Head",
+  "key.goudatry.lock_on": "Lock on",
+  "key.categories.goudatry": "GoudaTry"
 }

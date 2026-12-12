@@ -134,7 +134,7 @@ pub fn tick(host: &mut dyn ClientHost) {
 
 // Panel layout in panel pixels; front-facing, so screen-left is the player's right.
 const PANEL_W: i32 = 68;
-const PANEL_H: i32 = 94;
+const PANEL_H: i32 = 106;
 
 fn rect(r: Region) -> [i32; 4] {
     match r {
@@ -172,7 +172,7 @@ fn width(s: &str) -> i32 {
     s.chars().map(|c| if c == ' ' || c == '!' || c == '.' { 4 } else { 6 }).sum::<i32>() - 1
 }
 
-fn silhouette(body: &Body, x0: i32, y0: i32, out: &mut Vec<GuiDraw>) {
+fn silhouette(body: &Body, food: i32, hunger_effect: bool, x0: i32, y0: i32, out: &mut Vec<GuiDraw>) {
     out.push(fill(x0, y0, x0 + PANEL_W, y0 + PANEL_H, 0xD915_1B23));
     out.push(fill(x0, y0, x0 + PANEL_W, y0 + 1, 0xFF70_8491));
     text(out, "BODY", x0 + 4, y0 + 2, 0xFFE3_EAF0);
@@ -201,6 +201,20 @@ fn silhouette(body: &Body, x0: i32, y0: i32, out: &mut Vec<GuiDraw>) {
     }
     let vital = format!("VITAL {:.0}%", body.vital() * 100.0);
     text(out, &vital, x0 + (PANEL_W - width(&vital)) / 2, y0 + 83, 0xFFE3_EAF0);
+    // Hunger, moved here from the hotbar (stamina has its row): a bar out of 20.
+    text(out, "FOOD", x0 + 4, y0 + 94, 0xFFE3_EAF0);
+    let (bx0, bx1, by0, by1) = (x0 + 30, x0 + PANEL_W - 4, y0 + 95, y0 + 101);
+    out.push(fill(bx0 - 1, by0 - 1, bx1 + 1, by1 + 1, 0xFF10_151A));
+    out.push(fill(bx0, by0, bx1, by1, 0xFF2A_2420));
+    let f = food.clamp(0, 20);
+    let colour = if hunger_effect {
+        0xFF7C_8A3A
+    } else if f <= 6 {
+        0xFFC8_6A2E
+    } else {
+        0xFFD9_A24A
+    };
+    out.push(fill(bx0, by0, bx0 + (bx1 - bx0) * f / 20, by1, colour));
 }
 
 fn vial(blood: f32, shown: f32, tick: i32, x: i32, bottom: i32, out: &mut Vec<GuiDraw>) {
@@ -242,7 +256,7 @@ pub fn health_hud(event: &HealthHudEvent<'_>) -> Option<Vec<GuiDraw>> {
     let (w, h) = (event.wi, event.hi);
     let mut out = Vec::with_capacity(96);
     vanilla_rows(event.inputs, w, h, &mut out);
-    silhouette(&body, 2, h - PANEL_H - 2, &mut out);
+    silhouette(&body, event.inputs.food, event.inputs.hunger, 2, h - PANEL_H - 2, &mut out);
     let shown = c.shown_blood.get_or_insert(body.blood);
     *shown += (body.blood - *shown) * 0.1;
     let shown = *shown;

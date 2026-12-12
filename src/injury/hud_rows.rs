@@ -1,4 +1,4 @@
-//! Vanilla's armour, food and air rows, re-emitted because `health_hud` replaces the whole
+//! Vanilla's armour and air rows, and the stamina bar in food's place, re-emitted because `health_hud` replaces the whole
 //! player-health layout (hearts included) and we draw the body silhouette instead of hearts.
 //! Follows Horizon's `HealthHud::layout` (horizon-client-render/src/hud_layout.rs) minus hearts.
 
@@ -20,7 +20,7 @@ fn wobble(tick: i32, salt: i32, bound: i32) -> i32 {
     ((h >> 16) % bound.max(1) as u32) as i32
 }
 
-/// Armour (left, where the hearts were), food (right) and air (right, above food).
+/// Armour (left, where the hearts were), stamina (right, where food was) and air above it.
 pub fn vanilla_rows(i: &HealthInputs, w: i32, h: i32, out: &mut Vec<GuiDraw>) {
     let (x_left, x_right, y_base) = (w / 2 - 91, w / 2 + 91, h - 39);
     if i.armor > 0 {
@@ -38,25 +38,8 @@ pub fn vanilla_rows(i: &HealthInputs, w: i32, h: i32, out: &mut Vec<GuiDraw>) {
     }
     let mut y_air = y_base - 10;
     if i.vehicle_hearts == 0 {
-        let (empty, half, full) = if i.hunger {
-            ("hud/food_empty_hunger", "hud/food_half_hunger", "hud/food_full_hunger")
-        } else {
-            ("hud/food_empty", "hud/food_half", "hud/food_full")
-        };
-        for n in 0..10 {
-            let mut y = y_base;
-            if i.saturation <= 0.0 && i.tick % (i.food * 3 + 1) == 0 {
-                y += wobble(i.tick, n, 3) - 1;
-            }
-            let x = x_right - n * 8 - 9;
-            out.push(sprite(empty, x, y, 9, 9));
-            if n * 2 + 1 < i.food {
-                out.push(sprite(full, x, y, 9, 9));
-            }
-            if n * 2 + 1 == i.food {
-                out.push(sprite(half, x, y, 9, 9));
-            }
-        }
+        // Stamina takes the food row; hunger is shown in the BODY panel.
+        crate::combat::client::stamina_row(x_right, y_base, i.tick, out);
     } else {
         y_air += 10;
     }

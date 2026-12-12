@@ -108,7 +108,15 @@ The standing rules still hold:
    - breezes and the creaking.
 5. **GoudaTry's own bosses and enemies** move onto the same attack system. This is a later decision.
 
-## Still to decide (before pass 1)
+## Pass 1 decisions (Jack, Dec 12)
 
-- **Double-tapping forward is vanilla's sprint.** Proposal: double-tap forward rolls forward only while locked on, and sprints otherwise. Back, left and right always roll.
-- **Difficulty numbers.** Damage, stamina costs and the parry window get tuned in play. Starting parry window: about 6 ticks for normal attacks and about 4 for fast ones.
+| Question | Answer |
+| --- | --- |
+| Double-tap forward | Rolls forward **only while locked on**; otherwise it is vanilla's sprint. Back, left and right always roll. |
+| Plain zombie moves | **Swipe, slam, grab.** A quick one-arm hooking swipe (blockable, can chain into a second swipe); a slow two-arm overhead slam (heavy poise damage, blunt); a lunging grab (red flash, unblockable, must be dodged). |
+| The rest of the family | **Shared set plus one signature each.** Husk: heavier and slower, and its grab also drains hunger. Drowned: a trident thrust (stab, from range) when holding a trident, and faster in water. Zombie villager: a wild two-arm flailing combo instead of the slam. |
+| When the grab connects | **Hold and bite, mash to break.** It pins you about 1.5 s (no moving or attacking), then bites your neck or shoulder (puncture, bleeding). Tapping movement keys breaks free earlier. |
+| Criticals in pass 1 | **A bonus on any hit.** Your normal attack on a staggered mob does about 2.5x damage with a heavy 3D impact flash and sound, and ends the stagger. |
+| Difficulty numbers | Tuned in play. Starting parry window: about 6 ticks for normal attacks and about 4 for fast ones. |
+
+Pass 1 is built; see [COMBAT_PASS1.md](COMBAT_PASS1.md) for what it does and the numbers it starts from.

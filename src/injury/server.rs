@@ -16,6 +16,7 @@ use super::codec::BODY;
 use super::limbs::{self, SeverFx};
 use super::net::{self, Appearance, AppearanceSync};
 use super::rules::{self, Profile, WeaponKind};
+use crate::combat::contact::{self, Profile as StrikeProfile, StrikeContact, StrikeKind};
 use super::sever;
 use crate::math::*;
 use mod_api::{
@@ -53,6 +54,8 @@ struct Attacker {
     centre: V3,
     is_player: bool,
     weapon: WeaponKind,
+    /// Where a mob without a moveset usually strikes (`combat::contact::profile`).
+    strike: Option<StrikeProfile>,
 }
 
 /// What `living_incoming_damage` saw of the hit that `living_damage_pre` is about to size.
@@ -148,6 +151,9 @@ pub fn on_projectile_impact(host: &dyn mod_api::Host, event: &ProjectileImpactEv
 /// mirror, so vanilla never kills by itself (`InjuryService.routeFinalDamage`).
 pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     let id = event.entity as u32;
+    // The combat system's swept contact for this hit, if it made one (taken even when unused,
+    // so it never lingers for a later hit).
+    let strike = contact::take(id);
     let mut guard = server();
     let s = &mut *guard;
     if s.lethal.contains(&id) {
@@ -188,7 +194,7 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
 
     let (hit_at, strategy) = if profile == Profile::Contact {
         let jitter = s.rng().range(-0.18, 0.18);
-        localize(&pc, feet, missing, dtype, direct_living, attacker, projectile, source_pos, jitter)
+        localize(&pc, feet, missing, dtype, direct_living, attacker, strike, projectile, source_pos, jitter)
     } else {
         (None, "none")
     };
@@ -199,9 +205,24 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
         Profile::Head => Some(Region::Head),
         Profile::LowerLegs | Profile::Distributed => None,
     };
-    let weapon = if direct_living { attacker.map_or(WeaponKind::None, |a| a.weapon) } else { WeaponKind::None };
+    let mut weapon = if direct_living { attacker.map_or(WeaponKind::None, |a| a.weapon) } else { WeaponKind::None };
+    // A strike's own kind says what it was: a swipe's claws or edge cut, a thrust or bite
+    // punctures, a slam bruises.
+    let strike_kind = if direct_living && profile == Profile::Contact {
+        strike.map(|c| c.kind).or_else(|| attacker.and_then(|a| a.strike).map(|p| p.kind))
+    } else {
+        None
+    };
+    match strike_kind {
+        Some(StrikeKind::Cut | StrikeKind::Stab) if weapon == WeaponKind::None || strike.is_some() => weapon = WeaponKind::Sharp,
+        Some(StrikeKind::Blunt) if strike.is_some() && weapon != WeaponKind::Sharp => weapon = WeaponKind::Blunt,
+        _ => {}
+    }
     let impact = rules::impact(dtype, profile, weapon);
-    let mark = rules::mark_kind(dtype, impact);
+    let mut mark = rules::mark_kind(dtype, impact);
+    if strike_kind == Some(StrikeKind::Stab) && mark == Some(MarkKind::Slash) {
+        mark = Some(MarkKind::Puncture);
+    }
     let coverage = match (profile, struck) {
         (Profile::Contact | Profile::Head, Some(r)) => rules::coverage(r, pc.worn),
         _ => 0.0,
@@ -328,6 +349,7 @@ fn localize(
     dtype: &str,
     direct_living: bool,
     attacker: Option<Attacker>,
+    strike: Option<StrikeContact>,
     projectile: Option<(V3, V3)>,
     source_pos: Option<V3>,
     jitter: f64,
@@ -348,7 +370,27 @@ fn localize(
         return (None, "projectile-no-trace");
     }
     if direct_living {
+        // A combat move's swept contact: the point its arc met the body, along the blow.
+        if let Some(c) = strike {
+            let d = norm(c.dir);
+            if let Some(hit) = frame.raycast_site(sub(c.point, scale(d, 1.2)), add(c.point, scale(d, 1.2)), missing) {
+                return (Some(hit), "strike-contact");
+            }
+        }
         if let Some(a) = attacker {
+            if let (false, Some(p)) = (a.is_player, a.strike) {
+                // A mob's usual strike: at its height on the body, from its right or left, from
+                // above or below.
+                let h = (p.height * pc.size[1] + jitter * 0.5).clamp(0.08 * pc.size[1], 0.95 * pc.size[1]);
+                let aim = frame.axis_point(h);
+                let f = norm([a.look[0], 0.0, a.look[2]]);
+                let right = [-f[2], 0.0, f[0]];
+                let from = add(add(a.centre, scale(right, p.side * 0.6)), [0.0, p.down * 0.6, 0.0]);
+                let through = add(aim, sub(aim, from));
+                if let Some(hit) = frame.raycast_site(from, through, missing) {
+                    return (Some(hit), "mob-strike-profile");
+                }
+            }
             if a.is_player {
                 return (frame.raycast_site(a.eye, add(a.eye, scale(norm(a.look), 8.0)), missing), "player-look-ray");
             }
@@ -505,6 +547,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     centre: scale(add(bbox[0], bbox[1]), 0.5),
                     is_player: player_ids.contains(&e.id()),
                     weapon: weapon_of(&*host, living),
+                    strike: e.kind(&*host).and_then(|k| contact::profile(&k.id(&*host))),
                 },
             );
         }
