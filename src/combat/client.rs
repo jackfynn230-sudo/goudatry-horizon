@@ -197,9 +197,45 @@ pub fn aim_point(host: &dyn Host, e: EntityRef) -> Option<V3> {
     Some([(b[0][0] + b[1][0]) / 2.0, b[0][1] + (b[1][1] - b[0][1]) * 0.66, (b[0][2] + b[1][2]) / 2.0])
 }
 
+/// A creature worth locking on to. On a client `host.living` answers only for the local
+/// player, so this goes by type (enemies, animals, players and the other living neutrals) and
+/// trusts health only where it is known; a dead mob drops from the list when its body goes.
 fn alive(host: &dyn Host, e: EntityRef) -> bool {
-    host.living(e).and_then(|l| l.health(host)).is_some_and(|h| h > 0.0)
+    if let Some(h) = host.living(e).and_then(|l| l.health(host)) {
+        return h > 0.0;
+    }
+    let Some(kind) = e.kind(host).map(|k| k.id(host)) else { return false };
+    host.entity_type_is_enemy(&kind)
+        || host.entity_type_is_animal(&kind)
+        || super::server::is_hostile(&kind)
+        || LIVING_NEUTRALS.contains(&kind.as_str())
 }
+
+/// Living kinds that are neither enemies nor animals.
+const LIVING_NEUTRALS: &[&str] = &[
+    "minecraft:player",
+    "minecraft:villager",
+    "minecraft:wandering_trader",
+    "minecraft:iron_golem",
+    "minecraft:snow_golem",
+    "minecraft:copper_golem",
+    "minecraft:allay",
+    "minecraft:bat",
+    "minecraft:squid",
+    "minecraft:glow_squid",
+    "minecraft:dolphin",
+    "minecraft:cod",
+    "minecraft:salmon",
+    "minecraft:tropical_fish",
+    "minecraft:pufferfish",
+    "minecraft:tadpole",
+    "minecraft:axolotl",
+    "minecraft:piglin",
+    "minecraft:piglin_brute",
+    "minecraft:enderman",
+    "minecraft:zombified_piglin",
+    "minecraft:mannequin",
+];
 
 // ---- tick ---------------------------------------------------------------------------------------
 

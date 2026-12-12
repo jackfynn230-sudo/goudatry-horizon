@@ -404,6 +404,10 @@ impl Family {
     pub fn slowness(self) -> f32 {
         if self == Family::Husk { 1.15 } else { 1.0 }
     }
+    /// How big vanilla draws it (`HuskRenderer` draws husks at 1.0625).
+    pub fn render_scale(self) -> f64 {
+        if self == Family::Husk { 1.0625 } else { 1.0 }
+    }
     pub fn damage(self) -> f32 {
         if self == Family::Husk { 1.15 } else { 1.0 }
     }

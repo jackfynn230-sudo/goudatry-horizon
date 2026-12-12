@@ -11,7 +11,7 @@ use super::net;
 use crate::injury::bodymesh;
 use crate::math::*;
 use mod_api::{
-    ClientHost, EquipmentRenderPart, EquipmentRenderSlot, Hand, HumanoidPart, ItemDisplayContext, ModelPart, ModelPolygon,
+    ClientHost, EquipmentRenderPart, EquipmentRenderSlot, HumanoidPart, Identifier, ItemDisplayContext, ItemStack, ModelPart, ModelPolygon,
     PartPose, RenderLivingPostEvent, RenderLivingPreEvent, RenderWornEquipmentEvent, SubmitCustomGeometryEvent, WorldDepth,
     WorldQuad,
 };
@@ -28,6 +28,8 @@ type Piece = (Vec<ModelPolygon>, PartPose);
 /// A family model, split at its elbows and knees once.
 #[derive(Clone)]
 struct Baked {
+    /// The head with its children (hat, nose), as baked.
+    head: ModelPart,
     body: Piece,
     arms: [Piece; 2],
     legs: [Piece; 2],
@@ -60,6 +62,7 @@ fn baked(host: &dyn ClientHost, layer: &'static str) -> Option<Baked> {
                 Some((polys, p.initial_pose()))
             };
             Some(Baked {
+                head: root.get_child("head")?.clone(),
                 body: piece("body", None)?,
                 arms: [piece("right_arm", Some(anim::ELBOW as f32))?, piece("left_arm", Some(anim::ELBOW as f32))?],
                 legs: [piece("right_leg", Some(6.0))?, piece("left_leg", Some(6.0))?],
@@ -91,7 +94,16 @@ pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) {
     if drawn(host, m.id, m.kind, m.baby).is_none() {
         return;
     }
-    for p in [HumanoidPart::Body, HumanoidPart::RightArm, HumanoidPart::LeftArm, HumanoidPart::RightLeg, HumanoidPart::LeftLeg] {
+    // The head too: redrawn on the leaning, turned body so it stays on the neck.
+    for p in [
+        HumanoidPart::Head,
+        HumanoidPart::Hat,
+        HumanoidPart::Body,
+        HumanoidPart::RightArm,
+        HumanoidPart::LeftArm,
+        HumanoidPart::RightLeg,
+        HumanoidPart::LeftLeg,
+    ] {
         e.hidden.hide(p);
     }
 }
@@ -166,9 +178,27 @@ pub fn living_post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
     let turn = wrap(facing - m.body_yaw).clamp(-60.0, 60.0);
     draw.rotate_about([0.0, 1.0, 0.0], -turn, [0.0; 3]);
     draw.scale([1.0, -1.0, -1.0]);
+    // As big as vanilla draws it (a husk is bigger), or the redrawn body and vanilla's head part.
+    let size = family.render_scale() as f32;
+    draw.scale([size; 3]);
     draw.translate([0.0, -1.501, 0.0]);
 
     let mut children: Vec<(String, ModelPart)> = Vec::new();
+    // The head on the neck: it leans with the body and, mid-move, looks where the move goes
+    // (the body is already turned there); its own look pitch is kept.
+    let mut head = model.head.clone();
+    let hv = vanilla(HumanoidPart::Head).unwrap_or(head.initial_pose());
+    let hb = head.initial_pose();
+    head.load_pose(PartPose::offset_and_rotation(
+        hb.x,
+        hb.y,
+        hb.z,
+        hv.x_rot + pose.lean * w,
+        lerp(hv.y_rot, pose.twist * 0.6, w),
+        lerp(hv.z_rot, 0.0, w),
+    ));
+    head.set_initial_pose(head.store_pose());
+    children.push(("head".into(), head));
     let (bp, bpose) = &model.body;
     let body = part_pose(*bpose, vanilla(HumanoidPart::Body), [pose.lean, pose.twist, 0.0], None, w);
     children.push(("body".into(), ModelPart::new(bp.clone(), Vec::new(), body)));
@@ -194,8 +224,13 @@ pub fn living_post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
     draw.model_part(&root, family.texture(), tint);
 
     // The held item, at the bent right hand (as `ItemInHandLayer` holds it, plus the elbow).
-    let stack = host.entity(m.id).and_then(|en| host.living(en)).and_then(|l| l.hand_item(host, Hand::Main));
-    if let Some(stack) = stack.filter(|s| s.count() > 0) {
+    // From the move's packet: a client reads no other mob's hands.
+    let stack = (!seen.mv.held.is_empty())
+        .then(|| Identifier::parse(&seen.mv.held).ok())
+        .flatten()
+        .and_then(|id| host.item_key(&id))
+        .map(ItemStack::of);
+    if let Some(stack) = stack {
         let pp = arm_pose(&pose, true, model.arms[0].1, vanilla(HumanoidPart::RightArm), w);
         draw.push();
         draw.translate([pp.x / 16.0, pp.y / 16.0, pp.z / 16.0]);
@@ -304,12 +339,13 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         let mv = moves::get(mv_id);
         let t = ((now - seen.mv.started) as f32 + partial) / seen.mv.stretch.max(0.1);
         let en = host.entity(id);
-        let baby = en.and_then(|en| host.living(en)).and_then(|l| l.baby(host)).unwrap_or(false);
+        let kind = en.and_then(|en| en.kind(host)).map(|k| k.id(host)).unwrap_or_default();
+        // Babies aren't redrawn (and a client can't read another mob's age), so this is a grown one.
+        let size = Family::of(&kind).map_or(1.0, Family::render_scale);
         let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * partial;
-        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: if baby { 0.5 } else { 1.0 } };
+        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size };
         let blade = f64::from(seen.mv.blade);
         let reach = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
-        let kind = en.and_then(|en| en.kind(host)).map(|k| k.id(host)).unwrap_or_default();
         let glow = if mv.unblockable { UNBLOCKABLE } else { Family::of(&kind).map_or(0xFF_FFFF, |f| f.glow()) };
 
         // The unblockable warning: a red diamond over the head through the wind-up's end.

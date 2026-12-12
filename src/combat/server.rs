@@ -652,6 +652,7 @@ pub fn tick(host: &mut dyn ServerHost) {
         baby: bool,
         blade: f32,
         sharp: bool,
+        held: String,
         attack: f32,
         armor: f64,
         level: Option<mod_api::LevelRef>,
@@ -710,6 +711,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     alive.then(|| e.position(&*host).map(|p| (e.id(), p))).flatten()
                 }),
                 wet: entity.is_in_water(&*host).unwrap_or(false),
+                held: held.clone().unwrap_or_default(),
                 trident: held.as_deref() == Some("minecraft:trident"),
             },
         );
@@ -790,7 +792,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     a.aim = Some(tpos);
                 }
             }
-            let scale_ = if sn.baby { 0.5 } else { 1.0 };
+            let scale_ = if sn.baby { 0.5 } else { family.map_or(1.0, Family::render_scale) };
             let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_ };
             let eye = add(sn.pos, [0.0, 1.6 * scale_, 0.0]);
             // Cues: the growl as the wind-up starts, a bell for an unblockable one, the whoosh.
@@ -962,6 +964,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     facing: a.facing,
                     blade: a.blade.unwrap_or(sn.blade),
                     stretch: a.stretch,
+                    held: sn.held.clone(),
                 },
                 None => MobMove { entity: id as i32, ..MobMove::default() },
             };

@@ -35,6 +35,9 @@ pub struct MobMove {
     pub blade: f32,
     /// The move's timeline stretch (a husk is slower, a drowned in water faster).
     pub stretch: f32,
+    /// The item id in its main hand, "" for none: a client can't read another mob's hands, and
+    /// the redrawn arm hides vanilla's held item.
+    pub held: String,
 }
 
 /// Server -> nearby players: moves that started or stopped.

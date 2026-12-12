@@ -228,6 +228,24 @@ Jack's first play-test, and what each problem turned out to be:
   `injury::visuals`; see `PHASE_VISUALS.md`.
 - **Fist blood stayed on one face.** Also fixed in `injury::visuals`; see `PHASE_VISUALS.md`.
 
+## Play-test 2 fixes (Dec 12)
+
+- **Lock-on found nothing.** On a client, `host.living` answers only for the local player. So
+  every other mob failed the "alive" check. Lock-on now goes by type: enemies, animals, players
+  and the living neutrals. It trusts health only where health is readable.
+- **A husk's head came off its body mid-move.** Vanilla draws husks at 1.0625 scale, and the
+  redraw was at zombie size, so vanilla's head floated above our body. Three changes:
+  - the redraw now uses `Family::render_scale`;
+  - the server's arcs and the client's trails use it too, so a husk's hits match its size;
+  - the head and hat are now hidden and redrawn on the body. They lean with it and look where
+    the move goes, while keeping vanilla's look pitch.
+- **Held weapons vanished mid-move.** This was found while fixing the above. A client can't read
+  another mob's hands, so the server now sends the held item's id in `MobMove.held`.
+- **Known limit:** a helmet is still drawn by vanilla at vanilla's head pose. Mid-move it can sit
+  slightly off the redrawn head.
+- **Roll animation:** not part of pass 1. The roll is a dash with i-frames; roll and guard poses
+  belong to pass 3 (player movesets).
+
 ## Checks run
 
 - `cargo check` and `cargo test --lib` pass on the Dec 6 SDK: 56 tests (54 at first build; the play-test fixes added the reach and fist-blood tests).
