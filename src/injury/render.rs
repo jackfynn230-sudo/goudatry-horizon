@@ -458,10 +458,10 @@ fn decay_tint(age_ticks: i64) -> u32 {
     }
 }
 
-/// A limb's skin shell (`limbs.rs`): cancel the mannequin and draw the limb lying where its item
+/// A limb's skin shell (`limbs.rs`): cancel the stand-in and draw the limb lying where its item
 /// is, in the owner's skin, tumbling for its first second in the air.
 pub fn living_pre(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
-    if event.entity.kind != "minecraft:mannequin" {
+    if !matches!(event.entity.kind, "minecraft:mannequin" | "minecraft:armor_stand") {
         return Flow::Continue;
     }
     let Some(tag) = event.entity.custom_name.and_then(limbs::ShellTag::parse) else { return Flow::Continue };
@@ -470,19 +470,39 @@ pub fn living_pre(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -
         host.local_player().map(|p| p.uuid()) == Some(tag.owner)
     };
     let (sprite, slim) = skin_sprite(host, id, local, &tag.hash);
-    // The shell rides its item a little above or below it: lie at the item's own feet.
-    let dy = host
-        .entity(id)
-        .and_then(|e| Some(e.vehicle(host)?.position(host)?[1] - e.position(host)?[1]))
-        .filter(|d| d.abs() < 2.0)
-        .unwrap_or(0.0) as f32;
+    // The shell is moved to its item every server tick and trails it a little on the client:
+    // draw at the item itself, the nearest limb carrier, when one is in reach.
+    let offset: [f32; 3] = {
+        let shell_at = host.entity(id).and_then(|e| e.position(host));
+        let carriers: Vec<u32> = client().carriers.iter().map(|v| v.entity as u32).collect();
+        shell_at
+            .and_then(|at| {
+                carriers
+                    .iter()
+                    .filter_map(|&c| host.entity(c).and_then(|e| e.position(host)))
+                    .map(|p| [p[0] - at[0], p[1] - at[1], p[2] - at[2]])
+                    .filter(|d| d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 4.0)
+                    .min_by(|a, b| {
+                        let n = |d: &[f64; 3]| d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                        n(a).total_cmp(&n(b))
+                    })
+            })
+            .map_or([0.0; 3], |d| [d[0] as f32, d[1] as f32, d[2] as f32])
+    };
+    client().shell_draws += 1;
+    let body_yaw = event.entity.body_yaw;
     let draw = &mut *event.draw;
     let tint = decay_tint(draw.game_time() - tag.severed_at);
     let (_, size, _, _) = limb_box(tag.region, slim);
     let age = event.entity.age;
     draw.push();
+    // The draw is turned with the stand-in's body: turn back to the world's axes to move to the
+    // item, then lie at a turn of the limb's own (from its id) so limbs don't all line up.
+    draw.rotate_about([0.0, 1.0, 0.0], body_yaw, [0.0; 3]);
+    draw.translate(offset);
+    draw.rotate_about([0.0, 1.0, 0.0], (id.wrapping_mul(2_654_435_761) % 360) as f32, [0.0; 3]);
     // Half the limb's thickness (4 texels) and its outer layer above the ground.
-    draw.translate([0.0, dy + 0.145, 0.0]);
+    draw.translate([0.0, 0.145, 0.0]);
     if age < 20.0 {
         // End over end, two turns, landing flat.
         draw.rotate_about([1.0, 0.0, 0.0], age * 36.0, [0.0; 3]);

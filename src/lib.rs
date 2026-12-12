@@ -98,8 +98,8 @@ impl Hooks for GoudaTry {
     fn entity_join_level(&self, _host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == "minecraft:item" {
             injury::limbs::on_entity_join(event.entity);
-        } else if event.kind == "minecraft:mannequin" {
-            injury::limbs::on_mannequin_join(event.entity);
+        } else if event.kind == "minecraft:mannequin" || event.kind == "minecraft:armor_stand" {
+            injury::limbs::on_shell_join(event.entity);
         }
         Flow::Continue
     }

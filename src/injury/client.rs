@@ -28,6 +28,8 @@ pub struct Client {
     /// Stump pieces and vanilla player models, baked once.
     pub pieces: HashMap<String, ModelPart>,
     pub vanilla: HashMap<String, ModelPart>,
+    /// Severed limbs drawn through their skin shells, for `/injury diagnostics`.
+    pub shell_draws: u64,
 }
 
 pub fn on_appearance(players: Vec<Appearance>) {

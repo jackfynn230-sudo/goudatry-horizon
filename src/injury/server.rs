@@ -92,6 +92,10 @@ pub struct Server {
     /// Players whose fatal blow took the head, by body epoch: the head drops if they die.
     pub pending_behead: HashMap<u128, u64>,
     last_appearance: HashMap<u32, Appearance>,
+    /// Each player's stance drop (milli-blocks) last tick, to notice a change.
+    stance: HashMap<u128, u16>,
+    /// Players whose box was nudged last tick (`refresh_size`), to un-nudge.
+    bumped: Vec<EntityRef>,
     rng: Option<Rng>,
     tick: u64,
 }
@@ -398,6 +402,7 @@ pub fn unload_body(host: &mut dyn ServerHost, uuid: u128) {
         let mut s = server();
         s.players.retain(|_, p| p.uuid != uuid);
         s.applied.remove(&uuid);
+        s.stance.remove(&uuid);
         s.dirty.remove(&uuid);
         s.pending_death.remove(&uuid);
         s.pending_behead.remove(&uuid);
@@ -520,6 +525,8 @@ pub fn tick(host: &mut dyn ServerHost) {
     let mut exhaustion: Vec<(PlayerRef, f32)> = Vec::new();
     let mut modifiers: Vec<(EntityRef, Impairment, Option<Impairment>)> = Vec::new();
     let mut no_sprint: Vec<EntityRef> = Vec::new();
+    let mut bumps: Vec<EntityRef> = Vec::new();
+    let unbumps: Vec<EntityRef>;
     let mut syncs: Vec<(u128, Body)> = Vec::new();
     let fx: Vec<Fx>;
     let severs: Vec<SeverFx>;
@@ -603,6 +610,11 @@ pub fn tick(host: &mut dyn ServerHost) {
                 modifiers.push((sn.player.entity(), imp, old));
                 s.applied.insert(uuid, imp);
             }
+            let drop = (body.stance_drop() * 1000.0).round() as u16;
+            // Also on first sight with a stance: a player who logs in legless got vanilla's box.
+            if s.stance.insert(uuid, drop).map_or(drop != 0, |d| d != drop) {
+                bumps.push(sn.player.entity());
+            }
             s.players.insert(sn.player.entity().id(), info);
         }
         for uuid in std::mem::take(&mut s.dirty) {
@@ -610,6 +622,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 syncs.push((uuid, b.clone()));
             }
         }
+        unbumps = std::mem::replace(&mut s.bumped, bumps.clone());
         fx = std::mem::take(&mut s.fx);
         severs = std::mem::take(&mut s.severs);
         for (&uuid, b) in &s.bodies {
@@ -655,6 +668,12 @@ pub fn tick(host: &mut dyn ServerHost) {
     }
     for (entity, imp, old) in modifiers {
         apply_modifiers(host, entity, imp, old);
+    }
+    for entity in unbumps {
+        refresh_size(host, entity, false);
+    }
+    for entity in bumps {
+        refresh_size(host, entity, true);
     }
     for entity in no_sprint {
         if let Some(l) = host.living(entity) {
@@ -746,6 +765,21 @@ const MODIFIERS: [(&str, &str); 5] = [
     ("minecraft:attack_damage", "goudatry:injury_blood_weakness"),
 ];
 
+const SIZE_NUDGE: &str = "goudatry:injury_stance_refresh";
+
+/// The box only changes when the game asks `entity_size` again (a pose or scale change), so a
+/// stance change (a cut, `/injury reset`, death) nudges `minecraft:scale` by a hair for one tick:
+/// adding the nudge asks on both sides, and taking it off next tick asks again, by when the
+/// client has the new body too.
+fn refresh_size(host: &mut dyn ServerHost, entity: EntityRef, on: bool) {
+    let (Some(living), Ok(id)) = (host.living(entity), Identifier::parse(SIZE_NUDGE)) else { return };
+    living.remove_attribute_modifier(host, "minecraft:scale", &id);
+    if on {
+        let m = AttributeModifier::new(id, 1.0e-4, AttributeOperation::AddMultipliedTotal);
+        living.add_attribute_modifier(host, "minecraft:scale", m, ModifierLifetime::Transient);
+    }
+}
+
 fn apply_modifiers(host: &mut dyn ServerHost, entity: EntityRef, imp: Impairment, old: Option<Impairment>) {
     let Some(living) = host.living(entity) else { return };
     let amounts = [imp.speed, imp.jump, imp.attack_speed, imp.mining, imp.attack_damage];
@@ -759,6 +793,22 @@ fn apply_modifiers(host: &mut dyn ServerHost, entity: EntityRef, imp: Impairment
         if amounts[i].abs() > 1e-6 {
             let m = AttributeModifier::new(id, amounts[i], AttributeOperation::AddMultipliedTotal);
             living.add_attribute_modifier(host, attribute, m, ModifierLifetime::Transient);
+        }
+    }
+}
+
+/// The effects a faint or concussion daze puts on (ambient, particles hidden).
+const DAZE: [(&str, i32); 3] = [("minecraft:nausea", 0), ("minecraft:slowness", 3), ("minecraft:mining_fatigue", 2)];
+
+/// `/injury reset`: take off a daze we put on, leaving the same effects from anything else
+/// (a potion, a guardian) alone.
+pub fn clear_daze(host: &mut dyn ServerHost, entity: EntityRef) {
+    let Some(living) = host.living(entity) else { return };
+    let Some(effects) = living.effects(&*host) else { return };
+    for (id, amp) in DAZE {
+        let Some(key) = host.effect_key(id) else { continue };
+        if effects.iter().any(|e| e.id == key && e.amplifier == amp && e.ambient && !e.visible) {
+            living.remove_effect(host, key);
         }
     }
 }
@@ -778,7 +828,7 @@ fn run_fx(host: &mut dyn ServerHost, f: Fx) {
         Fx::Daze { uuid, ticks } => {
             let Some(p) = host.player(uuid) else { return };
             let Some(living) = host.living(p.entity()) else { return };
-            for (id, amp) in [("minecraft:nausea", 0), ("minecraft:slowness", 3), ("minecraft:mining_fatigue", 2)] {
+            for (id, amp) in DAZE {
                 if let Some(key) = host.effect_key(id) {
                     living.add_effect(host, &ActiveEffect::new(key, ticks, amp, true, false, true));
                 }

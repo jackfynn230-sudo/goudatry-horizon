@@ -83,14 +83,35 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
     let max_hp = host.living(target.entity()).and_then(|l| l.max_health(&*host)).unwrap_or(20.0);
     let lines = match lits.get(1).copied() {
         Some("diagnostics") => {
-            let s = server();
-            match s.bodies.get(&uuid) {
-                Some(b) => diagnostics(b, max_hp),
-                None => vec!["No body loaded for that player.".into()],
+            let mut lines = {
+                let s = server();
+                match s.bodies.get(&uuid) {
+                    Some(b) => {
+                        let mut l = diagnostics(b, max_hp);
+                        l.push(format!("Stance drop {:.3} blocks", b.stance_drop()));
+                        l
+                    }
+                    None => vec!["No body loaded for that player.".into()],
+                }
+            };
+            if let Some(bb) = target.entity().bounding_box(&*host) {
+                lines.push(format!("Server box {:.2} x {:.2}", bb[1][0] - bb[0][0], bb[1][1] - bb[0][1]));
             }
+            let (limbs, shelled, st) = super::limbs::stats();
+            // In single player the client shares this mod's state; on a server this stays 0.
+            let draws = super::client::client().shell_draws;
+            lines.push(format!(
+                "Limb shells: {shelled}/{limbs} limbs shelled | made {} mannequins, {} armour stands, {} failed | drawn {draws} frames here",
+                st.mannequins, st.armor_stands, st.failed
+            ));
+            lines
         }
         Some("reset") => {
+            // The body (limbs, wounds, blood, bandages) and with it, from the next tick, the
+            // penalties, stance and box, stumps, hidden armour and the HUD; plus our daze effects
+            // and full health. Limbs already lying around belong to the old body and are retired.
             fresh_body(uuid);
+            super::server::clear_daze(host, target.entity());
             if let Some(l) = host.living(target.entity()) {
                 l.set_health(host, max_hp);
             }
