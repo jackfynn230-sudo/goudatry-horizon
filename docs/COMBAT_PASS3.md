@@ -151,6 +151,20 @@ keep the drowned's pitch.
   - Chained hits go straight from one hit into the next (`MobMove::chain`) without easing back
     through standing.
 
+## Play-test 3 fixes (Dec 12)
+- **Thrust blade above the arm.**
+  - **Cause:** the held sprite was turned about the arcs' grip, but the sprite's handle sits
+    1.5 texels further up the arm, at `anim::HANDLE` [-1, 8.5, -0.3]. That point was worked out
+    from `item/handheld`'s third-person transform under `ItemInHandLayer`.
+  - **Fix:** every turn (tilt, edge roll, wrist) now pivots there, so the blade comes straight out
+    of the fist.
+- **Rolls tore the legs off the torso.**
+  - **Cause:** a pose's lean only turned the torso about the neck, as vanilla's mob models do,
+    so the roll's tuck (lean 0.7) put the torso's bottom 8 texels from the hips.
+  - **Fix:** for players, the lean now tips the whole upper body (head, shoulders, arms, weapon)
+    about the hips (`Frame::upper`). This applies in the rig, the held weapon and the server's
+    arcs.
+
 ## Files
 - `src/combat/pmoves.rs`: the classes, the moves, the start rules and the tuning constants.
 - `src/combat/pswing.rs`: the server's swings, declared in `server.rs` as a child module. It
