@@ -4,7 +4,7 @@ The design is [COMBAT_DESIGN.md](COMBAT_DESIGN.md); Jack's pass 1 answers are in
 decisions" table. This page records what pass 1 built, the numbers it starts from, and what it
 leaves for later. The play-test steps are in [PLAYTEST_COMBAT1.md](PLAYTEST_COMBAT1.md).
 
-Build: GTmod `NATIVE_PENDING` (Dec 12). Not play-tested yet.
+Build: GTmod `native-11cd443-b784a2f0728f` (Dec 12). Not play-tested yet.
 
 ## Files
 
