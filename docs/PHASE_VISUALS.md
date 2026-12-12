@@ -17,6 +17,19 @@ file and line references. Built into GTmod as `native-11cd443-7f22165600af` (Dec
   - everything works on servers and with shader packs;
   - effects are 3D meshes, never vanilla particles or sprites.
 
+## Jack's first play-test (Dec 12) and what changed
+
+- **"The torso is lifted from the legs."** Any redrawn part came out about 6% too big and sat
+  1–1.5 texels high. Vanilla draws players at 15/16 size (`AvatarRenderer.scale`), but the
+  post-draw frame is unscaled, at the feet. Fix: `render::PLAYER_SCALE` (0.9375) now applies to
+  the redrawn parts, the Phase 2 stumps and legless body, and limbs held in a player's hand. Limbs
+  on the ground and in your first-person hand are not player frames and are unchanged. The blood
+  beside the arms is the cut's splash on the torso's sides, as intended.
+- **"The broken arm shows blood and bones for a split second, then just the floppy arm."** The Java
+  shows the wreck only under 2%, and natural healing at full food adds about 5% a heal, so it
+  vanished at once. Now the wreck shows while a broken, unsplinted limb is under 25%
+  (`limp::WRECK_CLEARS`), and it hangs limp at the same time.
+
 ## How it works
 
 ### Server (`body.rs`, `stains.rs`, `server.rs`, `codec.rs`)
@@ -70,7 +83,7 @@ Stains wash off:
 - a bleeding trail down the side faces, which grows and resets;
 - the overlay shell, and a stain shell. The stain shell sits over armour where armour is worn: grow 1.06, or 0.56 for leggings.
 
-**Wrecked limbs** (broken, under 2%, not splinted) get:
+**Wrecked limbs** (broken, under 25%, not splinted; the Java used 2%) get:
 - a dithered blood film;
 - torn flesh cells;
 - three bone splinters.

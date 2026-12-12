@@ -19,6 +19,8 @@ use mod_api::{
 
 const STUMP_SHEET: &str = "goudatry:entity/injury/stump";
 const FALLBACK_SKIN: &str = "goudatry:entity/injury/skin_fallback";
+/// The size vanilla draws a player model at.
+pub const PLAYER_SCALE: f32 = 0.9375;
 const WHITE: u32 = 0xFF_FFFF;
 
 /// What a draw needs to know about one player.
@@ -378,6 +380,8 @@ pub fn player_post(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>)
     draw.push();
     // The model's own frame: +y down, front towards -z, feet 24 texels down.
     draw.scale([1.0, -1.0, -1.0]);
+    // Vanilla draws players at 15/16 size (`AvatarRenderer.scale`); this frame is at the feet, unscaled.
+    draw.scale([PLAYER_SCALE; 3]);
     draw.translate([0.0, -1.501 + look.drop, 0.0]);
 
     if look.lowered() {
@@ -425,6 +429,7 @@ fn held_in_hands(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
         let draw = &mut *event.draw;
         draw.push();
         draw.scale([1.0, -1.0, -1.0]);
+        draw.scale([PLAYER_SCALE; 3]);
         draw.translate([0.0, -1.501 + drop, 0.0]);
         // The arm's own pose (`ModelPart.translateAndRotate`: offset, then z, y, x turns).
         draw.translate([pose.x / 16.0, pose.y / 16.0, pose.z / 16.0]);

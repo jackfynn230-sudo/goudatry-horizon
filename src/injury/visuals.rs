@@ -15,6 +15,7 @@ use super::codec::BODY;
 use super::limp::{self, Hang, Limb, Sim};
 use super::marks::{self, Patch, Stage};
 use super::paint::{self, FaceMap, Faces};
+use super::render::PLAYER_SCALE;
 use super::site::{self, Face, hash01, noise};
 use mod_api::{
     BlockEntityDrawContext, ClientHost, CubeDeformation, CubeListBuilder, EquipmentSlot, Holder, HumanoidPart, Identifier,
@@ -746,6 +747,8 @@ pub fn player_post(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>)
     let time = draw.game_time();
     draw.push();
     draw.scale([1.0, -1.0, -1.0]);
+    // Vanilla draws players at 15/16 size (`AvatarRenderer.scale`); this frame is at the feet, unscaled.
+    draw.scale([PLAYER_SCALE; 3]);
     draw.translate([0.0, -1.501 + drop, 0.0]);
     for part in worn_parts {
         let (base, outer) = part.humanoid();

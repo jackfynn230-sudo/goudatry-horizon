@@ -44,11 +44,12 @@ crashes, send these files:
 
 ## 3. Limp and wrecked limbs
 
-- [ ] `/injury break left_upper_arm`. The arm is **wrecked**:
+- [ ] Every injured part lines up exactly with the rest of the body: nothing lifted or oversized.
+- [ ] `/injury break left_upper_arm`. The arm is **wrecked** and stays so until it mends past 25%:
   - [ ] a wet dark blood film;
   - [ ] torn flesh;
   - [ ] three bone splinters sticking out.
-- [ ] Splint it (or let it mend a little). Now it **hangs limp** from the shoulder:
+- [ ] It **hangs limp** from the shoulder while wrecked, and still does once splinted:
   - [ ] walking makes it swing;
   - [ ] stopping and turning make it sway;
   - [ ] the elbow bends loosely.

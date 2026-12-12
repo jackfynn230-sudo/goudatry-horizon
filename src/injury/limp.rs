@@ -48,9 +48,15 @@ pub fn support(body: &Body, r: Region) -> f32 {
     (s * 15.0).round() / 15.0
 }
 
-/// A part hanging by a tendon: broken, under 2% and not splinted (`WreckedLimbLayer`).
+/// How mended a wrecked part must be before its torn flesh and splinters stop showing.
+pub const WRECK_CLEARS: f32 = 0.25;
+
+/// A destroyed limb: broken, under 25% and not splinted. The Java showed it only under 2%
+/// (`WreckedLimbLayer`), but natural healing lifts a part past that within a second, so the gore
+/// flashed and vanished (Jack's play-test, Dec 12). It now stays while the limb is badly broken,
+/// and hangs limp at the same time.
 pub fn wrecked(body: &Body, r: Region) -> bool {
-    !body.missing(r) && body.is_broken(r) && !body.r(r).wound.splinted && support(body, r) <= 0.001
+    !body.missing(r) && body.is_broken(r) && !body.r(r).wound.splinted && body.integrity(r) < WRECK_CLEARS
 }
 
 #[derive(Clone, Copy, Default, Debug)]
