@@ -3,6 +3,7 @@
 
 mod injury;
 mod math;
+mod terrain;
 
 use injury::items::{BANDAGE, SPLINT, Supply};
 use mod_api::{
@@ -36,6 +37,7 @@ impl Hooks for GoudaTry {
         r.item_part(bandage, Supply::Bandage);
         let splint = r.item_key(SPLINT);
         r.item_part(splint, Supply::Splint);
+        terrain::register(r);
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
