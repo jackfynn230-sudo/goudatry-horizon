@@ -3,6 +3,12 @@
 Status: design agreed with Jack on Dec 12. Nothing is built yet. The code will live in
 `src/combat/`.
 
+**Order (Jack, Dec 12):**
+1. Finish the injury visuals re-test.
+2. Combat pass 1.
+3. Injury Phase 3 (knockout and ragdoll), built on poise.
+4. Then alternate combat passes with the injury phases combat doesn't touch: medical, regrowth, and the rest of realism.
+
 ## Jack's decisions (Dec 12)
 
 | Question | Answer |
@@ -43,6 +49,14 @@ The standing rules still hold:
   - its force.
 - The injury system takes that contact in place of today's "mob-melee-estimate" ray, so wounds land where the blade or claw actually passed.
 - **Before the combat system lands,** each vanilla mob gets a simple strike profile instead: where its swing tends to land, and from which direction.
+
+**Animation: limbs bend at their joints** (Jack, Dec 12)
+- **The method.** Attacks, rolls, blocks and staggers bend limbs at elbows and knees with the limp-limb code (`bodymesh::bend_lines` and `bend`). Each limb is sliced at the joint, and the lower half turns with a smoothstep blend so the skin stretches instead of splitting.
+- **Extra joints.** A waist twist and lean, the neck and the wrists, which vanilla models don't have.
+- **Mobs** are redrawn from `bake_layer` in their own texture (`entity/zombie/zombie` and so on). Non-humanoids bend too: spider legs mid-length, a ravager's neck.
+- **Held weapons.** The vanilla held item is hidden and the weapon is drawn ourselves (`draw.item`) at the bent hand, so the weapon trail follows the blade exactly.
+- **Armour.** It still follows the vanilla pose, the same limit as limp limbs. If it's noticeable mid-swing, redrawing armour ourselves is a later pass.
+- **Level of detail.** Only mobs near the camera get full joint bending; distant ones use plain part rotations.
 
 **Player defences**
 - **Dodge.** A key starts a roll in the input direction, or backstep with no input. The player gets a velocity impulse and invulnerability frames through `entity_invulnerability_check`. It costs stamina.
