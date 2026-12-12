@@ -144,3 +144,21 @@ Knock yourself down, then press F5; or knock down mobs and watch.
   were missing before).
 - [ ] A knocked-down **villager or cow** stays put until it gets up (no sliding off along its
   path).
+
+## 11. Player grave
+
+- [ ] **Die with items**: your body falls as a ragdoll in your skin and armour, and nothing
+  spills on the ground. Experience orbs still drop.
+- [ ] Respawn and go back: the body is still there. **Right-click anywhere on it** (head, legs,
+  arms): a chest titled "<your name>'s body" opens with your items.
+- [ ] Click an item: it goes into your inventory. Take everything: the menu closes and the body
+  sinks into the ground and is gone.
+- [ ] Leave items in it, quit the world (or restart the server), come back: the body and its
+  items are still there, and it's lying down (it doesn't stand up and fall again).
+- [ ] **On a server**: a second player opens the same body while you have it open; each item
+  someone takes disappears for both of you (no copies).
+- [ ] Walk more than 8 blocks away with it open: it closes.
+- [ ] Die with **keepInventory** on: the body falls and sinks away after a few seconds, like a mob's.
+- [ ] Die **in the void**: nothing changes from vanilla.
+- [ ] Die while **knocked down**: the ragdoll you were lying as becomes the body.
+- [ ] With a **shader pack** on, the body draws normally.

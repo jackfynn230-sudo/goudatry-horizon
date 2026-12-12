@@ -66,6 +66,8 @@ pub struct Client {
     recent: HashMap<u32, (Rag, i64)>,
     /// Death ragdolls, by their corpse shell's id.
     pub corpses: HashMap<u32, (Rag, CorpseTag)>,
+    /// Graves first seen long after they fell: settled before they're drawn again.
+    pub settle: HashSet<u32>,
     pub tick: i64,
     pub local: Option<u32>,
     /// The frame's partial tick (from `render_frame_pre`).
@@ -252,6 +254,16 @@ pub fn tick(host: &mut dyn ClientHost) {
 
     // Death ragdolls: loose, falling where they will, until their shell goes.
     c.corpses.retain(|id, _| host.entity(*id).is_some());
+    let settle: Vec<u32> = c.settle.drain().collect();
+    for shell in settle {
+        if let Some((rag, _)) = c.corpses.get_mut(&shell) {
+            rag.body.anchor = None;
+            for _ in 0..SETTLE {
+                rag.body.step(&world);
+            }
+            rag.prev = rag.body.points.iter().map(|p| p.pos).collect();
+        }
+    }
     for (shell, (rag, _)) in c.corpses.iter_mut() {
         rag.prev = rag.body.points.iter().map(|p| p.pos).collect();
         rag.body.anchor = None;
@@ -261,6 +273,48 @@ pub fn tick(host: &mut dyn ClientHost) {
         push::separate(&mut rag.body, &others_of(*shell));
         rag.body.step(&world);
     }
+}
+
+/// Steps a grave first seen long after it fell takes to come to rest.
+const SETTLE: usize = 100;
+/// How far a player reaches to open a body.
+const GRAVE_REACH: f64 = 4.5;
+
+/// A right-click: if the local player looks at a body holding items, ask to open it. Every
+/// point of the ragdoll is a ball the ray may hit, nearer than any block.
+pub fn use_key(host: &mut dyn ClientHost) -> bool {
+    let target = {
+        let host: &dyn ClientHost = &*host;
+        let Some(player) = host.local_player() else { return false };
+        let e = player.entity();
+        let (Some(eye), Some(dir), Some(level)) = (e.eye_position(host), e.view_vector(host), e.level(host)) else { return false };
+        let c = client();
+        let mut best: Option<(f64, u32)> = None;
+        for (shell, (rag, tag)) in &c.corpses {
+            if !tag.holds() {
+                continue;
+            }
+            for p in &rag.body.points {
+                let r = p.radius.max(0.12) + 0.12;
+                let t = dot(sub(p.pos, eye), dir).clamp(0.0, GRAVE_REACH);
+                let near = add(eye, scale(dir, t));
+                if len(sub(p.pos, near)) <= r && best.is_none_or(|(bt, _)| t < bt) {
+                    best = Some((t, *shell));
+                }
+            }
+        }
+        let Some((t, shell)) = best else { return false };
+        drop(c);
+        let blocked = level.clip(host, eye, add(eye, scale(dir, t)), ClipBlock::Outline, ClipFluid::None).is_some_and(|h| !h.miss);
+        if blocked {
+            return false;
+        }
+        shell
+    };
+    if let Some(sync) = net::OPEN_GRAVE.get() {
+        let _ = sync.send(host, &net::OpenGrave { shell: target as i32 });
+    }
+    true
 }
 
 /// One tick of a downed body's ragdoll, following its entity: vanilla physics moves it
@@ -288,7 +342,7 @@ pub fn follow(rag: &mut Rag, feet: V3, world: &World<'_>) {
 
 /// The ragdoll for corpse shell `shell`, made on first sight: the dead mob's own if this client
 /// had it down, else a fresh one falling from where it died.
-pub fn corpse(shell: u32, tag: &CorpseTag, feet: V3) -> Option<Rag> {
+pub fn corpse(shell: u32, tag: &CorpseTag, feet: V3, now: i64) -> Option<Rag> {
     let mut c = client();
     if let Some((r, _)) = c.corpses.get(&shell) {
         return Some(r.clone());
@@ -308,7 +362,12 @@ pub fn corpse(shell: u32, tag: &CorpseTag, feet: V3) -> Option<Rag> {
                 seed: tag.seed as i32,
                 ..KnockState::default()
             };
-            new_rag(look, feet, f64::from(tag.yaw), &s)
+            let rag = new_rag(look, feet, f64::from(tag.yaw), &s);
+            // A body that fell long ago (a grave come back into view) lies as it fell.
+            if now - tag.died > 40 {
+                c.settle.insert(shell);
+            }
+            rag
         }
     };
     c.corpses.insert(shell, (rag.clone(), tag.clone()));

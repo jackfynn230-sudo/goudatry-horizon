@@ -109,8 +109,10 @@ pub fn forget(entity: u32) {
 }
 
 /// A mob died: it leaves a ragdoll corpse (if it has a look), wearing what it wore.
-pub fn on_death(host: &dyn Host, entity: u32, kind: &str) {
-    if kind != "minecraft:player" && super::draw::look(kind).is_some() {
+pub fn on_death(host: &dyn ServerHost, entity: u32, kind: &str) {
+    if kind == "minecraft:player" {
+        super::grave::on_death(host, entity);
+    } else if super::draw::look(kind).is_some() {
         let worn = host.entity(entity).map(|e| gear::encode(&gear::read(host, e))).unwrap_or_default();
         state().deaths.push((entity, worn));
     }
@@ -266,6 +268,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     }
 
     corpses(host, now);
+    super::grave::tick(host, now);
 
     // Launches: a body just hit that flies off fast. The launch commits the next tick if the body
     // touches terrain or still carries a fifth of that speed the same way; a one-tick jump (a
@@ -370,7 +373,7 @@ pub const CORPSE_TICKS: i64 = 70;
 pub const SINK: i64 = 22;
 
 /// A corpse as its shell's name tells the clients.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct CorpseTag {
     pub kind: String,
     /// The mob that died (a client that had it down carries its ragdoll on).
@@ -383,13 +386,43 @@ pub struct CorpseTag {
     pub gear: String,
     /// Its variant (`variant`).
     pub variant: String,
+    /// A player's body: 0 a plain corpse (sinks after `CORPSE_TICKS`), `GRAVE` holding its
+    /// items (stays), `EMPTIED` sinking now (`died` is set back so it sinks over `SINK`).
+    pub grave: u8,
+    /// Whose body it is (a player's), and their skin's hash and arms.
+    pub owner: u128,
+    pub hash: String,
+    pub slim: bool,
+}
+
+pub const GRAVE: u8 = 1;
+pub const EMPTIED: u8 = 2;
+
+impl CorpseTag {
+    /// A grave still holding its items: it doesn't sink.
+    pub fn holds(&self) -> bool {
+        self.grave == GRAVE
+    }
 }
 
 impl CorpseTag {
     pub fn name(&self) -> String {
         format!(
-            "{CORPSE_PREFIX}{}|{}|{}|{:.3}|{:.3}|{:.3}|{}|{:.1}|{}|{}",
-            self.kind, self.entity, self.died, self.kick[0], self.kick[1], self.kick[2], self.seed, self.yaw, self.gear, self.variant
+            "{CORPSE_PREFIX}{}|{}|{}|{:.3}|{:.3}|{:.3}|{}|{:.1}|{}|{}|{}|{:032x}|{}|{}",
+            self.kind,
+            self.entity,
+            self.died,
+            self.kick[0],
+            self.kick[1],
+            self.kick[2],
+            self.seed,
+            self.yaw,
+            self.gear,
+            self.variant,
+            self.grave,
+            self.owner,
+            self.hash,
+            if self.slim { "s" } else { "w" }
         )
     }
     pub fn parse(name: &str) -> Option<CorpseTag> {
@@ -402,7 +435,11 @@ impl CorpseTag {
         let yaw = it.next()?.parse().ok()?;
         let gear = it.next().unwrap_or("").to_string();
         let variant = it.next().unwrap_or("").to_string();
-        Some(CorpseTag { kind, entity, died, kick, seed, yaw, gear, variant })
+        let grave = it.next().and_then(|g| g.parse().ok()).unwrap_or(0);
+        let owner = it.next().and_then(|o| u128::from_str_radix(o, 16).ok()).unwrap_or(0);
+        let hash = it.next().unwrap_or("").to_string();
+        let slim = it.next() == Some("s");
+        Some(CorpseTag { kind, entity, died, kick, seed, yaw, gear, variant, grave, owner, hash, slim })
     }
 }
 
@@ -479,6 +516,27 @@ fn rigs(host: &mut dyn ServerHost) {
     }
 }
 
+/// A corpse shell: an invisible-to-vanilla frog (the clients draw its ragdoll) named by its tag.
+/// A grave's is saved with its chunk.
+pub fn summon_corpse(host: &mut dyn ServerHost, dimension: &str, pos: V3, tag: &CorpseTag) -> Option<u32> {
+    let mut nbt = Compound::new();
+    nbt.insert("CustomName".into(), Tag::String(tag.name().as_str().into()));
+    nbt.insert("CustomNameVisible".into(), Tag::Byte(0));
+    nbt.insert("Invulnerable".into(), Tag::Byte(1));
+    nbt.insert("Silent".into(), Tag::Byte(1));
+    nbt.insert("NoGravity".into(), Tag::Byte(1));
+    nbt.insert("NoAI".into(), Tag::Byte(1));
+    if tag.holds() {
+        nbt.insert("PersistenceRequired".into(), Tag::Byte(1));
+    }
+    host.summon(dimension, crate::injury::limbs::SHELL_KIND, pos, nbt)
+}
+
+/// Discard corpse shell `shell` at tick `at`.
+pub fn expire(shell: u32, at: i64) {
+    state().corpses.insert(shell, at);
+}
+
 /// Leave corpses for the mobs that died, and clear them (and strays) away.
 fn corpses(host: &mut dyn ServerHost, now: i64) {
     let (deaths, frogs) = {
@@ -505,27 +563,23 @@ fn corpses(host: &mut dyn ServerHost, now: i64) {
             s.rng.get_or_insert_with(|| Rng::new(now as u64 ^ 0xC0_4F5E)).next_u64() as u32
         };
         let variant = variant(&*host, e, &kind);
-        let tag = CorpseTag { kind, entity: id, died: now, kick, seed, yaw, gear: worn, variant };
-        let mut nbt = Compound::new();
-        nbt.insert("CustomName".into(), Tag::String(tag.name().as_str().into()));
-        nbt.insert("CustomNameVisible".into(), Tag::Byte(0));
-        nbt.insert("Invulnerable".into(), Tag::Byte(1));
-        nbt.insert("Silent".into(), Tag::Byte(1));
-        nbt.insert("NoGravity".into(), Tag::Byte(1));
-        nbt.insert("NoAI".into(), Tag::Byte(1));
-        if let Some(shell) = host.summon(&dimension.to_string(), crate::injury::limbs::SHELL_KIND, pos, nbt) {
-            state().corpses.insert(shell, now + CORPSE_TICKS);
+        let tag = CorpseTag { kind, entity: id, died: now, kick, seed, yaw, gear: worn, variant, ..CorpseTag::default() };
+        if let Some(shell) = summon_corpse(host, &dimension.to_string(), pos, &tag) {
+            expire(shell, now + CORPSE_TICKS);
         }
     }
-    // Strays: a corpse shell nobody tracks (saved with its chunk) goes at once.
+    // Strays: a corpse shell nobody tracks (saved with its chunk) goes at once; a grave still
+    // holding its items stays (`grave` takes it on).
     for f in frogs {
         let Some(e) = host.entity(f) else { continue };
         if state().corpses.contains_key(&f) {
             continue;
         }
-        if e.name(&*host).is_some_and(|n| n.starts_with(CORPSE_PREFIX)) {
-            e.discard(host);
+        let Some(name) = e.name(&*host).filter(|n| n.starts_with(CORPSE_PREFIX)) else { continue };
+        if CorpseTag::parse(&name).is_some_and(|t| t.holds()) {
+            continue;
         }
+        e.discard(host);
     }
     let gone: Vec<u32> = state().corpses.iter().filter(|(_, t)| now >= **t).map(|(id, _)| *id).collect();
     for id in gone {
@@ -589,7 +643,7 @@ mod tests {
 
     #[test]
     fn corpse_tags_round_trip() {
-        let t = CorpseTag { kind: "minecraft:zombie".into(), entity: 4711, died: 123_456, kick: [0.25, -0.125, 1.5], seed: 99, yaw: -37.5, gear: "minecraft:iron_helmet,1,-1;,0,-1".into(), variant: "cold".into() };
+        let t = CorpseTag { kind: "minecraft:zombie".into(), entity: 4711, died: 123_456, kick: [0.25, -0.125, 1.5], seed: 99, yaw: -37.5, gear: "minecraft:iron_helmet,1,-1;,0,-1".into(), variant: "cold".into(), grave: GRAVE, owner: 0xABCDEF0123, hash: "f00d".into(), slim: true };
         assert_eq!(CorpseTag::parse(&t.name()), Some(t));
         assert_eq!(CorpseTag::parse("goudatry_limb|x"), None);
     }

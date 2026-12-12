@@ -534,22 +534,22 @@ fn decay_tint(age_ticks: i64) -> u32 {
 
 /// The skin to draw a severed part in: the local player's own, the owner's as drawn on them if
 /// they're in view, else the downloaded skin named by its hash, else a plain skin tone.
-fn owner_skin(host: &dyn ClientHost, tag: &limbs::ShellTag) -> String {
-    if host.local_player().map(|p| p.uuid()) == Some(tag.owner) {
+pub fn owner_skin(host: &dyn ClientHost, owner: u128, hash: &str) -> String {
+    if host.local_player().map(|p| p.uuid()) == Some(owner) {
         if let Some((sprite, _)) = host.local_player_arm_skin() {
             return sprite.to_string();
         }
     }
-    let (hi, lo) = super::net::split_uuid(tag.owner);
+    let (hi, lo) = super::net::split_uuid(owner);
     let in_view = client().appearances.values().find(|a| a.uuid_hi == hi && a.uuid_lo == lo).map(|a| a.entity as u32);
     if let Some(entity) = in_view {
-        let (sprite, _) = skin_sprite(host, entity, false, &tag.hash);
+        let (sprite, _) = skin_sprite(host, entity, false, hash);
         if sprite != FALLBACK_SKIN {
             return sprite;
         }
     }
-    if !tag.hash.is_empty() {
-        let hex = limbs::sha1_utf16_hex(&tag.hash);
+    if !hash.is_empty() {
+        let hex = limbs::sha1_utf16_hex(hash);
         for id in [format!("minecraft:skins/{hex}"), format!("skins/{hex}")] {
             if Identifier::parse(&id).ok().and_then(|i| host.gui_sprite(&i)).is_some() {
                 return id;
@@ -562,7 +562,7 @@ fn owner_skin(host: &dyn ClientHost, tag: &limbs::ShellTag) -> String {
 /// Draw a severed limb or head centred on the draw's origin, in the model frame (+y down), its
 /// length along y: the skin box, its outer layer and the cut end, tinted by its age.
 fn draw_severed(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, tag: &limbs::ShellTag) {
-    let sprite = owner_skin(host, tag);
+    let sprite = owner_skin(host, tag.owner, &tag.hash);
     let tint = decay_tint(draw.game_time() - tag.severed_at);
     let (_, size, _, _) = limb_box(tag.region, tag.slim);
     draw.push();

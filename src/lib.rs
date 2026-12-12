@@ -13,6 +13,7 @@ use mod_api::{
     PlayerTickPreEvent, RenderLivingPostEvent, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
     EntitySizeEvent, Flow, GuiDraw, Hand, HealthHudEvent, HearsProjectileImpactsEvent, Hooks, Host, HostSide,
     InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
+    EntityInteractEvent, InteractionKeyMappingTriggeredEvent, LivingDropsEvent, MenuClickedEvent, MenuClosedEvent,
     KeyMappingPreEvent, LeftClickBlockEvent, LivingDeathEvent, LevelRandomHost, LivingDamagePreEvent, LivingIncomingDamageEvent,
     MovementInputEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, PlayerRespawnedEvent, PlayerTotemEvent,
     ProjectileImpactEvent, RegisterRangeSelectItemModelPropertyEvent, RegisterSelectItemModelPropertyEvent,
@@ -198,8 +199,51 @@ impl Hooks for GoudaTry {
     }
 
     fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
-        // Mobs ragdoll on death (injury Phase 3).
+        // Mobs ragdoll on death, players leave their body (injury Phase 3).
         ragdoll::server::on_death(&*host, event.entity, event.kind);
+        Flow::Continue
+    }
+
+    fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+        // A dead player's items go into their body (the grave).
+        if event.player.is_some() {
+            ragdoll::grave::on_drops(&*host, event.entity, event.source.damage_type, event.drops);
+        }
+        Flow::Continue
+    }
+
+    fn menu_clicked(&self, _host: &mut dyn ServerHost, event: &mut MenuClickedEvent) {
+        ragdoll::grave::on_click(event.uuid, event.window, event.slot);
+    }
+
+    fn menu_closed(&self, _host: &mut dyn ServerHost, event: &mut MenuClosedEvent) {
+        ragdoll::grave::on_closed(event.uuid, event.window);
+    }
+
+    fn entity_interact(&self, host: HostSide, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        // A right-click on a grave's shell opens it (the client asks for clicks on the body).
+        let HostSide::Server(host) = host else { return None };
+        if event.kind != injury::limbs::SHELL_KIND || event.hand != mod_api::Hand::Main {
+            return None;
+        }
+        let e = host.entity(event.entity as u32)?;
+        let tag = e.name(&*host).and_then(|n| ragdoll::server::CorpseTag::parse(&n))?;
+        let player = host.players().acting_player()?;
+        tag.holds().then(|| {
+            ragdoll::grave::ask(player.uuid(), event.entity as u32);
+            InteractionResult::Success
+        })
+    }
+
+    fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+        if event.key == mod_api::InteractionKey::Use
+            && event.hand == mod_api::Hand::Main
+            && event.attempt == mod_api::InteractionAttempt::Press
+            && ragdoll::client::use_key(host)
+        {
+            event.swing_hand = false;
+            return Flow::Cancel;
+        }
         Flow::Continue
     }
 

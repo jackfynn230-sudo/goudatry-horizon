@@ -350,7 +350,9 @@ pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
     if m.baby {
         return false;
     }
-    if m.death_time > 0 && m.kind != "minecraft:player" && look(m.kind).is_some() && !client::client().failed.contains(m.kind) {
+    // A dying mob, or player (whose body the server lays as a corpse or grave): the corpse draws
+    // it instead of vanilla's tip-over.
+    if m.death_time > 0 && look(m.kind).is_some() && !client::client().failed.contains(m.kind) {
         return true;
     }
     let (rag, state, local) = {
@@ -413,12 +415,16 @@ fn draw_corpse(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>, tag: &su
         return;
     }
     let Some(feet) = host.entity(m.id).and_then(|en| en.position(host)) else { return };
-    let Some(rag) = client::corpse(m.id, tag, feet) else { return };
-    let partial = f64::from(m.partial);
     let now = host.clock().map_or(tag.died, |c| c.game_time);
-    // It sinks into the ground over its last moments.
+    let Some(rag) = client::corpse(m.id, tag, feet, now) else { return };
+    let partial = f64::from(m.partial);
+    // It sinks into the ground over its last moments (a grave only once it's emptied).
     let age = (now - tag.died) as f64 + partial;
-    let sink = ((age - (super::server::CORPSE_TICKS - super::server::SINK) as f64) / super::server::SINK as f64).clamp(0.0, 1.0);
+    let sink = if tag.holds() {
+        0.0
+    } else {
+        ((age - (super::server::CORPSE_TICKS - super::server::SINK) as f64) / super::server::SINK as f64).clamp(0.0, 1.0)
+    };
     let depth = sink * sink * 0.9 * rag.size.max(0.6);
     let rel: Vec<V3> = rag.joints(partial).iter().map(|j| sub(*j, add(feet, [0.0, depth, 0.0]))).collect();
     let draw = &mut *e.draw;
@@ -437,10 +443,25 @@ fn draw_corpse(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>, tag: &su
             ok
         }
         Look::Rigid { layer, texture, over, .. } => draw_rigid(host, draw, layer, texture, over, &rel, WHITE),
-        Look::Player { .. } => false,
+        Look::Player { .. } => {
+            // A player's body, in their skin (as drawn on them if in view, else downloaded).
+            let sprite = injury::render::owner_skin(host, tag.owner, &tag.hash);
+            let layer = if tag.slim { "minecraft:player_slim#main" } else { "minecraft:player#main" };
+            let owner = Owner { host, id: m.id, local: false, look: injury::render::Look::default(), slim: tag.slim };
+            let ok = with_baked(host, layer, false, |b| match b {
+                Baked::Split(s) => draw_rig(draw, s, &rel, rag.size, &sprite, WHITE, Some(&owner), true),
+                Baked::Whole(_) => false,
+            })
+            .unwrap_or(false);
+            if ok {
+                draw_gear(host, draw, layer, &gear::decode(&tag.gear), &rel, rag.size, Some(&owner), m.id);
+            }
+            ok
+        }
     };
     draw.pop();
-    if !ok {
+    // (A player's body failing doesn't stop downed players drawing as ragdolls.)
+    if !ok && tag.kind != "minecraft:player" {
         client::client().failed.insert(tag.kind.clone());
     }
 }

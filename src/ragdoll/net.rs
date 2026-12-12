@@ -41,6 +41,13 @@ pub struct EscapeKey {
     pub key: u8,
 }
 
+/// Client -> server: open the player's body whose corpse shell is `shell` (a right-click on it).
+#[derive(PayloadCodec)]
+pub struct OpenGrave {
+    pub shell: i32,
+}
+
+pub static OPEN_GRAVE: OnceLock<ToServer<OpenGrave>> = OnceLock::new();
 pub static KNOCK_STATE: OnceLock<ToClient<KnockState>> = OnceLock::new();
 pub static ESCAPE_KEY: OnceLock<ToServer<EscapeKey>> = OnceLock::new();
 
@@ -58,4 +65,10 @@ pub fn register(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = ESCAPE_KEY.set(k);
+    let g = view.play_to_server_typed::<OpenGrave>(PayloadId("goudatry:open_grave".into()), |value, cx: &mut dyn IPayloadContext| {
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        super::grave::ask(player.uuid(), value.shell as u32);
+        Ok(())
+    });
+    let _ = OPEN_GRAVE.set(g);
 }

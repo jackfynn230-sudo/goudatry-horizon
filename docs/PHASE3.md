@@ -118,7 +118,7 @@ No blackout.
 ## Build status (Dec 12)
 
 Built into GTmod as `native-11cd443-5099be5f8127` (Dec 12). Compiles, and the full
-`cargo test --lib` passes (93 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
+`cargo test --lib` passes (96 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
 found it fine. Pass 2 (limb hits, gear, stumps) is not play-tested yet: the checklist is
 [PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md), section 9.
 
@@ -160,6 +160,7 @@ Fixes after Jack's first look at pass 2 (Dec 12):
 | Pass 3: pushing | Done, 4 tests | `ragdoll/push.rs`: every body near a ragdoll (`LevelRef::entities_in`, no items, orbs or projectiles, not the ragdoll's own entity, other downed bodies or corpse shells) pushes the points inside its box sideways from its middle: at most `0.12 × depth + 0.22 × closing speed`, capped at 0.20 a tick, never past a point's own speed that way. Ragdolls and corpses lying on each other are eased apart point by point (half the overlap a tick each, at most 0.1). The clients push their copies and corpses; the server pushes its copy of a downed player, so hits follow |
 | Pass 3: variants, wool | Done, 1 test | No API reads a mob's variant, so the server guesses it from the biome it lies in, as vanilla picks it at spawn (`server::variant`: farm animals `spawns_cold/warm_variant_farm_animals`, wolves by their spawn biomes), sent in `KnockState.variant` and the corpse tag. `draw::look_variant` gives the cold and warm cow, pig and chicken their own models and textures, and wolves their coats. Sheep get their wool layer (`sheep#wool`, white). Five texture paths in the look table were wrong (cow, pig, chicken, wandering trader, witch: those mobs fell back to vanilla's tip-over); fixed |
 | Pass 3: Downed goal | Done | Every kind with a look that isn't a tracked hostile (villagers, the wandering trader, iron golems, cows, pigs, sheep, chickens, wolves) gets `combat::goal::DownedGoals`: it lies still while down |
+| Player grave | Done, 3 tests | `ragdoll/grave.rs`. `living_death` notes a dying player (where, yaw, push, worn gear, name); `living_drops` takes every item out of their drop list (experience stays orbs; a fall out of the world changes nothing). Next tick the body is laid as a corpse shell (`server::summon_corpse`, persistent) whose tag says `grave` 1 and carries the owner's UUID, skin hash and arms; its items are the `goudatry:grave` attachment on the shell (item NBT), saved with it. No items (keepInventory): a corpse that sinks after 70 ticks. A cancelled death gives the items back. Right-click: the client casts a ray from the eye through every ragdoll point (4.5 blocks, blocks in between stop it) and sends `goudatry:open_grave`; a click on the frog shell itself also opens it (`entity_interact`). The server opens a native chest menu (1-6 rows, "<name>'s body") within 6 blocks; it moves nothing itself: a click on a grave slot gives that stack to the clicker (`give_stack`, overflow drops for them), saves, and shows every viewer the new contents, so several players loot it at once without copies. More than 54 items wait and fill emptied slots. Viewers past 8 blocks are closed. Emptied: every menu closes, the attachment goes, the tag becomes `grave` 2 with `died` set back so it sinks over 22 ticks, and the shell goes. The stray sweep leaves full graves alone (they come back after a restart). The client draws a player's body in the owner's skin (`injury::render::owner_skin`: their own, as drawn on them in view, or the downloaded one by hash) with their armour and held items, hides the dying player's vanilla tip-over, and settles a grave first seen long after it fell (100 steps) instead of dropping it again |
 | M6 Ground stomp | Done, 3 tests | `MoveId::Stomp` (9) in `combat/moves.rs`: knee up and leaning back by 16, foot down 16..20, recovery to 38; 1.2× damage, 14 poise, blunt, lunge 0.2. `Side::RightFoot` windows sweep the knee, heel and toes (`anim::foot`, `striker`), also for the client's trail. `choose` takes `target_down`: a downed target is only stomped, within 1.2 blocks |
 
 Known limits of this build (candidates for the next pass):
@@ -170,30 +171,15 @@ Known limits of this build (candidates for the next pass):
 - Variants are guessed from the biome a mob lies in: an animal bred or led elsewhere shows the
   local variant. Tame and angry wolves show the wild coat; every sheep shows white, unshorn wool
   (no API reads a sheep's colour or whether it's sheared).
-- Downed players don't ragdoll on death yet; only mobs leave corpses (see Player grave, planned).
+- A grave's skin is the owner's only if this client has their skin loaded (they're in view, or
+  were this session); otherwise it shows a default skin. Its wounds and missing limbs aren't kept.
+- A grave is take-only: items can't be put back in. Every click takes the whole stack to the
+  inventory (no splitting).
+- A grave killed by a command (`/kill @e`) loses its items.
 
-## Player grave (planned, Jack's picks Dec 12)
+## Player grave (Jack's picks Dec 12)
 
 A player who dies leaves their ragdoll where they died, holding their items, opened like a chest.
-
-- Stays until it is emptied: no timeout, survives logging out and server restarts.
-- Anyone can open it (on a server others can loot your gear).
-- Disappears (sinks away as a mob corpse does) once the last item is taken.
-- XP drops as vanilla orbs; only items go into the body.
-- Drawn in the dead player's skin, slim arms and armour, as a downed player is.
-
-SDK found for it (Dec 6 SDK, `.horizon/sdk/api/crates/horizon-mod-vocab/src`):
-- `hooks/living_drops.rs`: fires with a dying player's whole drop list (`player: Some(uuid)`) before
-  anything spawns; take the stacks out of the list (or `cancel`) and keep them in the grave.
-- `host/menus.rs`: `open_menu(uuid, rows, title, items, replace)` opens a chest menu (1-6 rows;
-  a player has 41 slots, so 5 rows = 45) and returns its window id; `menu(uuid, window)` reads and
-  writes its slots; `menu_set_items` refreshes all. Hooks `menu_clicked`, `menu_closed`,
-  `menu_slot_take`, `menu_quick_move` and `menu_still_valid` track it (one grave can be open by
-  several players at once: keep them in step).
-- Opening: `entity_interact` on the corpse shell (right-click). The mob corpse shell is a frog
-  (`server.rs` `corpses`, named `goudatry_corpse|...`); a grave's shell must not be discarded after
-  70 ticks, must be persistent (saved with the chunk) and must survive restarts, so its items need
-  saving too: an attachment on the shell (`host/mod_state.rs` `attachments`) or the shell's name
-  tag can't hold stacks; check how attachments store an `ItemStack` (its components NBT).
-- The client already draws corpses from the shell's name tag (`CorpseTag`, kind `minecraft:player`
-  needs the skin owner: add the player's UUID/name so `Owner` can load the skin).
+It stays until emptied (no timeout, survives logouts and restarts), anyone can open it, it sinks
+away once the last item is taken, and experience drops as vanilla orbs. Built: see the build
+status table.
