@@ -910,6 +910,32 @@ impl Body {
     }
 }
 
+impl Body {
+    /// What missing parts alone cost, with no pain, breaks or blood: what a Creative or Spectator
+    /// player keeps. A body without legs can't walk normally whatever the game mode.
+    pub fn amputation_impairment(&self) -> Impairment {
+        let count = |rs: &[Region]| rs.iter().filter(|&&r| self.missing(r)).count() as f64;
+        let arm = (0.15
+            * count(&[Region::LeftUpperArm, Region::LeftForearm, Region::RightUpperArm, Region::RightForearm]))
+        .min(0.30);
+        let leg = 0.15 * count(&[Region::LeftThigh, Region::LeftShin, Region::RightThigh, Region::RightShin]);
+        let unavailable = u8::from(self.missing(Region::LeftThigh)) + u8::from(self.missing(Region::RightThigh));
+        let (speed, jump) = match unavailable {
+            2 => (-0.75, -0.95),
+            1 => (-0.36, -0.50),
+            _ => (-leg.min(0.30), 0.0),
+        };
+        Impairment {
+            speed,
+            jump,
+            attack_speed: -arm,
+            mining: -arm,
+            attack_damage: 0.0,
+            legs_unavailable: unavailable,
+        }
+    }
+}
+
 impl Impairment {
     fn with_blood_speed(mut self, blood: f64) -> Self {
         // Two multiplicative modifiers in the Java: (1 + limb)(1 + blood) - 1.
@@ -952,5 +978,17 @@ mod tests {
         let t = b.route(15.0, &[(Region::LeftForearm, 1.0)], 20.0);
         assert!((t[Region::LeftForearm.idx()] - 10.0).abs() < 1e-4);
         assert!((t[Region::Torso.idx()] - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn missing_legs_slow_even_in_creative() {
+        let mut b = Body::fresh(1);
+        assert_eq!(b.amputation_impairment(), Impairment::default());
+        b.sever(Region::LeftThigh, 3);
+        b.sever(Region::RightThigh, 5);
+        let imp = b.amputation_impairment();
+        assert_eq!(imp.legs_unavailable, 2);
+        assert!((imp.speed + 0.75).abs() < 1e-9 && (imp.jump + 0.95).abs() < 1e-9);
+        assert_eq!(b.stance_drop(), 0.75);
     }
 }

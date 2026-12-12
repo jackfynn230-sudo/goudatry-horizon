@@ -594,7 +594,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             if changed {
                 s.dirty.insert(uuid);
             }
-            let imp = if info.invulnerable { Impairment::default() } else { body.impairment() };
+            let imp = if info.invulnerable { body.amputation_impairment() } else { body.impairment() };
             if imp.legs_unavailable == 2 {
                 no_sprint.push(sn.player.entity());
             }

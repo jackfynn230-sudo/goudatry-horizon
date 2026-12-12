@@ -45,12 +45,16 @@ struct Carrier {
     thrown: i64,
     head: bool,
     retired_at: Option<u64>,
+    /// The invisible mannequin riding a limb that draws it in its owner's skin (`render.rs`
+    /// `limb_shell`). Heads need none: a vanilla player head is already in the skin.
+    shell: Option<u32>,
 }
 
 #[derive(Default)]
 struct Limbs {
     carriers: HashMap<u32, Carrier>,
     joins: Vec<u32>,
+    shell_joins: Vec<u32>,
     skins: HashMap<u128, Skin>,
     tick: u64,
     rng: Option<Rng>,
@@ -70,19 +74,36 @@ pub fn remember_skin(host: &dyn Host, player: PlayerRef) {
     if let Some(p) = profile.properties.iter().find(|p| p.name == "textures") {
         skin.value = p.value.clone();
         skin.signature = p.signature.clone();
-        if let Some(json) = base64_decode(&p.value).and_then(|b| String::from_utf8(b).ok()) {
-            if let Some(at) = json.find("\"SKIN\"") {
-                let rest = &json[at..];
-                if let Some(url) = json_string_after(rest, "\"url\"") {
-                    skin.hash = url.rsplit('/').next().unwrap_or("").to_string();
-                }
-                // Only the SKIN object's metadata: stop at the CAPE object if there is one.
-                let skin_obj = rest.find("\"CAPE\"").map_or(rest, |c| &rest[..c]);
-                skin.slim = json_string_after(skin_obj, "\"model\"").is_some_and(|m| m == "slim");
-            }
-        }
+        (skin.hash, skin.slim) = parse_textures(&p.value);
     }
     limbs().skins.insert(player.uuid(), skin);
+}
+
+/// The skin's texture hash (the file name of its URL) and slim arms, from a `textures` property.
+fn parse_textures(value: &str) -> (String, bool) {
+    let Some(json) = base64_decode(value).and_then(|b| String::from_utf8(b).ok()) else {
+        return (String::new(), false);
+    };
+    let Some(at) = json.find("\"SKIN\"") else { return (String::new(), false) };
+    let rest = &json[at..];
+    let hash = json_string_after(rest, "\"url\"").map(|u| u.rsplit('/').next().unwrap_or("").to_string());
+    // Only the SKIN object's metadata: stop at the CAPE object if there is one.
+    let skin_obj = rest.find("\"CAPE\"").map_or(rest, |c| &rest[..c]);
+    let slim = json_string_after(skin_obj, "\"model\"").is_some_and(|m| m == "slim");
+    (hash.unwrap_or_default(), slim)
+}
+
+/// The texture hash inside a stored `minecraft:profile`.
+fn profile_hash(profile: &Tag) -> String {
+    let Tag::Compound(c) = profile else { return String::new() };
+    let Some(Tag::List(props)) = c.get(&"properties".into()) else { return String::new() };
+    props
+        .iter()
+        .find_map(|p| match p {
+            Tag::Compound(p) if string(p, "name") == "textures" => Some(parse_textures(&string(p, "value")).0),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 pub fn skin(uuid: u128) -> Skin {
@@ -241,6 +262,98 @@ fn summon_carrier(host: &mut dyn ServerHost, dimension: &str, at: V3, motion: V3
     host.summon(dimension, "minecraft:item", at, nbt)
 }
 
+// ---- skin shells -----------------------------------------------------------------------------
+//
+// An item can only draw a model from the resource packs, never a player's downloaded skin, so a
+// limb on the ground or in flight is drawn by an invisible mannequin riding its item: a mannequin
+// carries a profile (the client downloads its skin), and `render_living_pre` hands us a draw at
+// its feet, where `render.rs` cancels the mannequin and draws the limb in that skin. The item
+// stays the authority (physics, saving, pickup); its ground model is empty.
+
+pub const SHELL_PREFIX: &str = "goudatry_limb|";
+
+/// What a shell's custom name tells the client: which limb, when it came off (its decay), whose
+/// it is (the local player's own skin needs no lookup) and the skin's hash (anyone else's).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShellTag {
+    pub region: Region,
+    pub severed_at: i64,
+    pub owner: u128,
+    pub hash: String,
+}
+
+impl ShellTag {
+    pub fn name(&self) -> String {
+        format!("{SHELL_PREFIX}{}|{}|{:032x}|{}", self.region.key(), self.severed_at, self.owner, self.hash)
+    }
+    pub fn parse(name: &str) -> Option<ShellTag> {
+        let mut it = name.strip_prefix(SHELL_PREFIX)?.split('|');
+        let region = Region::from_key(it.next()?)?;
+        let severed_at = it.next()?.parse().ok()?;
+        let owner = u128::from_str_radix(it.next()?, 16).ok()?;
+        let hash = it.next().unwrap_or("").to_string();
+        Some(ShellTag { region, severed_at, owner, hash })
+    }
+}
+
+fn summon_shell(host: &mut dyn ServerHost, dimension: &str, at: V3, carrier: u32, profile: Tag, tag: &ShellTag) -> Option<u32> {
+    let mut nbt = Compound::new();
+    nbt.insert("profile".into(), profile);
+    nbt.insert("CustomName".into(), s(&tag.name()));
+    nbt.insert("CustomNameVisible".into(), Tag::Byte(0));
+    nbt.insert("hide_description".into(), Tag::Byte(1));
+    nbt.insert("immovable".into(), Tag::Byte(1));
+    nbt.insert("Invulnerable".into(), Tag::Byte(1));
+    nbt.insert("Silent".into(), Tag::Byte(1));
+    nbt.insert("NoGravity".into(), Tag::Byte(1));
+    // Lying down: a 0.2 box rather than a standing 0.6 x 1.8 one in the way of clicks.
+    nbt.insert("pose".into(), s("sleeping"));
+    // Invisible, so if a client ever draws it without asking `render_living_pre` it shows nothing
+    // rather than a whole body.
+    let mut effect = Compound::new();
+    effect.insert("id".into(), s("minecraft:invisibility"));
+    effect.insert("duration".into(), Tag::Int(-1));
+    effect.insert("amplifier".into(), Tag::Byte(0));
+    effect.insert("ambient".into(), Tag::Byte(1));
+    effect.insert("show_particles".into(), Tag::Byte(0));
+    effect.insert("show_icon".into(), Tag::Byte(0));
+    nbt.insert("active_effects".into(), Tag::List(vec![Tag::Compound(effect)]));
+    let id = host.summon(dimension, "minecraft:mannequin", at, nbt)?;
+    let (Some(shell), Some(item)) = (host.entity(id), host.entity(carrier)) else { return Some(id) };
+    if !shell.start_riding(host, item, true) {
+        shell.discard(host);
+        return None;
+    }
+    Some(id)
+}
+
+fn is_shell(host: &dyn Host, e: EntityRef) -> bool {
+    e.name(host).is_some_and(|n| n.starts_with(SHELL_PREFIX))
+}
+
+/// A carrier came back with its chunk: find the shell riding it.
+fn find_shell(host: &dyn Host, item: EntityRef) -> Option<u32> {
+    item.passengers(host)?.into_iter().find(|&p| is_shell(host, p)).map(|p| p.id())
+}
+
+/// Give a limb that has lost its shell (or never had one: limbs from before shells) a new one,
+/// from what its stack stores.
+fn respawn_shell(host: &mut dyn ServerHost, id: u32, dimension: &str) -> Option<u32> {
+    let e = host.entity(id)?;
+    let at = e.position(&*host)?;
+    let stack = host.item_entity(e)?.stack(&*host)?;
+    let nbt = stack.components()?.as_nbt();
+    let Some(Tag::Compound(data)) = nbt.get(&"minecraft:custom_data".into()) else { return None };
+    let profile = nbt.get(&"minecraft:profile".into())?.clone();
+    let tag = ShellTag {
+        region: Region::from_key(&string(data, "region"))?,
+        severed_at: long(data, "severed_at"),
+        owner: parse_uuid(&string(data, "owner")).unwrap_or(0),
+        hash: profile_hash(&profile),
+    };
+    summon_shell(host, dimension, at, id, profile, &tag)
+}
+
 /// Make a cut real: the limb flies off the joint, the crush or cut sounds, the owner is told.
 pub fn run_sever(host: &mut dyn ServerHost, fx: SeverFx) {
     let Some(player) = host.player(fx.uuid) else { return };
@@ -276,6 +389,8 @@ pub fn run_sever(host: &mut dyn ServerHost, fx: SeverFx) {
         components.insert("minecraft:profile".into(), profile_nbt(fx.uuid, &skin));
         let item = item_nbt(SEVERED_LIMB, components);
         if let Some(id) = summon_carrier(host, &pose.dimension, origin, motion, item, false) {
+            let tag = ShellTag { region: fx.root, severed_at: pose.game_time, owner: fx.uuid, hash: skin.hash.clone() };
+            let shell = summon_shell(host, &pose.dimension, origin, id, profile_nbt(fx.uuid, &skin), &tag);
             limbs().carriers.insert(
                 id,
                 Carrier {
@@ -286,6 +401,7 @@ pub fn run_sever(host: &mut dyn ServerHost, fx: SeverFx) {
                     thrown: pose.game_time,
                     head: false,
                     retired_at: None,
+                    shell,
                 },
             );
         }
@@ -327,6 +443,7 @@ pub fn drop_head(host: &mut dyn ServerHost, uuid: u128, epoch: u64) {
                 thrown: pose.game_time,
                 head: true,
                 retired_at: None,
+                shell: None,
             },
         );
     }
@@ -336,6 +453,10 @@ pub fn drop_head(host: &mut dyn ServerHost, uuid: u128, epoch: u64) {
 
 pub fn on_entity_join(entity: u32) {
     limbs().joins.push(entity);
+}
+
+pub fn on_mannequin_join(entity: u32) {
+    limbs().shell_joins.push(entity);
 }
 
 fn custom_data(host: &dyn Host, entity: EntityRef) -> Option<(String, Compound)> {
@@ -371,10 +492,10 @@ fn parse_uuid(s: &str) -> Option<u128> {
 /// retire the ones whose owner died or was reset, despawn retired ones after 10 minutes, and tell
 /// each player about the carriers near them.
 pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
-    let joins = {
+    let (joins, shell_joins) = {
         let mut l = limbs();
         l.tick += 1;
-        std::mem::take(&mut l.joins)
+        (std::mem::take(&mut l.joins), std::mem::take(&mut l.shell_joins))
     };
     for id in joins {
         let Some(e) = host.entity(id) else { continue };
@@ -394,8 +515,9 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
         };
         let owner = parse_uuid(&string(&data, "owner")).unwrap_or(0);
         let epoch = long(&data, if head { "death_epoch" } else { "epoch" }) as u64;
+        let shell = if head { None } else { find_shell(&*host, e) };
         let mut l = limbs();
-        l.carriers.entry(id).or_insert(Carrier {
+        let c = l.carriers.entry(id).or_insert(Carrier {
             dimension,
             owner,
             epoch,
@@ -403,7 +525,18 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
             thrown: i64::MIN,
             head,
             retired_at: None,
+            shell: None,
         });
+        if c.shell.is_none() {
+            c.shell = shell;
+        }
+    }
+    // A shell riding nothing (its limb was picked up or burnt while we weren't looking) goes.
+    for id in shell_joins {
+        let Some(e) = host.entity(id) else { continue };
+        if is_shell(&*host, e) && e.vehicle(&*host).is_none() {
+            e.discard(host);
+        }
     }
 
     let tick = limbs().tick;
@@ -414,6 +547,7 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
     let ids: Vec<u32> = limbs().carriers.keys().copied().collect();
     let mut gone = Vec::new();
     let mut expire = Vec::new();
+    let mut reshell = Vec::new();
     for id in ids {
         let Some(e) = host.entity(id) else {
             gone.push(id);
@@ -425,6 +559,12 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
         }
         let mut l = limbs();
         let Some(c) = l.carriers.get_mut(&id) else { continue };
+        if !c.head {
+            let riding = c.shell.and_then(|s| host.entity(s)).and_then(|s| s.vehicle(&*host)).is_some_and(|v| v.id() == id);
+            if !riding {
+                reshell.push((id, c.dimension.clone(), c.shell));
+            }
+        }
         if !c.head && c.retired_at.is_none() && epochs.get(&c.owner).is_some_and(|&ep| ep != c.epoch) {
             c.retired_at = Some(tick);
         }
@@ -436,10 +576,22 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
         e.discard(host);
         gone.push(e.id());
     }
-    {
+    for (id, dimension, old) in reshell {
+        if let Some(old) = old.and_then(|o| host.entity(o)) {
+            old.discard(host);
+        }
+        let shell = respawn_shell(host, id, &dimension);
+        if let Some(c) = limbs().carriers.get_mut(&id) {
+            c.shell = shell;
+        }
+    }
+    let shells: Vec<u32> = {
         let mut l = limbs();
-        for id in gone {
-            l.carriers.remove(&id);
+        gone.iter().filter_map(|id| l.carriers.remove(id).and_then(|c| c.shell)).collect()
+    };
+    for shell in shells {
+        if let Some(e) = host.entity(shell) {
+            e.discard(host);
         }
     }
     let Some(sync) = net::CARRIERS.get() else { return };
@@ -489,7 +641,10 @@ pub fn pickup(host: &mut dyn ServerHost, player: PlayerRef, entity: u32) {
     let Some(stack) = item.stack(&*host) else { return };
     if player.give_stack(host, stack).is_ok() {
         e.discard(host);
-        limbs().carriers.remove(&entity);
+        let shell = limbs().carriers.remove(&entity).and_then(|c| c.shell);
+        if let Some(shell) = shell.and_then(|s| host.entity(s)) {
+            shell.discard(host);
+        }
         if let Some(level) = player.level(&*host) {
             let at = scale(add(bb[0], bb[1]), 0.5);
             level.play_sound(host, "minecraft:entity.item.pickup", at, SoundSource::Players, 0.2, 1.4);
@@ -571,6 +726,16 @@ fn sha1(data: &[u8]) -> [u8; 20] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shell_name_round_trip() {
+        use super::{Region, ShellTag};
+        let t = ShellTag { region: Region::LeftShin, severed_at: 123_456, owner: 0xABCD << 64 | 7, hash: "f00d".into() };
+        assert_eq!(ShellTag::parse(&t.name()), Some(t.clone()));
+        let none = ShellTag { hash: String::new(), ..t };
+        assert_eq!(ShellTag::parse(&none.name()), Some(none));
+        assert_eq!(ShellTag::parse("Steve"), None);
+    }
+
     #[test]
     fn sha1_known() {
         let h: String = super::sha1(b"abc").iter().map(|b| format!("{b:02x}")).collect();

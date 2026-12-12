@@ -1,352 +1,364 @@
 {
  "model": {
   "type": "minecraft:select",
-  "property": "goudatry:limb_kind",
+  "property": "minecraft:display_context",
   "cases": [
    {
-    "when": "forearm",
+    "when": "ground",
     "model": {
-     "type": "minecraft:range_dispatch",
-     "property": "goudatry:limb_age",
-     "entries": [
-      {
-       "threshold": 2400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/forearm",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -1517872
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 7200,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/forearm",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -5067356
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 14400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/forearm",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -8750488
-         }
-        ]
-       }
-      }
-     ],
-     "fallback": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/forearm",
-      "tints": [
-       {
-        "type": "minecraft:constant",
-        "value": -1
-       }
-      ]
-     }
-    }
-   },
-   {
-    "when": "arm_slim",
-    "model": {
-     "type": "minecraft:range_dispatch",
-     "property": "goudatry:limb_age",
-     "entries": [
-      {
-       "threshold": 2400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/arm_slim",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -1517872
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 7200,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/arm_slim",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -5067356
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 14400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/arm_slim",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -8750488
-         }
-        ]
-       }
-      }
-     ],
-     "fallback": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/arm_slim",
-      "tints": [
-       {
-        "type": "minecraft:constant",
-        "value": -1
-       }
-      ]
-     }
-    }
-   },
-   {
-    "when": "forearm_slim",
-    "model": {
-     "type": "minecraft:range_dispatch",
-     "property": "goudatry:limb_age",
-     "entries": [
-      {
-       "threshold": 2400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/forearm_slim",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -1517872
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 7200,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/forearm_slim",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -5067356
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 14400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/forearm_slim",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -8750488
-         }
-        ]
-       }
-      }
-     ],
-     "fallback": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/forearm_slim",
-      "tints": [
-       {
-        "type": "minecraft:constant",
-        "value": -1
-       }
-      ]
-     }
-    }
-   },
-   {
-    "when": "leg",
-    "model": {
-     "type": "minecraft:range_dispatch",
-     "property": "goudatry:limb_age",
-     "entries": [
-      {
-       "threshold": 2400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/leg",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -1517872
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 7200,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/leg",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -5067356
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 14400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/leg",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -8750488
-         }
-        ]
-       }
-      }
-     ],
-     "fallback": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/leg",
-      "tints": [
-       {
-        "type": "minecraft:constant",
-        "value": -1
-       }
-      ]
-     }
-    }
-   },
-   {
-    "when": "shin",
-    "model": {
-     "type": "minecraft:range_dispatch",
-     "property": "goudatry:limb_age",
-     "entries": [
-      {
-       "threshold": 2400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/shin",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -1517872
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 7200,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/shin",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -5067356
-         }
-        ]
-       }
-      },
-      {
-       "threshold": 14400,
-       "model": {
-        "type": "minecraft:model",
-        "model": "goudatry:item/severed_limb/shin",
-        "tints": [
-         {
-          "type": "minecraft:constant",
-          "value": -8750488
-         }
-        ]
-       }
-      }
-     ],
-     "fallback": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/shin",
-      "tints": [
-       {
-        "type": "minecraft:constant",
-        "value": -1
-       }
-      ]
-     }
+     "type": "minecraft:empty"
     }
    }
   ],
   "fallback": {
-   "type": "minecraft:range_dispatch",
-   "property": "goudatry:limb_age",
-   "entries": [
+   "type": "minecraft:select",
+   "property": "goudatry:limb_kind",
+   "cases": [
     {
-     "threshold": 2400,
+     "when": "forearm",
      "model": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/arm",
-      "tints": [
+      "type": "minecraft:range_dispatch",
+      "property": "goudatry:limb_age",
+      "entries": [
        {
-        "type": "minecraft:constant",
-        "value": -1517872
+        "threshold": 2400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/forearm",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -1517872
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 7200,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/forearm",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -5067356
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 14400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/forearm",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -8750488
+          }
+         ]
+        }
        }
-      ]
+      ],
+      "fallback": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/forearm",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -1
+        }
+       ]
+      }
      }
     },
     {
-     "threshold": 7200,
+     "when": "arm_slim",
      "model": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/arm",
-      "tints": [
+      "type": "minecraft:range_dispatch",
+      "property": "goudatry:limb_age",
+      "entries": [
        {
-        "type": "minecraft:constant",
-        "value": -5067356
+        "threshold": 2400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/arm_slim",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -1517872
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 7200,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/arm_slim",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -5067356
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 14400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/arm_slim",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -8750488
+          }
+         ]
+        }
        }
-      ]
+      ],
+      "fallback": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/arm_slim",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -1
+        }
+       ]
+      }
      }
     },
     {
-     "threshold": 14400,
+     "when": "forearm_slim",
      "model": {
-      "type": "minecraft:model",
-      "model": "goudatry:item/severed_limb/arm",
-      "tints": [
+      "type": "minecraft:range_dispatch",
+      "property": "goudatry:limb_age",
+      "entries": [
        {
-        "type": "minecraft:constant",
-        "value": -8750488
+        "threshold": 2400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/forearm_slim",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -1517872
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 7200,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/forearm_slim",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -5067356
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 14400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/forearm_slim",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -8750488
+          }
+         ]
+        }
        }
-      ]
+      ],
+      "fallback": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/forearm_slim",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "when": "leg",
+     "model": {
+      "type": "minecraft:range_dispatch",
+      "property": "goudatry:limb_age",
+      "entries": [
+       {
+        "threshold": 2400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/leg",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -1517872
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 7200,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/leg",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -5067356
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 14400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/leg",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -8750488
+          }
+         ]
+        }
+       }
+      ],
+      "fallback": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/leg",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -1
+        }
+       ]
+      }
+     }
+    },
+    {
+     "when": "shin",
+     "model": {
+      "type": "minecraft:range_dispatch",
+      "property": "goudatry:limb_age",
+      "entries": [
+       {
+        "threshold": 2400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/shin",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -1517872
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 7200,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/shin",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -5067356
+          }
+         ]
+        }
+       },
+       {
+        "threshold": 14400,
+        "model": {
+         "type": "minecraft:model",
+         "model": "goudatry:item/severed_limb/shin",
+         "tints": [
+          {
+           "type": "minecraft:constant",
+           "value": -8750488
+          }
+         ]
+        }
+       }
+      ],
+      "fallback": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/shin",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -1
+        }
+       ]
+      }
      }
     }
    ],
    "fallback": {
-    "type": "minecraft:model",
-    "model": "goudatry:item/severed_limb/arm",
-    "tints": [
+    "type": "minecraft:range_dispatch",
+    "property": "goudatry:limb_age",
+    "entries": [
      {
-      "type": "minecraft:constant",
-      "value": -1
+      "threshold": 2400,
+      "model": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/arm",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -1517872
+        }
+       ]
+      }
+     },
+     {
+      "threshold": 7200,
+      "model": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/arm",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -5067356
+        }
+       ]
+      }
+     },
+     {
+      "threshold": 14400,
+      "model": {
+       "type": "minecraft:model",
+       "model": "goudatry:item/severed_limb/arm",
+       "tints": [
+        {
+         "type": "minecraft:constant",
+         "value": -8750488
+        }
+       ]
+      }
      }
-    ]
+    ],
+    "fallback": {
+     "type": "minecraft:model",
+     "model": "goudatry:item/severed_limb/arm",
+     "tints": [
+      {
+       "type": "minecraft:constant",
+       "value": -1
+      }
+     ]
+    }
    }
   }
  }

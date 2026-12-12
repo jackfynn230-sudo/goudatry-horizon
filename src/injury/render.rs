@@ -14,7 +14,7 @@ use super::net::Appearance;
 use mod_api::{
     AtlasRegion, BlockEntityDrawContext, ClientHost, CubeDeformation, CubeListBuilder, EquipmentRenderPart,
     EquipmentRenderSlot, Flow, Hand, HumanoidPart, Identifier, LayerDefinition, MeshDefinition, ModelPart, PartPose,
-    PosedParts, RenderArmEvent, RenderHandEvent, RenderPlayerPostEvent, RenderPlayerPreEvent, RenderWornEquipmentEvent,
+    PosedParts, RenderArmEvent, RenderHandEvent, RenderLivingPreEvent, RenderPlayerPostEvent, RenderPlayerPreEvent, RenderWornEquipmentEvent,
 };
 
 const STUMP_SHEET: &str = "goudatry:entity/injury/stump";
@@ -210,6 +210,26 @@ enum Piece {
     /// The opening where a whole limb left the torso, or the neck.
     Socket(Region, bool),
     Neck,
+    /// A severed limb (its region is where it was cut), whole below the cut, in skin.
+    Limb(Region, bool),
+    /// The bloody cut end of a severed limb, at its top.
+    LimbCut(Region, bool),
+}
+
+/// A severed limb's box (origin, size, in the limb's own frame with the cut at y 0) and the skin
+/// offsets of its base and outer layer. A lower half (forearm, shin) reads the skin six rows
+/// lower, so its sides are the lower half of the vanilla arm or leg.
+fn limb_box(r: Region, slim: bool) -> ([f32; 3], [f32; 3], (i32, i32), (i32, i32)) {
+    let w = if slim && !r.is_leg() { 3.0 } else { 4.0 };
+    let whole = matches!(r, Region::LeftUpperArm | Region::RightUpperArm | Region::LeftThigh | Region::RightThigh);
+    let (len, down) = if whole { (12.0, 0) } else { (6.0, 6) };
+    let (base, outer) = match (r.is_leg(), r.is_left()) {
+        (false, false) => ((40, 16), (40, 32)),
+        (false, true) => ((32, 48), (48, 48)),
+        (true, false) => ((0, 16), (0, 32)),
+        (true, true) => ((16, 48), (0, 48)),
+    };
+    ([-w / 2.0, 0.0, -2.0], [w, len, 4.0], (base.0, base.1 + down), (outer.0, outer.1 + down))
 }
 
 fn bake(build: impl FnOnce(&mut MeshDefinition, mod_api::PartId)) -> ModelPart {
@@ -280,6 +300,30 @@ fn piece(p: Piece) -> ModelPart {
                     CubeListBuilder::create().tex_offs(32, 0).add_box_with(flesh, size, CubeDeformation::new(0.05))
                 };
                 m.add_or_replace_child(root, "socket", b, PartPose::ZERO);
+            })
+        }
+        Piece::Limb(r, slim) => {
+            let (o, s, base, outer) = limb_box(r, slim);
+            bake(|m, root| {
+                let part = CubeListBuilder::create().tex_offs(base.0, base.1).add_box(o, s);
+                let id = m.add_or_replace_child(root, "limb", part, PartPose::ZERO);
+                let layer = CubeListBuilder::create().tex_offs(outer.0, outer.1).add_box_with(o, s, CubeDeformation::new(0.25));
+                m.add_or_replace_child(id, "outer", layer, PartPose::ZERO);
+            })
+        }
+        Piece::LimbCut(r, slim) => {
+            let (o, s, _, _) = limb_box(r, slim);
+            let (cx, cz) = (o[0] + s[0] / 2.0, o[2] + s[2] / 2.0);
+            bake(|m, root| {
+                // The bloody band round the cut end, the flesh face and the bone standing out of it.
+                let b = CubeListBuilder::create()
+                    .tex_offs(48, 0)
+                    .add_box_with([o[0], 0.0, o[2]], [s[0], 0.7, s[2]], CubeDeformation::new(0.28))
+                    .tex_offs(0, 0)
+                    .add_box([o[0] + 0.22, -0.06, o[2] + 0.22], [s[0] - 0.44, 0.16, s[2] - 0.44])
+                    .tex_offs(16, 0)
+                    .add_box([cx - 0.63, -0.32, cz - 0.63], [1.26, 0.42, 1.26]);
+                m.add_or_replace_child(root, "cut", b, PartPose::ZERO);
             })
         }
         Piece::Neck => bake(|m, root| {
@@ -399,6 +443,68 @@ fn draw_lowered(
     if !draw.model_part(model, sprite, WHITE) {
         draw.model_part(model, FALLBACK_SKIN, WHITE);
     }
+}
+
+// ---- severed limbs in the world ------------------------------------------------------------------
+
+/// The decay tint (`tools/gen_amputation_assets.py` STAGES): fresh, pale after 2 min, grey after
+/// 6 min, dead after 12 min.
+fn decay_tint(age_ticks: i64) -> u32 {
+    match age_ticks {
+        ..2400 => WHITE,
+        2400..7200 => 0xE8_D6D0,
+        7200..14400 => 0xB2_ADA4,
+        _ => 0x7A_7A68,
+    }
+}
+
+/// A limb's skin shell (`limbs.rs`): cancel the mannequin and draw the limb lying where its item
+/// is, in the owner's skin, tumbling for its first second in the air.
+pub fn living_pre(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
+    if event.entity.kind != "minecraft:mannequin" {
+        return Flow::Continue;
+    }
+    let Some(tag) = event.entity.custom_name.and_then(limbs::ShellTag::parse) else { return Flow::Continue };
+    let id = event.entity.id;
+    let local = {
+        host.local_player().map(|p| p.uuid()) == Some(tag.owner)
+    };
+    let (sprite, slim) = skin_sprite(host, id, local, &tag.hash);
+    // The shell rides its item a little above or below it: lie at the item's own feet.
+    let dy = host
+        .entity(id)
+        .and_then(|e| Some(e.vehicle(host)?.position(host)?[1] - e.position(host)?[1]))
+        .filter(|d| d.abs() < 2.0)
+        .unwrap_or(0.0) as f32;
+    let draw = &mut *event.draw;
+    let tint = decay_tint(draw.game_time() - tag.severed_at);
+    let (_, size, _, _) = limb_box(tag.region, slim);
+    let age = event.entity.age;
+    draw.push();
+    // Half the limb's thickness (4 texels) and its outer layer above the ground.
+    draw.translate([0.0, dy + 0.145, 0.0]);
+    if age < 20.0 {
+        // End over end, two turns, landing flat.
+        draw.rotate_about([1.0, 0.0, 0.0], age * 36.0, [0.0; 3]);
+    }
+    // Lay it along the ground, then into the model's frame (+y down), centred on its length.
+    draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
+    draw.scale([1.0, -1.0, -1.0]);
+    draw.translate([0.0, -size[1] / 32.0, 0.0]);
+    let limb = Piece::Limb(tag.region, slim);
+    let mut c = client();
+    let part = c.pieces.entry(format!("{limb:?}")).or_insert_with(|| piece(limb));
+    part.load_pose(PartPose::ZERO);
+    if !draw.model_part(part, &sprite, tint) {
+        draw.model_part(part, FALLBACK_SKIN, tint);
+    }
+    let cut = Piece::LimbCut(tag.region, slim);
+    let part = c.pieces.entry(format!("{cut:?}")).or_insert_with(|| piece(cut));
+    part.load_pose(PartPose::ZERO);
+    draw.model_part(part, STUMP_SHEET, tint);
+    drop(c);
+    draw.pop();
+    Flow::Cancel
 }
 
 // ---- first person -----------------------------------------------------------------------------

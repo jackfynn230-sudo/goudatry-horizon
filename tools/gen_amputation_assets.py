@@ -1,5 +1,6 @@
 """Generate the Phase 2 (amputation) assets: the stump texture sheet, a fallback skin, the blood
-drop, and the generic 3D severed-limb item models with their decay tints.
+drop, and the severed-limb item models (blocky, generic skin tone; on the ground the limb's skin shell
+draws it in the owner's skin instead, so the ground model is empty) with their decay tints.
 
 Run from the repo root: python tools/gen_amputation_assets.py <path to the Java goudatry assets>
 The Java textures (muscle, bone, gauze) are only read; everything is written under assets/goudatry.
@@ -147,17 +148,16 @@ def model(elements):
     }
 
 
+# Plain Minecraft boxes, as a player's arm or leg is: no hand or foot shapes, a skin-coloured end
+# and the cut (flesh and bone) on top.
 kinds = {}
 for slim in (False, True):
     x0, x1 = (6.5, 9.5) if slim else (6, 10)
     sfx = "_slim" if slim else ""
-    thumb = {"from": [x1, 4, 7], "to": [x1 + 0.9, 6.5, 8.5], "faces": box([0, 0, 0], [1, 1, 1])["faces"]}
-    kinds["arm" + sfx] = [box([x0, 2, 6], [x1, 14, 10]), bone(14), thumb]
-    kinds["forearm" + sfx] = [box([x0, 5, 6], [x1, 11, 10]), bone(11),
-                              {"from": [x1, 7, 7], "to": [x1 + 0.9, 9.5, 8.5], "faces": thumb["faces"]}]
-toe = {"from": [6, 2, 3], "to": [10, 4, 6], "faces": box([0, 0, 0], [1, 1, 1])["faces"]}
-kinds["leg"] = [box([6, 2, 6], [10, 14, 10]), bone(14), toe]
-kinds["shin"] = [box([6, 5, 6], [10, 11, 10]), bone(11), {"from": [6, 5, 3], "to": [10, 7, 6], "faces": toe["faces"]}]
+    kinds["arm" + sfx] = [box([x0, 2, 6], [x1, 14, 10], bottom="skin"), bone(14)]
+    kinds["forearm" + sfx] = [box([x0, 5, 6], [x1, 11, 10], bottom="skin"), bone(11)]
+kinds["leg"] = [box([6, 2, 6], [10, 14, 10], bottom="skin"), bone(14)]
+kinds["shin"] = [box([6, 5, 6], [10, 11, 10], bottom="skin"), bone(11)]
 for name, elements in kinds.items():
     json.dump(model(elements), open(path("models", "item", "severed_limb", name + ".json"), "w"), indent=1)
 
@@ -184,10 +184,16 @@ def aged(kind):
 json.dump(
     {
         "model": {
+            # On the ground the limb's skin shell (src/injury/limbs.rs) draws it in the owner's skin.
             "type": "minecraft:select",
-            "property": "goudatry:limb_kind",
-            "cases": [{"when": k, "model": aged(k)} for k in kinds if k != "arm"],
-            "fallback": aged("arm"),
+            "property": "minecraft:display_context",
+            "cases": [{"when": "ground", "model": {"type": "minecraft:empty"}}],
+            "fallback": {
+                "type": "minecraft:select",
+                "property": "goudatry:limb_kind",
+                "cases": [{"when": k, "model": aged(k)} for k in kinds if k != "arm"],
+                "fallback": aged("arm"),
+            },
         }
     },
     open(path("items", "severed_limb.json"), "w"),

@@ -14,7 +14,7 @@ use mod_api::{
     MovementInputEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, PlayerRespawnedEvent, PlayerTotemEvent,
     ProjectileImpactEvent, RegisterRangeSelectItemModelPropertyEvent, RegisterSelectItemModelPropertyEvent,
     Registrar, RegisterCommandsEvent, RegistrationContext, RenderArmEvent, RenderHandEvent, RenderPlayerPostEvent,
-    RenderPlayerPreEvent, RenderWornEquipmentEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent,
+    RenderLivingPreEvent, RenderPlayerPreEvent, RenderWornEquipmentEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent,
     ServerHost, ServerTickEvent, ServerTickPhase, StandaloneModelsEvent, SubmitCustomGeometryEvent,
 };
 
@@ -98,6 +98,8 @@ impl Hooks for GoudaTry {
     fn entity_join_level(&self, _host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == "minecraft:item" {
             injury::limbs::on_entity_join(event.entity);
+        } else if event.kind == "minecraft:mannequin" {
+            injury::limbs::on_mannequin_join(event.entity);
         }
         Flow::Continue
     }
@@ -110,12 +112,15 @@ impl Hooks for GoudaTry {
         let _ = host;
         // The server's registry answers on a server (and in single player, where both sides share
         // this mod's state and the same body); a client of a remote server only knows its own.
-        let size = injury::server::stance_size(id, event.old_size).or_else(|| {
+        // Start from vanilla's size for this pose, not `old_size`: once we've shrunk the box,
+        // `old_size` is our own answer and would read as already-short, undoing the stance.
+        let vanilla = *event.size;
+        let size = injury::server::stance_size(id, vanilla).or_else(|| {
             let c = injury::client::client();
             (c.local_entity == Some(id))
                 .then(|| c.body.as_ref().map(|b| b.stance_drop()))
                 .flatten()
-                .and_then(|d| injury::server::stance_box(d, event.old_size))
+                .and_then(|d| injury::server::stance_box(d, vanilla))
         });
         if let Some(s) = size {
             *event.size = s;
@@ -176,6 +181,10 @@ impl Hooks for GoudaTry {
             return Flow::Cancel;
         }
         Flow::Continue
+    }
+
+    fn render_living_pre(&self, host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
+        injury::render::living_pre(host, event)
     }
 
     fn render_player_pre(&self, _host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) -> Flow {
