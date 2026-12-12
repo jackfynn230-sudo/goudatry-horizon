@@ -398,6 +398,9 @@ pub struct Splat {
     pub rgb: u32,
     /// Game time it landed (it dries over two minutes).
     pub born: i64,
+    /// Someone else's blood (from hitting something that bleeds): the only blood drawn on
+    /// armour. A player's own stays under it.
+    pub foreign: bool,
 }
 
 pub const MAX_SPLATS: usize = 40;

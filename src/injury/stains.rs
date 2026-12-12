@@ -31,10 +31,10 @@ pub fn own_cut(body: &mut Body, region: Region, site: Site, damage: f32, rng: &m
     }
     body.stains.add(region, 4);
     let size = (70.0 + damage * 14.0).clamp(70.0, 255.0) as i32;
-    body.stains.splat(Splat { region, site, kind: SplatKind::Splash, size: size as u8, seed: rng.seed(), rgb: RED_BLOOD, born: now });
+    body.stains.splat(Splat { region, site, kind: SplatKind::Splash, size: size as u8, seed: rng.seed(), rgb: RED_BLOOD, born: now, foreign: false });
     if rng.f() < 0.6 {
         let run = (size - 30 + rng.below(60)).clamp(1, 255);
-        body.stains.splat(Splat { region, site, kind: SplatKind::Run, size: run as u8, seed: rng.seed(), rgb: RED_BLOOD, born: now });
+        body.stains.splat(Splat { region, site, kind: SplatKind::Run, size: run as u8, seed: rng.seed(), rgb: RED_BLOOD, born: now, foreign: false });
     }
 }
 
@@ -96,6 +96,7 @@ pub fn bleeding_second(body: &mut Body, rng: &mut impl Roll, now: i64) -> bool {
             seed: rng.seed(),
             rgb: RED_BLOOD,
             born: now,
+            foreign: false,
         });
     }
     changed
@@ -136,6 +137,8 @@ fn patch(body: &mut Body, rng: &mut impl Roll, region: Region, face: Face, v: (i
         seed: rng.seed(),
         rgb,
         born: now,
+        // Only hitting something that bleeds makes patches: its blood.
+        foreign: true,
     });
 }
 

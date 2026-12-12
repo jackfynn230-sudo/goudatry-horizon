@@ -118,7 +118,7 @@ No blackout.
 ## Build status (Dec 12)
 
 Built into GTmod as `native-11cd443-b4eab853f0c5` (Dec 12). Compiles, and the full
-`cargo test --lib` passes (97 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
+`cargo test --lib` passes (98 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
 found it fine. Pass 2 (limb hits, gear, stumps) is not play-tested yet: the checklist is
 [PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md), section 9.
 
@@ -151,6 +151,11 @@ Fixes after Jack's first look at pass 2 (Dec 12):
   chainmail 8, and the waist rows 7-12; boots from row 6 and the sole; helmet all), on the skin
   everywhere else. The worn slots now carry the armour's material (`visuals::mat`); an elytra or
   pumpkin counts as nothing, another mod's armour as covering all of it.
+- **Only enemies' blood goes on armour** (Jack). A player's own blood (their cuts, bleeding
+  runs) stays under their armour; blood from hitting something that bleeds (fist smears and the
+  fist coat, sprays) shows on it. Each splat now records `foreign` (saved in the body attachment,
+  bit 16 of its first int). The overlay texture gained a third tile (128x384) painted with only
+  others' blood; the armour bands of the stain shell read it, the skin bands the full stain tile.
 
 | Milestone | State | Where |
 | --- | --- | --- |

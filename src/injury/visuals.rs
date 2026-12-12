@@ -33,6 +33,9 @@ const FILM: &str = "goudatry:entity/injury/film";
 const WHITE: u32 = 0xFF_FFFF;
 const FULL: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
+/// The overlay's height in skin texels (`paint::H` at twice the skin's size): three tiles.
+const OVERLAY_H: u32 = (paint::H / 2) as u32;
+
 /// The overlay shells: just over the outer layer (head: over the hat).
 const SHELL: f32 = 0.30;
 const HEAD_SHELL: f32 = 0.56;
@@ -747,7 +750,7 @@ fn build(body: &Body, uuid: u128, part: Part, slim: bool, covered: u16, outer: b
     }
     let marks_shell = if overlay {
         let grow = if part == Part::Head { HEAD_SHELL } else { SHELL };
-        bodymesh::cut(&baked(o, s, (bu, bv), grow, 128), &cut)
+        bodymesh::cut(&baked(o, s, (bu, bv), grow, OVERLAY_H), &cut)
     } else {
         Vec::new()
     };
@@ -759,14 +762,17 @@ fn build(body: &Body, uuid: u128, part: Part, slim: bool, covered: u16, outer: b
                 continue;
             }
             // On armour where armour shows, on the skin where it doesn't (a sleeve stops above
-            // the elbow: a bloody fist is skin).
+            // the elbow: a bloody fist is skin). Armour shows only others' blood (the third
+            // tile): a player's own bleeds under it.
+            let skin = if r == Region::Head { HEAD_SHELL + 0.01 } else { SHELL + 0.01 };
             let keep = joint.map_or((-99.0, 99.0), |j| if site::is_lower(r) { (j, 99.0) } else { (-99.0, j) });
             for (y0, y1, grow, sleeve) in stain_bands(r, worn) {
                 let (ya, yb) = (y0.max(keep.0), y1.min(keep.1));
                 if yb - ya < 1e-3 {
                     continue;
                 }
-                let mut polys = baked(o, s, (bu, bv + 64), grow, 128);
+                let tile = if grow == skin { 64 } else { 128 };
+                let mut polys = baked(o, s, (bu, bv + tile), grow, OVERLAY_H);
                 if slim_part && sleeve {
                     // A chestplate's sleeve is the wide arm's, grown 1: a slim arm's blood is
                     // stretched across it, not left off-centre inside it.
@@ -1109,6 +1115,23 @@ mod tests {
         assert!(g.groups.iter().any(|gr| gr.sprite == MUSCLE && !gr.polys.is_empty()), "muscle inside");
         let total: usize = g.skin.len() + g.groups.iter().map(|gr| gr.polys.len()).sum::<usize>() + g.marks_shell.len();
         assert!(total < 2500, "{total} polygons is too many to send each frame");
+    }
+
+    #[test]
+    fn only_others_blood_is_painted_for_armour() {
+        use crate::injury::body::{Body, RED_BLOOD, Splat, SplatKind};
+        let f = faces(false);
+        let mut body = Body::fresh(1);
+        let site = crate::injury::site::Site { face: Face::Front, u: 128, v: 128 };
+        body.stains.add(Region::Torso, 6);
+        body.stains.splat(Splat { region: Region::Torso, site, kind: SplatKind::Splash, size: 200, seed: 5, rgb: RED_BLOOD, born: 20, foreign: false });
+        let w = paint::W;
+        let tile = |c: &paint::Canvas, t: usize| c.px[t * w * w * 4..(t + 1) * w * w * 4].chunks_exact(4).any(|p| p[3] > 0);
+        let own = paint::paint(&body, &f, false, 0, false, 1, 20);
+        assert!(tile(&own, 1) && !tile(&own, 2));
+        body.stains.splats[0].foreign = true;
+        let theirs = paint::paint(&body, &f, false, 0, false, 1, 20);
+        assert!(tile(&theirs, 1) && tile(&theirs, 2));
     }
 
     #[test]

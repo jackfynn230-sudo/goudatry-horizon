@@ -172,3 +172,6 @@ Knock yourself down, then press F5; or knock down mobs and watch.
 - [ ] With leggings and boots, a bloody shin sits on the boot and a bloody thigh on the leggings,
   neither floating.
 - [ ] An elytra instead of a chestplate: arm and body blood is on the skin.
+- [ ] Get cut while wearing a chestplate: your own blood doesn't appear on the chestplate (it
+  still shows on bare skin, like a bare forearm or an uncovered head).
+- [ ] Punch or hit a bleeding mob: its blood does show on your armour.

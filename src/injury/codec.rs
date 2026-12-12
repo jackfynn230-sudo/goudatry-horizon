@@ -67,7 +67,7 @@ fn encode(b: &Body) -> Result<Compound, AttachmentError> {
     let mut born = Vec::new();
     for sp in &b.stains.splats {
         splats.extend([
-            sp.region.idx() as i32 | (sp.kind as i32) << 4 | i32::from(sp.size) << 8,
+            sp.region.idx() as i32 | (sp.kind as i32) << 4 | i32::from(sp.size) << 8 | i32::from(sp.foreign) << 16,
             site_bits(sp.site),
             sp.seed,
             sp.rgb as i32,
@@ -233,6 +233,7 @@ fn decode(c: &Compound) -> Result<Body, AttachmentError> {
             seed: chunk[2],
             rgb: chunk[3] as u32 & 0xFF_FFFF,
             born: born.get(n).copied().unwrap_or(0),
+            foreign: (chunk[0] >> 16) & 1 == 1,
         });
     }
     Ok(b)

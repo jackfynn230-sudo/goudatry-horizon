@@ -17,7 +17,9 @@ use mod_api::ModelPolygon;
 use std::collections::HashMap;
 
 pub const W: usize = 128;
-pub const H: usize = 256;
+/// Three tiles of the skin's net at twice its size: marks, every stain, and only others' blood
+/// (what shows on armour).
+pub const H: usize = 384;
 
 /// How a face of a part's base box maps plane space to the skin texture (0..1).
 #[derive(Clone, Copy, Debug)]
@@ -221,7 +223,7 @@ fn shade(argb: u32, k: f32) -> u32 {
 }
 
 /// Paint one blood patch in texel space on its face (`InjuryBloodAtlas.java:256-336`).
-fn paint_splat(c: &mut Canvas, m: &FaceMap, s: &Splat, slim: bool, level: u8, now: i64) {
+fn paint_splat(c: &mut Canvas, m: &FaceMap, s: &Splat, slim: bool, level: u8, now: i64, tile: i32) {
     let b = site::segment_box(s.region, slim);
     let plane = m.face.plane_box(b);
     let px = plane.0[0] + (plane.1[0] - plane.0[0]) * f32::from(s.site.u) / 255.0;
@@ -246,7 +248,7 @@ fn paint_splat(c: &mut Canvas, m: &FaceMap, s: &Splat, slim: bool, level: u8, no
             for xx in (x - r).floor() as i32..=(x + r).ceil() as i32 {
                 let (dx, dy) = (xx as f32 + 0.5 - x, yy as f32 + 0.5 - y);
                 if dx * dx + dy * dy <= r2 {
-                    c.put(xx, yy, col, 1, clip);
+                    c.put(xx, yy, col, tile, clip);
                 }
             }
         }
@@ -285,7 +287,7 @@ fn paint_splat(c: &mut Canvas, m: &FaceMap, s: &Splat, slim: bool, level: u8, no
                     let edge = r * (1.0 + 0.18 * (3.0 * a + p1).sin() + 0.10 * (5.0 * a + p2).sin() + 0.06 * (9.0 * a + p3).sin());
                     if dx * dx + dy * dy <= edge * edge {
                         let jitter = 0.86 + 0.28 * site::hash01(s.seed, 0, xx, yy);
-                        c.put(xx, yy, shade(base, jitter), 1, clip);
+                        c.put(xx, yy, shade(base, jitter), tile, clip);
                     }
                 }
             }
@@ -336,7 +338,7 @@ fn paint_splat(c: &mut Canvas, m: &FaceMap, s: &Splat, slim: bool, level: u8, no
                     let (sx, sy) = (x - dy * w as f32, y + dx * w as f32);
                     let streak = site::hash01(s.seed, 1, w, 0);
                     if streak < fade {
-                        c.put(sx.floor() as i32, sy.floor() as i32, shade(base, 0.8 + 0.3 * streak), 1, clip);
+                        c.put(sx.floor() as i32, sy.floor() as i32, shade(base, 0.8 + 0.3 * streak), tile, clip);
                     }
                 }
             }
@@ -357,6 +359,7 @@ fn made_up_splats(region: Region, level: u8, uuid: u128, now: i64) -> Vec<Splat>
             seed: (rng.next_u64() >> 33) as i32,
             rgb: super::body::RED_BLOOD,
             born: now - 6000,
+            foreign: false,
         })
         .collect()
 }
@@ -401,11 +404,16 @@ pub fn paint(body: &Body, faces: &Faces, slim: bool, covered: u16, bare_head: bo
         }
         for s in &splats {
             if let Some(m) = face_map(faces, r, s.site.face) {
-                paint_splat(&mut c, &m, s, slim, level, now);
+                paint_splat(&mut c, &m, s, slim, level, now, 1);
+                if s.foreign {
+                    paint_splat(&mut c, &m, s, slim, level, now, 2);
+                }
             }
         }
         if matches!(r, Region::RightForearm | Region::LeftForearm) {
-            paint_fist_coat(&mut c, faces, r, slim, level, &splats, now);
+            // The coat is from punches: someone else's blood.
+            paint_fist_coat(&mut c, faces, r, slim, level, &splats, now, 1);
+            paint_fist_coat(&mut c, faces, r, slim, level, &splats, now, 2);
         }
     }
     c
@@ -414,7 +422,7 @@ pub fn paint(body: &Body, faces: &Faces, slim: bool, covered: u16, bare_head: bo
 /// Punching something that bleeds coats the fist all the way round: a ragged band on all four
 /// sides of the hand end and the knuckles themselves, climbing the forearm with every bloody
 /// punch (a splat stays on its own face, so the coat is what wraps the corners).
-fn paint_fist_coat(c: &mut Canvas, faces: &Faces, r: Region, slim: bool, level: u8, splats: &[Splat], now: i64) {
+fn paint_fist_coat(c: &mut Canvas, faces: &Faces, r: Region, slim: bool, level: u8, splats: &[Splat], now: i64, tile: i32) {
     // Each bare-fisted hit on a bleeder leaves one smear at the hand end.
     let punches: Vec<&Splat> = splats.iter().filter(|s| s.kind == SplatKind::Smear && s.site.v >= 190).collect();
     let Some(newest) = punches.iter().max_by_key(|s| s.born) else { return };
@@ -450,7 +458,7 @@ fn paint_fist_coat(c: &mut Canvas, faces: &Faces, r: Region, slim: bool, level: 
                 let thin = if face == Face::Bottom { 0.0 } else { ((y - top) / reach.max(0.01)).clamp(0.0, 1.0) };
                 let speck = site::hash01(seed, fi as i32 + 13, px, py);
                 if speck < 0.55 + 0.45 * thin {
-                    c.put(px, py, shade(base, 0.82 + 0.3 * site::hash01(seed, 3, px, py)), 1, clip);
+                    c.put(px, py, shade(base, 0.82 + 0.3 * site::hash01(seed, 3, px, py)), tile, clip);
                 }
                 y += step;
                 row += 1;
