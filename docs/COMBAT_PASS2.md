@@ -7,8 +7,9 @@ built, the numbers it starts from, and what it leaves for later. The play-test s
 [PLAYTEST_COMBAT2.md](PLAYTEST_COMBAT2.md).
 
 Build: GTmod `native-11cd443-e1153cce2c39` (Dec 12). Source commits: `c843c4d` (pass 2),
-`5ac14c8` (grab fix), `8711229` (pass 2b), `4d1e29a` (backhand wrist turn). It compiles and its tests pass. **Nothing in pass 2
-or 2b has been play-tested yet.**
+`5ac14c8` (grab fix), `8711229` (pass 2b), `4d1e29a` (backhand wrist turn). It compiles and its tests pass. **Jack play-tested pass 2
+and 2b on Dec 12: they work.** The one issue he found, the axe leading with the back of its head
+on the backhand, is fixed (below).
 
 ## What Jack picked, and what was built
 
