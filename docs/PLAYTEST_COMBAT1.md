@@ -1,6 +1,6 @@
 # Play-test checklist: combat pass 1
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-b784a2f0728f`), in a **Survival** world with cheats on.
+Play **GTmod** in the Horizon launcher (`native-11cd443-1b4aa5f28007`), in a **Survival** world with cheats on.
 Arcs never hit Creative players. Easy or Normal difficulty both work. Spawn mobs with eggs or
 `/summon`. If the game crashes, send these files:
 - the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;
