@@ -1,0 +1,11 @@
+{
+  "item.goudatry.bandage": "Bandage",
+  "item.goudatry.splint": "Splint",
+  "subtitles.goudatry.injury.wet_hit": "Flesh is cut",
+  "subtitles.goudatry.injury.fracture": "Bone breaks",
+  "subtitles.goudatry.injury.bandage": "Bandage wraps",
+  "subtitles.goudatry.injury.heartbeat": "Heart pounds",
+  "subtitles.goudatry.injury.set_bone": "Bone is set",
+  "death.attack.goudatry.bleeding": "%1$s bled out",
+  "death.attack.goudatry.bleeding.player": "%1$s bled out while fighting %2$s"
+}

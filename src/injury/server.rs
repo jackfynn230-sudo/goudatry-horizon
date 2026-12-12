@@ -1,0 +1,613 @@
+//! Server side of the injury system.
+//!
+//! The damage hooks only get a `LevelRandomHost` (no entity reads or writes), so everything the
+//! hooks need about players and nearby attackers is cached here each tick, the hooks decide and
+//! update the body in memory, and `server_tick` does everything that touches the world: the
+//! vanilla health mirror, deaths, bleeding, penalties, sounds and the attachment sync.
+//!
+//! The lock is never held while calling into the game, because a call like `hurt` re-enters our
+//! own damage hooks.
+
+use super::anatomy::{Frame, Posture, posture_of};
+use super::body::{Body, Impairment, Region};
+use super::codec::BODY;
+use super::rules::{self, Profile, WeaponKind};
+use crate::math::*;
+use mod_api::{
+    ActiveEffect, AttributeModifier, AttributeOperation, EntityRef, EquipmentSlot, GameMode, Hand, Holder, Identifier,
+    LivingIncomingDamageEvent, LivingDamagePreEvent, ModifierLifetime, PlayerRef, ProjectileImpactEvent, ServerHost,
+    SoundSource, Text,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+/// What the hooks need to know about an online player.
+#[derive(Clone)]
+pub struct PlayerInfo {
+    pub uuid: u128,
+    pub max_hp: f32,
+    /// Our running estimate of vanilla health during the tick.
+    pub health: f32,
+    pub absorption: f32,
+    pub feet: V3,
+    pub yaw: f64,
+    pub look: V3,
+    pub size: [f64; 2],
+    pub posture: Posture,
+    /// [head, chest, legs, feet] wear real armour.
+    pub worn: [bool; 4],
+    pub invulnerable: bool,
+    pub alive: bool,
+}
+
+/// A living entity near a player, as an attacker.
+#[derive(Clone, Copy)]
+struct Attacker {
+    eye: V3,
+    look: V3,
+    centre: V3,
+    is_player: bool,
+    weapon: WeaponKind,
+}
+
+/// What `living_incoming_damage` saw of the hit that `living_damage_pre` is about to size.
+struct Incoming {
+    source_pos: Option<V3>,
+    victim_feet: V3,
+}
+
+struct DeathCause {
+    damage_type: String,
+    direct: u32,
+    causing: u32,
+}
+
+enum Fx {
+    Sound { uuid: u128, sound: &'static str, volume: f32, pitch: f32 },
+    ActionBar { uuid: u128, text: String },
+    Daze { uuid: u128, ticks: i32 },
+}
+
+#[derive(Default)]
+pub struct Server {
+    pub bodies: HashMap<u128, Body>,
+    /// Online players by entity id.
+    pub players: HashMap<u32, PlayerInfo>,
+    attackers: HashMap<u32, Attacker>,
+    incoming: HashMap<u32, Incoming>,
+    /// Projectile impact segments by victim entity id, from `projectile_impact`.
+    projectile_hits: HashMap<u32, (V3, V3)>,
+    pending_death: HashMap<u128, DeathCause>,
+    /// Entities we are killing ourselves: the damage hooks leave those hits alone.
+    lethal: HashSet<u32>,
+    totem: HashSet<u128>,
+    pub dirty: HashSet<u128>,
+    applied: HashMap<u128, Impairment>,
+    fx: Vec<Fx>,
+    rng: Option<Rng>,
+    tick: u64,
+}
+
+pub fn server() -> MutexGuard<'static, Server> {
+    static S: OnceLock<Mutex<Server>> = OnceLock::new();
+    S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Server {
+    fn rng(&mut self) -> &mut Rng {
+        let tick = self.tick;
+        self.rng.get_or_insert_with(|| Rng::new(0x60DA_7121 ^ tick))
+    }
+    pub fn new_epoch(&mut self) -> u64 {
+        self.rng().next_u64() | 1
+    }
+}
+
+// ---- damage hooks ---------------------------------------------------------------------------
+
+pub fn on_incoming_damage(event: &LivingIncomingDamageEvent<'_>) {
+    if event.cancelled {
+        return;
+    }
+    let id = event.entity as u32;
+    let mut s = server();
+    if !s.players.contains_key(&id) || s.lethal.contains(&id) {
+        return;
+    }
+    s.incoming.insert(id, Incoming { source_pos: event.source.position, victim_feet: event.victim.position });
+}
+
+pub fn on_projectile_impact(host: &dyn mod_api::Host, event: &ProjectileImpactEvent<'_>) {
+    let Some(victim) = event.entity else { return };
+    if !server().players.contains_key(&victim) {
+        return;
+    }
+    let vel = host.entity(event.projectile).and_then(|p| p.velocity(host)).unwrap_or([0.0; 3]);
+    let dir = if len(vel) > 1e-6 { norm(vel) } else { [0.0, -1.0, 0.0] };
+    let seg = (sub(event.at, scale(dir, 2.0)), add(event.at, scale(dir, 2.0)));
+    server().projectile_hits.insert(victim, seg);
+}
+
+/// Size one hit: route it over the body now, and give vanilla only the change of the vital
+/// mirror, so vanilla never kills by itself (`InjuryService.routeFinalDamage`).
+pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
+    let id = event.entity as u32;
+    let mut guard = server();
+    let s = &mut *guard;
+    if s.lethal.contains(&id) {
+        return;
+    }
+    let Some(pc) = s.players.get(&id).cloned() else { return };
+    if !pc.alive || pc.invulnerable || !s.bodies.contains_key(&pc.uuid) {
+        return;
+    }
+    let amount = event.container.new_damage();
+    if !(amount > 0.0) {
+        return;
+    }
+    // Absorption is taken next by vanilla; only what passes it injures.
+    let absorbed = amount.min(pc.absorption.max(0.0));
+    let accepted = amount - absorbed;
+    if let Some(p) = s.players.get_mut(&id) {
+        p.absorption -= absorbed;
+    }
+    if accepted <= 1e-4 {
+        return;
+    }
+    let dtype = event.source.damage_type;
+    let direct = event.source.direct.max(0) as u32;
+    let causing = event.source.causing.max(0) as u32;
+    let attacker = s.attackers.get(&direct).copied().or_else(|| s.attackers.get(&causing).copied());
+    let direct_living = direct != 0 && s.attackers.contains_key(&direct);
+    let profile = rules::profile(dtype, direct_living);
+    let incoming = s.incoming.remove(&id);
+    let projectile = s.projectile_hits.remove(&id);
+    let feet = incoming.as_ref().map(|i| i.victim_feet).unwrap_or(pc.feet);
+
+    let (contact, strategy) = if profile == Profile::Contact {
+        let jitter = s.rng().range(-0.18, 0.18);
+        localize(&pc, feet, dtype, direct_living, attacker, projectile, incoming.and_then(|i| i.source_pos), jitter)
+    } else {
+        (None, "none")
+    };
+    let struck = match profile {
+        Profile::Contact | Profile::Torso => Some(contact.unwrap_or(Region::Torso)),
+        Profile::Head => Some(Region::Head),
+        Profile::LowerLegs | Profile::Distributed => None,
+    };
+    let weapon = if direct_living { attacker.map_or(WeaponKind::None, |a| a.weapon) } else { WeaponKind::None };
+    let impact = rules::impact(dtype, profile, weapon);
+    let mark = rules::mark_kind(dtype, impact);
+    let coverage = match (profile, struck) {
+        (Profile::Contact | Profile::Head, Some(r)) => rules::coverage(r, pc.worn),
+        _ => 0.0,
+    };
+
+    let max_hp = pc.max_hp;
+    let Some(body) = s.bodies.get_mut(&pc.uuid) else { return };
+    let shares = rules::shares(profile, dtype, contact, body);
+    let before = body.mirror(max_hp);
+    let tissue = body.route(accepted, &shares, max_hp);
+    let outcome = body.injure(&tissue, max_hp, impact, mark, struck, coverage);
+    let vital = body.vital();
+    let after = if vital <= 0.0 { 0.0 } else { body.mirror(max_hp) };
+    let vanilla = (before - after).max(0.0).min((pc.health - 1.0).max(0.0));
+    body.last_hit = format!(
+        "source={dtype} profile={profile:?} strategy={strategy} region={} amount={accepted:.2} impact={impact:?} cover={coverage:.2} vital-mirror={after:.2}",
+        struck.map_or("spread", |r| r.label()),
+    );
+    body.last_hit.truncate(256);
+    event.container.set_new_damage(absorbed + vanilla);
+    if let Some(p) = s.players.get_mut(&id) {
+        p.health -= vanilla;
+    }
+    if vital <= 0.0 {
+        s.pending_death.entry(pc.uuid).or_insert(DeathCause { damage_type: dtype.to_string(), direct, causing });
+    }
+    s.dirty.insert(pc.uuid);
+    if outcome.bleeding {
+        s.fx.push(Fx::Sound { uuid: pc.uuid, sound: "goudatry:injury.wet_hit", volume: 0.8, pitch: 1.0 });
+    }
+    if let Some(r) = outcome.new_fracture {
+        s.fx.push(Fx::Sound { uuid: pc.uuid, sound: "goudatry:injury.fracture", volume: 1.0, pitch: 1.0 });
+        s.fx.push(Fx::ActionBar { uuid: pc.uuid, text: format!("Your {} is broken.", r.label().to_lowercase()) });
+    }
+    if outcome.new_concussion {
+        // Phase 3 brings the real knockout; until then a concussion dazes.
+        s.fx.push(Fx::Daze { uuid: pc.uuid, ticks: 160 });
+        s.fx.push(Fx::ActionBar { uuid: pc.uuid, text: "You are concussed.".into() });
+    }
+}
+
+/// Which region a located hit lands on (`InjuryHitScope`).
+#[allow(clippy::too_many_arguments)]
+fn localize(
+    pc: &PlayerInfo,
+    feet: V3,
+    dtype: &str,
+    direct_living: bool,
+    attacker: Option<Attacker>,
+    projectile: Option<(V3, V3)>,
+    source_pos: Option<V3>,
+    jitter: f64,
+) -> (Option<Region>, &'static str) {
+    let Some(frame) = Frame::new(feet, pc.yaw, pc.look, pc.size, pc.posture) else {
+        return (None, "unsupported-pose");
+    };
+    if let Some((a, b)) = projectile {
+        return (frame.raycast(a, b), "projectile-impact");
+    }
+    if rules::is_projectile(dtype) {
+        // No captured impact: trace from where the projectile was toward the body's axis.
+        if let Some(src) = source_pos {
+            let aim = frame.axis_point((src[1] - feet[1]).clamp(0.1 * pc.size[1], 0.92 * pc.size[1]));
+            let dir = norm(sub(aim, src));
+            return (frame.raycast(sub(src, scale(dir, 1.0)), add(aim, scale(dir, 1.0))), "projectile-trace");
+        }
+        return (None, "projectile-no-trace");
+    }
+    if direct_living {
+        if let Some(a) = attacker {
+            if a.is_player {
+                return (frame.raycast(a.eye, add(a.eye, scale(norm(a.look), 8.0))), "player-look-ray");
+            }
+            // Mob melee estimate: from the attacker's centre to the target's axis at the
+            // attacker's height, with a little swing spread.
+            let h = (a.centre[1] - feet[1] + jitter).clamp(0.1 * pc.size[1], 0.92 * pc.size[1]);
+            let aim = frame.axis_point(h);
+            let through = add(aim, sub(aim, a.centre));
+            return (frame.raycast(a.centre, through), "mob-melee-estimate");
+        }
+    }
+    (None, "no-contact")
+}
+
+// ---- tick ----------------------------------------------------------------------------------
+
+fn worn_armor(host: &dyn mod_api::Host, living: mod_api::LivingRef) -> [bool; 4] {
+    let slot = |s: EquipmentSlot| {
+        living
+            .equipment(host, s)
+            .filter(|st| st.count() > 0)
+            .is_some_and(|st| rules::is_armor_item(&st.item().id(host)))
+    };
+    [slot(EquipmentSlot::Head), slot(EquipmentSlot::Chest), slot(EquipmentSlot::Legs), slot(EquipmentSlot::Feet)]
+}
+
+fn weapon_of(host: &dyn mod_api::Host, living: mod_api::LivingRef) -> WeaponKind {
+    let id = living.hand_item(host, Hand::Main).filter(|s| s.count() > 0).map(|s| s.item().id(host));
+    rules::weapon_kind(id.as_deref())
+}
+
+/// A snapshot of one online player, read from the game without the lock.
+struct Snapshot {
+    player: PlayerRef,
+    info: PlayerInfo,
+    food: i32,
+}
+
+fn snapshot(host: &dyn mod_api::Host, player: PlayerRef) -> Option<Snapshot> {
+    let entity = player.entity();
+    let living = host.living(entity)?;
+    let bbox = entity.bounding_box(host)?;
+    let mode = player.game_mode(host);
+    Some(Snapshot {
+        player,
+        food: player.food(host).map_or(20, |f| f.level),
+        info: PlayerInfo {
+            uuid: player.uuid(),
+            max_hp: living.max_health(host)?.max(1.0),
+            health: living.health(host)?,
+            absorption: living.absorption(host).unwrap_or(0.0),
+            feet: entity.position(host)?,
+            yaw: f64::from(entity.body_yaw(host).unwrap_or(0.0)),
+            look: entity.view_vector(host).unwrap_or([0.0, 0.0, 1.0]),
+            size: [bbox[1][0] - bbox[0][0], bbox[1][1] - bbox[0][1]],
+            posture: posture_of(entity.pose(host).unwrap_or("standing")),
+            worn: worn_armor(host, living),
+            invulnerable: matches!(mode, Some(GameMode::Creative | GameMode::Spectator)),
+            alive: living.health(host)? > 0.0,
+        },
+    })
+}
+
+pub fn load_body(host: &mut dyn ServerHost, uuid: u128) {
+    let stored = BODY.get_existing(host, Holder::Player(uuid)).ok().flatten();
+    let mut s = server();
+    let body = match stored {
+        Some(b) => b,
+        None => {
+            let epoch = s.new_epoch();
+            s.dirty.insert(uuid);
+            Body::fresh(epoch)
+        }
+    };
+    s.bodies.insert(uuid, body);
+    s.applied.remove(&uuid);
+}
+
+pub fn unload_body(host: &mut dyn ServerHost, uuid: u128) {
+    let body = {
+        let mut s = server();
+        s.players.retain(|_, p| p.uuid != uuid);
+        s.applied.remove(&uuid);
+        s.dirty.remove(&uuid);
+        s.pending_death.remove(&uuid);
+        s.bodies.remove(&uuid)
+    };
+    if let Some(b) = body {
+        let _ = BODY.set(host, Holder::Player(uuid), b);
+    }
+}
+
+pub fn fresh_body(uuid: u128) {
+    let mut s = server();
+    let epoch = s.new_epoch();
+    s.bodies.insert(uuid, Body::fresh(epoch));
+    s.dirty.insert(uuid);
+    s.applied.remove(&uuid);
+    s.pending_death.remove(&uuid);
+}
+
+pub fn on_totem(uuid: u128) {
+    server().totem.insert(uuid);
+}
+
+pub fn tick(host: &mut dyn ServerHost) {
+    let players = host.players().server_players();
+    let snaps: Vec<Snapshot> = players.into_iter().filter_map(|p| snapshot(&*host, p)).collect();
+
+    // Bodies for anyone who joined before we saw them (a reload, the first tick).
+    let missing: Vec<u128> = {
+        let s = server();
+        snaps.iter().map(|sn| sn.info.uuid).filter(|u| !s.bodies.contains_key(u)).collect()
+    };
+    for uuid in missing {
+        load_body(host, uuid);
+    }
+
+    // Attackers near each player, for hit localization during the next tick.
+    let player_ids: HashSet<u32> = snaps.iter().map(|s| s.player.entity().id()).collect();
+    let mut attackers = HashMap::new();
+    for sn in &snaps {
+        let Some(level) = sn.player.level(&*host) else { continue };
+        let r = [7.0; 3];
+        let Some(near) = level.entities_in(&*host, sub(sn.info.feet, r), add(sn.info.feet, r)) else { continue };
+        for e in near {
+            if attackers.contains_key(&e.id()) {
+                continue;
+            }
+            let Some(living) = host.living(e) else { continue };
+            let (Some(eye), Some(bbox)) = (e.eye_position(&*host), e.bounding_box(&*host)) else { continue };
+            attackers.insert(
+                e.id(),
+                Attacker {
+                    eye,
+                    look: e.view_vector(&*host).unwrap_or([0.0, 0.0, 1.0]),
+                    centre: scale(add(bbox[0], bbox[1]), 0.5),
+                    is_player: player_ids.contains(&e.id()),
+                    weapon: weapon_of(&*host, living),
+                },
+            );
+        }
+    }
+
+    let regen_key = host.effect_key("minecraft:regeneration");
+    let regen: HashMap<u128, i32> = snaps
+        .iter()
+        .filter_map(|sn| {
+            let living = host.living(sn.player.entity())?;
+            let e = living.effect(&*host, regen_key?)?;
+            Some((sn.info.uuid, e.amplifier))
+        })
+        .collect();
+
+    // Deaths decided by the hooks or the clocks: kill with the hit's own source, so totems,
+    // death messages and kill credit behave as vanilla.
+    let deaths: Vec<(u128, DeathCause)> = {
+        let mut s = server();
+        s.pending_death.drain().collect()
+    };
+    for (uuid, cause) in deaths {
+        let Some(sn) = snaps.iter().find(|sn| sn.info.uuid == uuid) else { continue };
+        if !sn.info.alive || sn.info.invulnerable {
+            continue;
+        }
+        let entity = sn.player.entity();
+        let id = entity.id();
+        server().lethal.insert(id);
+        let direct = (cause.direct != 0).then(|| host.entity(cause.direct)).flatten();
+        let causing = (cause.causing != 0).then(|| host.entity(cause.causing)).flatten();
+        let landed = entity.hurt(host, &cause.damage_type, 1.0e6, direct, causing) == Some(true);
+        let still = host.living(entity).and_then(|l| l.health(&*host)).unwrap_or(0.0);
+        if !landed && still > 0.0 && !server().totem.contains(&uuid) {
+            let _ = entity.hurt(host, "minecraft:generic_kill", 1.0e6, None, None);
+        }
+        let still = host.living(entity).and_then(|l| l.health(&*host)).unwrap_or(0.0);
+        let mut s = server();
+        s.lethal.remove(&id);
+        if still > 0.0 {
+            // A totem (or another mod) kept them alive: the vitals take vanilla's health.
+            let max_hp = sn.info.max_hp;
+            if let Some(b) = s.bodies.get_mut(&uuid) {
+                b.heal_vitals_to(still.max(1.0) / max_hp);
+            }
+            s.dirty.insert(uuid);
+        }
+    }
+
+    // The rules, under the lock; world writes are collected and done after.
+    let mut health_writes: Vec<(EntityRef, f32)> = Vec::new();
+    let mut exhaustion: Vec<(PlayerRef, f32)> = Vec::new();
+    let mut modifiers: Vec<(EntityRef, Impairment, Option<Impairment>)> = Vec::new();
+    let mut no_sprint: Vec<EntityRef> = Vec::new();
+    let mut syncs: Vec<(u128, Body)> = Vec::new();
+    let fx: Vec<Fx>;
+    {
+        let mut guard = server();
+        let s = &mut *guard;
+        s.tick += 1;
+        let tick = s.tick;
+        let second = tick % 20 == 0;
+        s.attackers = attackers;
+        s.incoming.clear();
+        s.projectile_hits.clear();
+        s.totem.clear();
+        s.players.clear();
+        for sn in &snaps {
+            let mut info = sn.info.clone();
+            let uuid = info.uuid;
+            let max_hp = info.max_hp;
+            let Some(body) = s.bodies.get_mut(&uuid) else { continue };
+            let mut changed = false;
+            if info.alive && !info.invulnerable {
+                // Reconcile vanilla health with the mirror: a rise is a heal reaching every
+                // region (food regen, potions), a drop came from outside our routing.
+                let expected = body.mirror(max_hp);
+                let delta = info.health - expected;
+                if delta > 0.01 {
+                    body.heal_all(delta, max_hp);
+                    changed = true;
+                } else if delta < -0.01 && info.health > 1.0 {
+                    body.drain_vitals(-delta / max_hp, 0.0);
+                    changed = true;
+                }
+                // Regeneration also mends limbs once the vitals are full.
+                if let Some(&amp) = regen.get(&uuid) {
+                    let every = (50u64 >> amp.clamp(0, 31)).max(1);
+                    if body.vital() >= 1.0 && tick % every == 0 && body.regions.iter().any(|r| r.integrity < 1.0) {
+                        body.heal_all(1.0, max_hp);
+                        changed = true;
+                    }
+                }
+                if second {
+                    let med = body.medical_second(max_hp, sn.food >= 18, false);
+                    let blood = body.blood_second(max_hp, sn.food, tick as i64, false);
+                    changed |= med.changed || blood.changed;
+                    let cost = 6.0 * med.repaired_points + 20.0 * blood.blood_gained;
+                    if cost > 0.0 {
+                        exhaustion.push((sn.player, cost));
+                    }
+                    if let Some(ticks) = blood.faint_ticks {
+                        s.fx.push(Fx::Daze { uuid, ticks });
+                        s.fx.push(Fx::ActionBar { uuid, text: "You pass out from blood loss.".into() });
+                    }
+                }
+                if body.vital() <= 0.0 {
+                    s.pending_death.entry(uuid).or_insert(DeathCause {
+                        damage_type: "goudatry:bleeding".into(),
+                        direct: 0,
+                        causing: 0,
+                    });
+                } else {
+                    let mirror = body.mirror(max_hp);
+                    if (mirror - info.health).abs() > 0.01 {
+                        health_writes.push((sn.player.entity(), mirror));
+                    }
+                    info.health = mirror;
+                }
+            } else if info.invulnerable && second {
+                changed |= body.blood_second(max_hp, sn.food, tick as i64, true).changed;
+            }
+            if changed {
+                s.dirty.insert(uuid);
+            }
+            let imp = if info.invulnerable { Impairment::default() } else { body.impairment() };
+            if imp.legs_unavailable == 2 {
+                no_sprint.push(sn.player.entity());
+            }
+            let old = s.applied.get(&uuid).copied();
+            if old != Some(imp) {
+                modifiers.push((sn.player.entity(), imp, old));
+                s.applied.insert(uuid, imp);
+            }
+            s.players.insert(sn.player.entity().id(), info);
+        }
+        for uuid in std::mem::take(&mut s.dirty) {
+            if let Some(b) = s.bodies.get(&uuid) {
+                syncs.push((uuid, b.clone()));
+            }
+        }
+        fx = std::mem::take(&mut s.fx);
+    }
+
+    for (entity, hp) in health_writes {
+        if let Some(l) = host.living(entity) {
+            l.set_health(host, hp);
+        }
+    }
+    for (player, amount) in exhaustion {
+        player.add_exhaustion(host, amount);
+    }
+    for (entity, imp, old) in modifiers {
+        apply_modifiers(host, entity, imp, old);
+    }
+    for entity in no_sprint {
+        if let Some(l) = host.living(entity) {
+            l.set_sprinting(host, false);
+        }
+    }
+    for (uuid, body) in syncs {
+        let _ = BODY.set(host, Holder::Player(uuid), body);
+    }
+    for f in fx {
+        run_fx(host, f);
+    }
+}
+
+const MODIFIERS: [(&str, &str); 5] = [
+    ("minecraft:movement_speed", "goudatry:injury_speed"),
+    ("minecraft:jump_strength", "goudatry:injury_jump"),
+    ("minecraft:attack_speed", "goudatry:injury_attack_speed"),
+    ("minecraft:block_break_speed", "goudatry:injury_mining"),
+    ("minecraft:attack_damage", "goudatry:injury_blood_weakness"),
+];
+
+fn apply_modifiers(host: &mut dyn ServerHost, entity: EntityRef, imp: Impairment, old: Option<Impairment>) {
+    let Some(living) = host.living(entity) else { return };
+    let amounts = [imp.speed, imp.jump, imp.attack_speed, imp.mining, imp.attack_damage];
+    let olds = old.map(|o| [o.speed, o.jump, o.attack_speed, o.mining, o.attack_damage]);
+    for (i, (attribute, id)) in MODIFIERS.iter().enumerate() {
+        if olds.is_some_and(|o| o[i] == amounts[i]) {
+            continue;
+        }
+        let Ok(id) = Identifier::parse(id) else { continue };
+        living.remove_attribute_modifier(host, attribute, &id);
+        if amounts[i].abs() > 1e-6 {
+            let m = AttributeModifier::new(id, amounts[i], AttributeOperation::AddMultipliedTotal);
+            living.add_attribute_modifier(host, attribute, m, ModifierLifetime::Transient);
+        }
+    }
+}
+
+fn run_fx(host: &mut dyn ServerHost, f: Fx) {
+    match f {
+        Fx::Sound { uuid, sound, volume, pitch } => {
+            let Some(p) = host.player(uuid) else { return };
+            let (Some(level), Some(pos)) = (p.level(&*host), p.entity().position(&*host)) else { return };
+            level.play_sound(host, sound, add(pos, [0.0, 1.0, 0.0]), SoundSource::Players, volume, pitch);
+        }
+        Fx::ActionBar { uuid, text } => {
+            if let Some(p) = host.player(uuid) {
+                let _ = p.action_bar(host, Text::literal(text));
+            }
+        }
+        Fx::Daze { uuid, ticks } => {
+            let Some(p) = host.player(uuid) else { return };
+            let Some(living) = host.living(p.entity()) else { return };
+            for (id, amp) in [("minecraft:nausea", 0), ("minecraft:slowness", 3), ("minecraft:mining_fatigue", 2)] {
+                if let Some(key) = host.effect_key(id) {
+                    living.add_effect(host, &ActiveEffect::new(key, ticks, amp, true, false, true));
+                }
+            }
+        }
+    }
+}
+
+// ---- gating ---------------------------------------------------------------------------------
+
+/// Hand availability for one hand of a player. Main hand = right arm (right-handed players;
+/// the main-arm option isn't readable from the SDK yet).
+pub fn hand_available(body: &Body, hand: Hand) -> bool {
+    body.hand_available(hand == Hand::Off)
+}

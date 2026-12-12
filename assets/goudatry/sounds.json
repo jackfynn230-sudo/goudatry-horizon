@@ -1,0 +1,63 @@
+{
+  "injury.wet_hit": {
+    "subtitle": "subtitles.goudatry.injury.wet_hit",
+    "sounds": [
+      {
+        "name": "goudatry:injury/wet_hit_1",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "goudatry:injury/wet_hit_2",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "goudatry:injury/wet_hit_3",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "injury.fracture": {
+    "subtitle": "subtitles.goudatry.injury.fracture",
+    "sounds": [
+      {
+        "name": "goudatry:injury/fracture_1",
+        "attenuation_distance": 16
+      },
+      {
+        "name": "goudatry:injury/fracture_2",
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "injury.bandage": {
+    "subtitle": "subtitles.goudatry.injury.bandage",
+    "sounds": [
+      {
+        "name": "goudatry:injury/bandage_1",
+        "attenuation_distance": 10
+      },
+      {
+        "name": "goudatry:injury/bandage_2",
+        "attenuation_distance": 10
+      }
+    ]
+  },
+  "injury.heartbeat": {
+    "subtitle": "subtitles.goudatry.injury.heartbeat",
+    "sounds": [
+      {
+        "name": "goudatry:injury/heartbeat",
+        "attenuation_distance": 6
+      }
+    ]
+  },
+  "injury.set_bone": {
+    "subtitle": "subtitles.goudatry.injury.set_bone",
+    "sounds": [
+      {
+        "name": "goudatry:injury/set_bone",
+        "attenuation_distance": 12
+      }
+    ]
+  }
+}
