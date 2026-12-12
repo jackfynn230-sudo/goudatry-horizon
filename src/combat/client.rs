@@ -74,7 +74,10 @@ pub struct Client {
     // lock-on
     pub lock: Option<u32>,
     blind: i32,
+    /// The yaw the lock last set (per frame), and the mouse turn added since the last tick.
     set_yaw: Option<f32>,
+    mouse_turn: f32,
+    last_frame: Option<std::time::Instant>,
     pick_checked: bool,
     // HUD
     shown_stamina: Option<f32>,
@@ -267,6 +270,7 @@ pub fn tick(host: &mut dyn ClientHost) {
     // Positions of the mobs drawn and the lock target, for smooth geometry.
     let mut track: Vec<u32> = c.moves.keys().copied().collect();
     track.extend(c.lock);
+    track.push(me.id());
     let mut pos = HashMap::new();
     for id in track {
         if let Some(p) = host.entity(id).and_then(|e| e.position(&*host)) {
@@ -347,6 +351,7 @@ pub fn tick(host: &mut dyn ClientHost) {
             }
             c.blind = 0;
             c.set_yaw = None;
+            c.mouse_turn = 0.0;
         }
     }
     if let (Some(id), Some(eye), Some(rot)) = (c.lock, eye, rot) {
@@ -359,24 +364,14 @@ pub fn tick(host: &mut dyn ClientHost) {
                 if c.blind > LOCK_BLIND {
                     c.lock = None;
                 } else {
-                    // A hard mouse turn flicks to the next target that way.
-                    let mut target = t;
-                    if let Some(last) = c.set_yaw {
-                        let turn = wrap(rot[0] - last);
-                        if turn.abs() > FLICK {
-                            if let Some(next) = pick_target(&*host, me, eye, rot[0], Some(t), turn.signum() as i32) {
-                                c.lock = Some(next);
-                                target = host.entity(next).unwrap_or(t);
-                            }
+                    // A hard mouse turn (summed over the tick's frames) flicks to the next target
+                    // that way. The view itself is turned every frame, in `frame`.
+                    let turn = std::mem::take(&mut c.mouse_turn);
+                    if turn.abs() > FLICK {
+                        if let Some(next) = pick_target(&*host, me, eye, rot[0], Some(t), turn.signum() as i32) {
+                            c.lock = Some(next);
                         }
                     }
-                    let aim = aim_point(&*host, target).unwrap_or(aim);
-                    let want_yaw = yaw_to(eye, aim);
-                    let want_pitch = pitch_to(eye, aim).clamp(-60.0, 60.0);
-                    let yaw = rot[0] + wrap(want_yaw - rot[0]) * 0.45;
-                    let pitch = rot[1] + (want_pitch - rot[1]) * 0.35;
-                    let _ = host.set_local_rotation(yaw, pitch);
-                    c.set_yaw = Some(yaw);
                 }
             }
             _ => c.lock = None,
@@ -384,6 +379,44 @@ pub fn tick(host: &mut dyn ClientHost) {
     }
     if c.lock.is_none() {
         c.set_yaw = None;
+        c.mouse_turn = 0.0;
+    }
+}
+
+/// How fast the locked view closes on its target, per second (the gap shrinks by
+/// `1 - e^(-rate dt)` a frame): about what 45% and 35% a tick were, without the steps.
+const LOCK_YAW_RATE: f32 = 12.0;
+const LOCK_PITCH_RATE: f32 = 8.5;
+
+/// Every frame while locked on: turn the view a frame's share toward the target, aiming from
+/// where the eyes are drawn this frame at where the target is drawn (both between ticks).
+pub fn frame(host: &mut dyn ClientHost, partial: f32) {
+    let mut c = client();
+    let now = std::time::Instant::now();
+    let dt = c.last_frame.map_or(0.0, |l| now.duration_since(l).as_secs_f32()).min(0.1);
+    c.last_frame = Some(now);
+    let Some(id) = c.lock else { return };
+    let Some(me) = local(&*host).map(|p| p.entity()) else { return };
+    let (Some(eye), Some(rot), Some(target)) = (me.eye_position(&*host), me.rotation(&*host), host.entity(id)) else { return };
+    let Some(aim) = aim_point(&*host, target) else { return };
+    // Each position as drawn this frame: its tick position moved back along last tick's step.
+    let between = |c: &Client, e: u32, p: V3| -> V3 {
+        c.pos.get(&e).map_or(p, |(prev, cur)| add(p, scale(sub(*cur, *prev), f64::from(partial) - 1.0)))
+    };
+    let eye = between(&c, me.id(), eye);
+    let aim = between(&c, id, aim);
+    // What the mouse turned since our last frame counts toward a flick.
+    if let Some(last) = c.set_yaw {
+        c.mouse_turn += wrap(rot[0] - last);
+    }
+    let want_yaw = yaw_to(eye, aim);
+    let want_pitch = pitch_to(eye, aim).clamp(-60.0, 60.0);
+    let ky = 1.0 - (-LOCK_YAW_RATE * dt).exp();
+    let kp = 1.0 - (-LOCK_PITCH_RATE * dt).exp();
+    let yaw = rot[0] + wrap(want_yaw - rot[0]) * ky;
+    let pitch = rot[1] + (want_pitch - rot[1]) * kp;
+    if host.set_local_rotation(yaw, pitch).is_ok() {
+        c.set_yaw = Some(yaw);
     }
 }
 

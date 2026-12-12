@@ -243,6 +243,15 @@ Jack's first play-test, and what each problem turned out to be:
   another mob's hands, so the server now sends the held item's id in `MobMove.held`.
 - **Known limit:** a helmet is still drawn by vanilla at vanilla's head pose. Mid-move it can sit
   slightly off the redrawn head.
+- **Lock-on stuttered.** It turned the view once a tick (20 times a second) by 45% of the gap,
+  which stepped at any higher frame rate. The view now turns every frame, in `render_frame_pre`
+  (`client::frame`):
+  - it eases in by `1 - e^(-rate dt)` (yaw 12/s, pitch 8.5/s);
+  - it aims from the eye as drawn this frame at the target as drawn this frame, both
+    interpolated between ticks.
+
+  The tick still picks, breaks and switches the lock. A flick is now the mouse turn summed over
+  the tick's frames.
 - **Roll animation:** not part of pass 1. The roll is a dash with i-frames; roll and guard poses
   belong to pass 3 (player movesets).
 

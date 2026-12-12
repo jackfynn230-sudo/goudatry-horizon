@@ -8,7 +8,7 @@ mod terrain;
 
 use injury::items::{BANDAGE, SPLINT, Supply};
 use mod_api::{
-    AttackEntityEvent, CalculatePlayerTurnEvent, ClientHost, EntityInvulnerabilityCheckEvent, LevelSide, LivingShieldBlockEvent, MouseScrollingEvent,
+    AttackEntityEvent, CalculatePlayerTurnEvent, RenderFramePreEvent, ClientHost, EntityInvulnerabilityCheckEvent, LevelSide, LivingShieldBlockEvent, MouseScrollingEvent,
     PlayerTickPreEvent, RenderLivingPostEvent, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
     EntitySizeEvent, Flow, GuiDraw, Hand, HealthHudEvent, HearsProjectileImpactsEvent, Hooks, Host, HostSide,
     InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
@@ -308,6 +308,10 @@ impl Hooks for GoudaTry {
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut MouseScrollingEvent) -> Flow {
         if combat::client::scroll(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn render_frame_pre(&self, host: &mut dyn ClientHost, event: &mut RenderFramePreEvent) {
+        combat::client::frame(host, event.world_partial_tick);
     }
 
     fn calculate_player_turn(&self, _host: &dyn ClientHost, event: &mut CalculatePlayerTurnEvent) {
