@@ -388,6 +388,10 @@ impl Hooks for GoudaTry {
         if ragdoll::client::local_down() {
             return Flow::Cancel;
         }
+        // Mid-move: the move's own arms and weapon (pass 3).
+        if combat::render::hand(host, event) {
+            return Flow::Cancel;
+        }
         injury::render::hand(host, event)
     }
 
@@ -435,6 +439,11 @@ impl Hooks for GoudaTry {
 
     fn camera_pose(&self, host: &dyn ClientHost, event: &mut CameraPoseEvent<'_>) {
         ragdoll::client::camera_pose(host, event);
+        combat::client::camera_pose(host, event);
+    }
+
+    fn camera_roll(&self, host: &dyn ClientHost, event: &mut mod_api::CameraRollEvent) {
+        combat::client::camera_roll(host, event);
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {

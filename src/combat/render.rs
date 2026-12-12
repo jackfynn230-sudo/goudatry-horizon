@@ -892,3 +892,68 @@ fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, mv: &moves::
     draw.item(stack, ItemDisplayContext::ThirdPersonRightHand, None, seed as i32);
     draw.pop();
 }
+
+/// First person (`render_hand`): while the local player is making a move, its arms and weapon
+/// are drawn from the same pose the third-person body and the arcs use, seen from the eye, and
+/// vanilla's hands are cancelled (true). The main hand's call draws both arms; the off hand's
+/// only cancels. A roll shows no hands.
+pub fn hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEvent<'_, '_>) -> bool {
+    use super::pmoves::{self, PLAYER_SCALE};
+    use crate::injury::body::Region;
+    let id = e.render.player_entity_id as u32;
+    let Some(seen) = player_move(id) else { return false };
+    if e.render.hand != mod_api::Hand::Main {
+        return true;
+    }
+    let Some((mv_id, t)) = move_t(host, &seen, e.render.partial) else { return true };
+    if mv_id == MoveId::PRoll {
+        return true;
+    }
+    let Some(cam) = host.camera() else { return true };
+    let mv = moves::get(mv_id);
+    let w = if mv_id == MoveId::PGuard {
+        let k = (t / pmoves::GUARD_HOLD).clamp(0.0, 1.0);
+        k * k * (3.0 - 2.0 * k)
+    } else {
+        anim::blend_weight(t, mv.length())
+    };
+    let pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, seen.mv.drop), w);
+    let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * e.render.partial;
+    let look = crate::injury::render::look_of(id).unwrap_or_default();
+    let (sprite, slim) = crate::injury::render::skin_sprite(host, id, true, &look.skin);
+    let Some(model) = baked(host, if slim { "minecraft:player_slim#main" } else { "minecraft:player#main" }) else { return false };
+
+    let draw = &mut *e.draw;
+    draw.push();
+    // From the view to the world's axes at the eye, down to the feet, and into the model frame
+    // of a body facing the move (as the third-person body is drawn).
+    draw.rotate_about([1.0, 0.0, 0.0], e.render.interpolated_pitch, [0.0; 3]);
+    draw.rotate_about([0.0, 1.0, 0.0], 180.0 + cam.yaw, [0.0; 3]);
+    draw.translate([0.0, -cam.eye_height, 0.0]);
+    draw.rotate_about([0.0, 1.0, 0.0], -facing, [0.0; 3]);
+    draw.scale([1.0, -1.0, -1.0]);
+    draw.scale([PLAYER_SCALE as f32; 3]);
+    draw.translate([0.0, -1.501, 0.0]);
+    for (i, right) in [true, false].into_iter().enumerate() {
+        let (upper, lower) = if right { (Region::RightUpperArm, Region::RightForearm) } else { (Region::LeftUpperArm, Region::LeftForearm) };
+        if look.missing(upper) {
+            continue;
+        }
+        let (polys, base) = &model.arms[i];
+        let arm = if right { pose.right } else { pose.left };
+        let mut polys = polys.clone();
+        if look.missing(lower) {
+            polys.retain(|p| p.vertices.iter().all(|v| v.pos[1] <= anim::ELBOW as f32 + 0.01));
+        }
+        bodymesh::bend(&mut polys, anim::ELBOW as f32, arm.elbow);
+        let pp = arm_pose(&pose, right, *base, None, 1.0);
+        draw.model_part(&ModelPart::new(polys, Vec::new(), pp), &sprite, WHITE);
+    }
+    if !seen.mv.held.is_empty() && !look.missing(Region::RightForearm) && !look.missing(Region::RightUpperArm) {
+        if let Some(stack) = Identifier::parse(&seen.mv.held).ok().and_then(|i| host.item_key(&i)).map(ItemStack::of) {
+            held_in_hand(draw, &pose, mv, t, w, &stack, id);
+        }
+    }
+    draw.pop();
+    true
+}

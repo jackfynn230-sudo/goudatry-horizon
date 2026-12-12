@@ -68,6 +68,9 @@ pub struct Client {
     roll_until: i64,
     roll_ready: i64,
     roll_send: Option<[f64; 2]>,
+    /// The client tick the last roll started, and its key (0 forward, 1 back, 2 left, 3 right),
+    /// for the first-person camera's dip and tumble.
+    roll_start: Option<(i64, u8)>,
     guard_sent: Option<(bool, bool)>,
     /// The guard is up: Some(true) with a shield, Some(false) with a weapon.
     pub guarding: Option<bool>,
@@ -644,11 +647,53 @@ fn try_roll(host: &dyn ClientHost, c: &mut Client, key: usize) {
         _ => [-left[0], -left[1]],
     };
     c.roll_dir = dir;
+    c.roll_start = Some((tick, key as u8));
     c.roll_until = tick + ROLL_PUSH;
     c.roll_ready = tick + ROLL_COOLDOWN;
     c.roll_send = Some(dir);
     // Predict the spend; the server's state follows.
     c.me.stamina = (c.me.stamina - stamina::ROLL).max(0.0);
+}
+
+/// The roll seen from the eyes: how far into it (0 to 1) and which way, while it lasts.
+fn roll_view(partial: f32) -> Option<(f32, u8)> {
+    let c = client();
+    let (start, key) = c.roll_start?;
+    let k = ((c.tick - start) as f32 + partial) / ROLL_VIEW_TICKS;
+    (0.0..1.0).contains(&k).then_some((k, key))
+}
+
+/// How long the first-person roll's dip and tumble last (client ticks): the server's roll.
+const ROLL_VIEW_TICKS: f32 = 12.0;
+
+/// First person, rolling: the eyes dip toward the ground and pitch over the way the roll goes.
+pub fn camera_pose(host: &dyn ClientHost, e: &mut mod_api::CameraPoseEvent<'_>) {
+    if host.camera_type() != mod_api::CameraType::FirstPerson {
+        return;
+    }
+    let Some((k, key)) = roll_view(e.partial) else { return };
+    let bump = (k * std::f32::consts::PI).sin();
+    e.position[1] -= f64::from(0.85 * bump);
+    let tumble = match key {
+        0 => 70.0,
+        1 => -45.0,
+        _ => 15.0,
+    };
+    e.pitch = (e.pitch + tumble * bump).clamp(-89.0, 89.0);
+}
+
+/// First person, rolling sideways: the view tilts over to the side it goes.
+pub fn camera_roll(host: &dyn ClientHost, e: &mut mod_api::CameraRollEvent) {
+    if host.camera_type() != mod_api::CameraType::FirstPerson {
+        return;
+    }
+    let Some((k, key)) = roll_view(e.partial) else { return };
+    let bump = (k * std::f32::consts::PI).sin();
+    e.roll += match key {
+        2 => -35.0 * bump,
+        3 => 35.0 * bump,
+        _ => 0.0,
+    };
 }
 
 /// Scrolling while locked on switches targets instead of the hotbar slot.
