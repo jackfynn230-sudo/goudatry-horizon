@@ -125,6 +125,17 @@ afterwards: see "Pass 2b decisions" above.
 Pass 2 is built (awaiting play-test); see [COMBAT_PASS2.md](COMBAT_PASS2.md) for what it does and the
 numbers it starts from.
 
+## Pass 4 decisions (Jack, Dec 12)
+
+Pass 3 is play-tested ("things look good"), so pass 4 (other hostiles) is next.
+
+| Question | Answer |
+| --- | --- |
+| Staging | **All at once:** every pass 4 mob in one pass, one play-test at the end. |
+| Creepers | **Lunge, then blow.** A creeper lunges to close the distance before it swells, which makes it more aggressive than vanilla's. |
+| Endermen | **Blink strikes.** Mid-fight, an enderman teleports behind or beside you after a short telegraph, then throws a fast two-hit combo. Rolling away or turning to face it is the counter. |
+| Ranged shots (blazes, ghasts, guardians, breeze) | **All four counters:** a timed parry deflects a shot back at its shooter; a roll's invulnerability frames dodge it (a blast's radius still applies); a raised shield stops it fully, for stamina; and every shot is telegraphed by a 3D charge-up glow and a sound. |
+
 ## Pass 3 decisions (Jack, Dec 12)
 
 Pass 2 and 2b are play-tested, so pass 3 (player movesets) is next. Already decided above: a
