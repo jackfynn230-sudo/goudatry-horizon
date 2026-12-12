@@ -117,7 +117,7 @@ No blackout.
 
 ## Build status (Dec 12)
 
-Built into GTmod as `native-11cd443-5099be5f8127` (Dec 12). Compiles, and the full
+Built into GTmod as `native-11cd443-170c2dc52e95` (Dec 12). Compiles, and the full
 `cargo test --lib` passes (96 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
 found it fine. Pass 2 (limb hits, gear, stumps) is not play-tested yet: the checklist is
 [PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md), section 9.
