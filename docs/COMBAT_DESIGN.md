@@ -15,6 +15,8 @@ Status: design agreed with Jack on Dec 12. Nothing is built yet. The code will l
 | Telegraphs | **All four:** a wind-up animation, a glowing 3D weapon trail, a sound cue, and a red "unblockable" flash on grabs and slams that must be dodged. |
 | Poise | **For both mobs and players.** Heavy hits and parries wear it down; at zero you stagger and are open to a critical. Armour adds poise. |
 | Stamina display | **It replaces the hunger bar.** Hunger moves into the BODY panel. |
+| Keys | **Dodge by double-tapping a direction key, lock-on on the middle mouse button, block on right-click** while holding a melee weapon or shield. Heavy attack is a held left-click. Pick block moves to a key. All can be rebound. |
+| Hunger | **Sprinting costs stamina**, not hunger. Hunger still drains slowly, and low hunger slows stamina regeneration and stops healing, as now. |
 
 The standing rules still hold:
 - **Servers.** All of it works on servers: combat state is server-authoritative and synced to clients.
@@ -94,6 +96,5 @@ The standing rules still hold:
 
 ## Still to decide (before pass 1)
 
-- **Default keys.** Proposed: dodge on Left Alt, lock-on on R, and block on right-click while holding a melee weapon or shield. Heavy attack is a held left-click. All can be rebound.
-- **Fall-out from replacing the hunger bar.** Sprinting already costs hunger in vanilla. Proposal: sprinting costs stamina instead, and hunger only gates healing and stamina regeneration.
-- **Difficulty tuning numbers.** Damage, stamina costs and parry window. Proposed parry window: about 6 ticks for normal attacks and about 4 for fast ones.
+- **Double-tapping forward is vanilla's sprint.** Proposal: double-tap forward rolls forward only while locked on, and sprints otherwise. Back, left and right always roll.
+- **Difficulty numbers.** Damage, stamina costs and the parry window get tuned in play. Starting parry window: about 6 ticks for normal attacks and about 4 for fast ones.
