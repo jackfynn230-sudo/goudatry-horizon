@@ -170,4 +170,30 @@ Known limits of this build (candidates for the next pass):
 - Variants are guessed from the biome a mob lies in: an animal bred or led elsewhere shows the
   local variant. Tame and angry wolves show the wild coat; every sheep shows white, unshorn wool
   (no API reads a sheep's colour or whether it's sheared).
-- Downed players don't ragdoll on death; only mobs leave corpses.
+- Downed players don't ragdoll on death yet; only mobs leave corpses (see Player grave, planned).
+
+## Player grave (planned, Jack's picks Dec 12)
+
+A player who dies leaves their ragdoll where they died, holding their items, opened like a chest.
+
+- Stays until it is emptied: no timeout, survives logging out and server restarts.
+- Anyone can open it (on a server others can loot your gear).
+- Disappears (sinks away as a mob corpse does) once the last item is taken.
+- XP drops as vanilla orbs; only items go into the body.
+- Drawn in the dead player's skin, slim arms and armour, as a downed player is.
+
+SDK found for it (Dec 6 SDK, `.horizon/sdk/api/crates/horizon-mod-vocab/src`):
+- `hooks/living_drops.rs`: fires with a dying player's whole drop list (`player: Some(uuid)`) before
+  anything spawns; take the stacks out of the list (or `cancel`) and keep them in the grave.
+- `host/menus.rs`: `open_menu(uuid, rows, title, items, replace)` opens a chest menu (1-6 rows;
+  a player has 41 slots, so 5 rows = 45) and returns its window id; `menu(uuid, window)` reads and
+  writes its slots; `menu_set_items` refreshes all. Hooks `menu_clicked`, `menu_closed`,
+  `menu_slot_take`, `menu_quick_move` and `menu_still_valid` track it (one grave can be open by
+  several players at once: keep them in step).
+- Opening: `entity_interact` on the corpse shell (right-click). The mob corpse shell is a frog
+  (`server.rs` `corpses`, named `goudatry_corpse|...`); a grave's shell must not be discarded after
+  70 ticks, must be persistent (saved with the chunk) and must survive restarts, so its items need
+  saving too: an attachment on the shell (`host/mod_state.rs` `attachments`) or the shell's name
+  tag can't hold stacks; check how attachments store an `ItemStack` (its components NBT).
+- The client already draws corpses from the shell's name tag (`CorpseTag`, kind `minecraft:player`
+  needs the skin owner: add the player's UUID/name so `Owner` can load the skin).
