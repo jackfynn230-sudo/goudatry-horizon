@@ -11,6 +11,12 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 pub const SEVERED_LIMB: &str = "goudatry:severed_limb";
+/// A beheaded player's head. Before Dec 11 heads were vanilla `minecraft:player_head`s, which
+/// Horizon draws as Steve; this one is drawn in the owner's skin like a limb.
+pub const SEVERED_HEAD: &str = "goudatry:severed_head";
+/// What a shell is: a vanilla mob, because `render_living_pre` is asked for mobs (a mannequin or
+/// invisible entity drew nothing in play). Nothing hunts frogs, and with no AI it never moves.
+pub const SHELL_KIND: &str = "minecraft:frog";
 
 /// A player's skin as their login profile names it.
 #[derive(Clone, Debug, Default)]
@@ -44,6 +50,8 @@ struct Carrier {
     label: String,
     thrown: i64,
     head: bool,
+    /// Whether it gets a shell: limbs and `goudatry:severed_head`s, not old vanilla heads.
+    shelled: bool,
     retired_at: Option<u64>,
     /// The invisible stand-in that follows a limb and draws it in its owner's skin (`render.rs`
     /// `living_pre`). Heads need none: a vanilla player head is already in the skin.
@@ -53,9 +61,10 @@ struct Carrier {
 /// For `/injury diagnostics`: how the shells are doing.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct ShellStats {
-    pub mannequins: u32,
-    pub armor_stands: u32,
+    pub made: u32,
     pub failed: u32,
+    /// Old mannequin or armour-stand shells cleared away.
+    pub cleared: u32,
 }
 
 #[derive(Default)]
@@ -293,11 +302,13 @@ pub struct ShellTag {
     pub severed_at: i64,
     pub owner: u128,
     pub hash: String,
+    pub slim: bool,
 }
 
 impl ShellTag {
     pub fn name(&self) -> String {
-        format!("{SHELL_PREFIX}{}|{}|{:032x}|{}", self.region.key(), self.severed_at, self.owner, self.hash)
+        let slim = if self.slim { "s" } else { "w" };
+        format!("{SHELL_PREFIX}{}|{}|{:032x}|{}|{slim}", self.region.key(), self.severed_at, self.owner, self.hash)
     }
     pub fn parse(name: &str) -> Option<ShellTag> {
         let mut it = name.strip_prefix(SHELL_PREFIX)?.split('|');
@@ -305,50 +316,41 @@ impl ShellTag {
         let severed_at = it.next()?.parse().ok()?;
         let owner = u128::from_str_radix(it.next()?, 16).ok()?;
         let hash = it.next().unwrap_or("").to_string();
-        Some(ShellTag { region, severed_at, owner, hash })
+        let slim = it.next() == Some("s");
+        Some(ShellTag { region, severed_at, owner, hash, slim })
+    }
+    /// The same, read from a severed limb or head stack (for drawing it in a hand).
+    pub fn of_stack(stack: &mod_api::ItemStack) -> Option<ShellTag> {
+        let nbt = stack.components()?.as_nbt();
+        let Some(Tag::Compound(c)) = nbt.get(&"minecraft:custom_data".into()) else { return None };
+        let region = Region::from_key(&string(c, "region"))?;
+        let hash = nbt.get(&"minecraft:profile".into()).map(profile_hash).unwrap_or_default();
+        Some(ShellTag {
+            region,
+            severed_at: long(c, "severed_at"),
+            owner: parse_uuid(&string(c, "owner")).unwrap_or(0),
+            hash,
+            slim: matches!(c.get(&"slim".into()), Some(Tag::Byte(1))),
+        })
     }
 }
 
-fn summon_shell(host: &mut dyn ServerHost, dimension: &str, at: V3, profile: Tag, tag: &ShellTag) -> Option<u32> {
-    let mut common = Compound::new();
-    common.insert("CustomName".into(), s(&tag.name()));
-    common.insert("CustomNameVisible".into(), Tag::Byte(0));
-    common.insert("Invulnerable".into(), Tag::Byte(1));
-    common.insert("Silent".into(), Tag::Byte(1));
-    common.insert("NoGravity".into(), Tag::Byte(1));
-
-    let mut nbt = common.clone();
-    nbt.insert("profile".into(), profile);
-    nbt.insert("hide_description".into(), Tag::Byte(1));
-    nbt.insert("immovable".into(), Tag::Byte(1));
-    // Lying down: a 0.2 box rather than a standing 0.6 x 1.8 one in the way of clicks.
-    nbt.insert("pose".into(), s("sleeping"));
-    // Invisible, so if a client ever draws it without asking `render_living_pre` it shows nothing
-    // rather than a whole body.
-    let mut effect = Compound::new();
-    effect.insert("id".into(), s("minecraft:invisibility"));
-    effect.insert("duration".into(), Tag::Int(-1));
-    effect.insert("amplifier".into(), Tag::Byte(0));
-    effect.insert("ambient".into(), Tag::Byte(1));
-    effect.insert("show_particles".into(), Tag::Byte(0));
-    effect.insert("show_icon".into(), Tag::Byte(0));
-    nbt.insert("active_effects".into(), Tag::List(vec![Tag::Compound(effect)]));
-    if let Some(id) = host.summon(dimension, "minecraft:mannequin", at, nbt) {
-        let mut l = limbs();
-        l.stats.mannequins += 1;
-        l.shells.insert(id);
-        return Some(id);
-    }
-    // No mannequins here: an invisible marker armour stand (no box at all).
-    let mut nbt = common;
-    nbt.insert("Invisible".into(), Tag::Byte(1));
-    nbt.insert("Marker".into(), Tag::Byte(1));
-    nbt.insert("DisabledSlots".into(), Tag::Int(0x1F1F1F));
-    let id = host.summon(dimension, "minecraft:armor_stand", at, nbt);
+fn summon_shell(host: &mut dyn ServerHost, dimension: &str, at: V3, tag: &ShellTag) -> Option<u32> {
+    let mut nbt = Compound::new();
+    nbt.insert("CustomName".into(), s(&tag.name()));
+    nbt.insert("CustomNameVisible".into(), Tag::Byte(0));
+    nbt.insert("Invulnerable".into(), Tag::Byte(1));
+    nbt.insert("Silent".into(), Tag::Byte(1));
+    nbt.insert("NoGravity".into(), Tag::Byte(1));
+    nbt.insert("NoAI".into(), Tag::Byte(1));
+    nbt.insert("PersistenceRequired".into(), Tag::Byte(1));
+    // Not invisible: `render.rs` cancels its drawing, and if a client ever didn't ask
+    // `render_living_pre` a visible frog says so at once.
+    let id = host.summon(dimension, SHELL_KIND, at, nbt);
     let mut l = limbs();
     match id {
         Some(id) => {
-            l.stats.armor_stands += 1;
+            l.stats.made += 1;
             l.shells.insert(id);
         }
         None => l.stats.failed += 1,
@@ -368,14 +370,15 @@ fn respawn_shell(host: &mut dyn ServerHost, id: u32, dimension: &str) -> Option<
     let stack = host.item_entity(e)?.stack(&*host)?;
     let nbt = stack.components()?.as_nbt();
     let Some(Tag::Compound(data)) = nbt.get(&"minecraft:custom_data".into()) else { return None };
-    let profile = nbt.get(&"minecraft:profile".into())?.clone();
+    let hash = nbt.get(&"minecraft:profile".into()).map(profile_hash).unwrap_or_default();
     let tag = ShellTag {
         region: Region::from_key(&string(data, "region"))?,
         severed_at: long(data, "severed_at"),
         owner: parse_uuid(&string(data, "owner")).unwrap_or(0),
-        hash: profile_hash(&profile),
+        hash,
+        slim: matches!(data.get(&"slim".into()), Some(Tag::Byte(1))),
     };
-    summon_shell(host, dimension, at, profile, &tag)
+    summon_shell(host, dimension, at, &tag)
 }
 
 /// Every tick: each shell to its limb's position.
@@ -393,7 +396,7 @@ fn follow(host: &mut dyn ServerHost) {
 
 pub fn stats() -> (usize, usize, ShellStats) {
     let l = limbs();
-    let limbs_n = l.carriers.values().filter(|c| !c.head).count();
+    let limbs_n = l.carriers.values().filter(|c| c.shelled).count();
     let shelled = l.carriers.values().filter(|c| c.shell.is_some()).count();
     (limbs_n, shelled, l.stats)
 }
@@ -433,8 +436,14 @@ pub fn run_sever(host: &mut dyn ServerHost, fx: SeverFx) {
         components.insert("minecraft:profile".into(), profile_nbt(fx.uuid, &skin));
         let item = item_nbt(SEVERED_LIMB, components);
         if let Some(id) = summon_carrier(host, &pose.dimension, origin, motion, item, false) {
-            let tag = ShellTag { region: fx.root, severed_at: pose.game_time, owner: fx.uuid, hash: skin.hash.clone() };
-            let shell = summon_shell(host, &pose.dimension, origin, profile_nbt(fx.uuid, &skin), &tag);
+            let tag = ShellTag {
+                region: fx.root,
+                severed_at: pose.game_time,
+                owner: fx.uuid,
+                hash: skin.hash.clone(),
+                slim: skin.slim,
+            };
+            let shell = summon_shell(host, &pose.dimension, origin, &tag);
             limbs().carriers.insert(
                 id,
                 Carrier {
@@ -444,6 +453,7 @@ pub fn run_sever(host: &mut dyn ServerHost, fx: SeverFx) {
                     label: label.to_string(),
                     thrown: pose.game_time,
                     head: false,
+                    shelled: true,
                     retired_at: None,
                     shell,
                 },
@@ -468,6 +478,10 @@ pub fn drop_head(host: &mut dyn ServerHost, uuid: u128, epoch: u64) {
     let mut data = Compound::new();
     data.insert("goudatry_beheaded".into(), Tag::Byte(1));
     data.insert("death_epoch".into(), Tag::Long(epoch as i64));
+    data.insert("owner".into(), s(&uuid_string(uuid)));
+    data.insert("region".into(), s(Region::Head.key()));
+    data.insert("severed_at".into(), Tag::Long(pose.game_time));
+    data.insert("slim".into(), Tag::Byte(i8::from(skin.slim)));
     let mut components = Compound::new();
     components.insert("minecraft:custom_data".into(), Tag::Compound(data));
     let name = if skin.name.is_empty() { "Someone".to_string() } else { skin.name.clone() };
@@ -476,7 +490,15 @@ pub fn drop_head(host: &mut dyn ServerHost, uuid: u128, epoch: u64) {
     components.insert("minecraft:profile".into(), profile_nbt(uuid, &skin));
     let at = add(pose.feet, [0.0, 0.82 * pose.height, 0.0]);
     let motion = add(scale(pose.velocity, 0.25), [0.0, 0.12, 0.0]);
-    if let Some(id) = summon_carrier(host, &pose.dimension, at, motion, item_nbt("minecraft:player_head", components), true) {
+    if let Some(id) = summon_carrier(host, &pose.dimension, at, motion, item_nbt(SEVERED_HEAD, components), true) {
+        let tag = ShellTag {
+            region: Region::Head,
+            severed_at: pose.game_time,
+            owner: uuid,
+            hash: skin.hash.clone(),
+            slim: skin.slim,
+        };
+        let shell = summon_shell(host, &pose.dimension, at, &tag);
         limbs().carriers.insert(
             id,
             Carrier {
@@ -486,8 +508,9 @@ pub fn drop_head(host: &mut dyn ServerHost, uuid: u128, epoch: u64) {
                 label,
                 thrown: pose.game_time,
                 head: true,
+                shelled: true,
                 retired_at: None,
-                shell: None,
+                shell,
             },
         );
     }
@@ -545,7 +568,8 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
     for id in joins {
         let Some(e) = host.entity(id) else { continue };
         let Some((item_id, data)) = custom_data(&*host, e) else { continue };
-        let head = item_id == "minecraft:player_head" && matches!(data.get(&"goudatry_beheaded".into()), Some(Tag::Byte(1)));
+        let old_head = item_id == "minecraft:player_head" && matches!(data.get(&"goudatry_beheaded".into()), Some(Tag::Byte(1)));
+        let head = old_head || item_id == SEVERED_HEAD;
         if item_id != SEVERED_LIMB && !head {
             continue;
         }
@@ -568,6 +592,7 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
             label,
             thrown: i64::MIN,
             head,
+            shelled: !old_head,
             retired_at: None,
             shell: None,
         });
@@ -595,7 +620,7 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
         }
         let mut l = limbs();
         let Some(c) = l.carriers.get_mut(&id) else { continue };
-        if !c.head && c.shell.and_then(|s| host.entity(s)).is_none() {
+        if c.shelled && c.shell.and_then(|s| host.entity(s)).is_none() {
             reshell.push((id, c.dimension.clone()));
         }
         if !c.head && c.retired_at.is_none() && epochs.get(&c.owner).is_some_and(|&ep| ep != c.epoch) {
@@ -623,6 +648,14 @@ pub fn tick(host: &mut dyn ServerHost, epochs: &HashMap<u128, u64>) {
         };
         if !is_shell(&*host, e) {
             limbs().shells.remove(&shell);
+            continue;
+        }
+        // A mannequin or armour stand from the builds before frogs: never drawn, so cleared.
+        if e.kind(&*host).map(|k| k.id(&*host)).as_deref() != Some(SHELL_KIND) {
+            e.discard(host);
+            let mut l = limbs();
+            l.shells.remove(&shell);
+            l.stats.cleared += 1;
             continue;
         }
         let at = e.position(&*host);
@@ -800,9 +833,15 @@ mod tests {
     #[test]
     fn shell_name_round_trip() {
         use super::{Region, ShellTag};
-        let t = ShellTag { region: Region::LeftShin, severed_at: 123_456, owner: 0xABCD << 64 | 7, hash: "f00d".into() };
+        let t = ShellTag {
+            region: Region::LeftShin,
+            severed_at: 123_456,
+            owner: 0xABCD << 64 | 7,
+            hash: "f00d".into(),
+            slim: true,
+        };
         assert_eq!(ShellTag::parse(&t.name()), Some(t.clone()));
-        let none = ShellTag { hash: String::new(), ..t };
+        let none = ShellTag { hash: String::new(), slim: false, ..t };
         assert_eq!(ShellTag::parse(&none.name()), Some(none));
         assert_eq!(ShellTag::parse("Steve"), None);
     }

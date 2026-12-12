@@ -101,8 +101,8 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
             // In single player the client shares this mod's state; on a server this stays 0.
             let draws = super::client::client().shell_draws;
             lines.push(format!(
-                "Limb shells: {shelled}/{limbs} limbs shelled | made {} mannequins, {} armour stands, {} failed | drawn {draws} frames here",
-                st.mannequins, st.armor_stands, st.failed
+                "Limb shells: {shelled}/{limbs} shelled | made {} frogs, {} failed, {} old cleared | drawn {draws} frames here",
+                st.made, st.failed, st.cleared
             ));
             lines
         }

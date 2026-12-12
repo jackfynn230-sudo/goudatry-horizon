@@ -1,6 +1,7 @@
 """Generate the Phase 2 (amputation) assets: the stump texture sheet, a fallback skin, the blood
-drop, and the severed-limb item models (blocky, generic skin tone; on the ground the limb's skin shell
-draws it in the owner's skin instead, so the ground model is empty) with their decay tints.
+drop, and the severed-limb and severed-head item models. The limb models are blocky, in a generic skin
+tone, with decay tints. On the ground and in hands the mod draws both in the owner's skin instead, so
+those display contexts are empty.
 
 Run from the repo root: python tools/gen_amputation_assets.py <path to the Java goudatry assets>
 The Java textures (muscle, bone, gauze) are only read; everything is written under assets/goudatry.
@@ -181,13 +182,17 @@ def aged(kind):
     }
 
 
+DRAWN_BY_MOD = ["ground", "firstperson_righthand", "firstperson_lefthand", "thirdperson_righthand",
+                "thirdperson_lefthand"]
+
 json.dump(
     {
         "model": {
-            # On the ground the limb's skin shell (src/injury/limbs.rs) draws it in the owner's skin.
+            # On the ground (the skin shell, src/injury/limbs.rs) and in hands (src/injury/render.rs)
+            # the mod draws the limb itself in the owner's skin.
             "type": "minecraft:select",
             "property": "minecraft:display_context",
-            "cases": [{"when": "ground", "model": {"type": "minecraft:empty"}}],
+            "cases": [{"when": DRAWN_BY_MOD, "model": {"type": "minecraft:empty"}}],
             "fallback": {
                 "type": "minecraft:select",
                 "property": "goudatry:limb_kind",
@@ -197,6 +202,21 @@ json.dump(
         }
     },
     open(path("items", "severed_limb.json"), "w"),
+    indent=1,
+)
+# The severed head: drawn by the mod on the ground and in hands; elsewhere (inventory, item frame,
+# worn) vanilla's player head, which takes the stored profile.
+json.dump(
+    {
+        "model": {
+            "type": "minecraft:select",
+            "property": "minecraft:display_context",
+            "cases": [{"when": DRAWN_BY_MOD, "model": {"type": "minecraft:empty"}}],
+            "fallback": {"type": "minecraft:special", "base": "minecraft:item/template_skull",
+                         "model": {"type": "minecraft:player_head"}},
+        }
+    },
+    open(path("items", "severed_head.json"), "w"),
     indent=1,
 )
 print("ok")

@@ -1,0 +1,27 @@
+{
+ "model": {
+  "type": "minecraft:select",
+  "property": "minecraft:display_context",
+  "cases": [
+   {
+    "when": [
+     "ground",
+     "firstperson_righthand",
+     "firstperson_lefthand",
+     "thirdperson_righthand",
+     "thirdperson_lefthand"
+    ],
+    "model": {
+     "type": "minecraft:empty"
+    }
+   }
+  ],
+  "fallback": {
+   "type": "minecraft:special",
+   "base": "minecraft:item/template_skull",
+   "model": {
+    "type": "minecraft:player_head"
+   }
+  }
+ }
+}

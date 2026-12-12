@@ -35,6 +35,9 @@ impl Hooks for GoudaTry {
         let mut limb = Item::new(injury::limbs::SEVERED_LIMB, "minecraft:paper");
         limb.max_stack_size = Some(1);
         event.items.push(limb);
+        let mut head = Item::new(injury::limbs::SEVERED_HEAD, "minecraft:paper");
+        head.max_stack_size = Some(1);
+        event.items.push(head);
     }
 
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
@@ -98,7 +101,7 @@ impl Hooks for GoudaTry {
     fn entity_join_level(&self, _host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == "minecraft:item" {
             injury::limbs::on_entity_join(event.entity);
-        } else if event.kind == "minecraft:mannequin" || event.kind == "minecraft:armor_stand" {
+        } else if matches!(event.kind, "minecraft:frog" | "minecraft:mannequin" | "minecraft:armor_stand") {
             injury::limbs::on_shell_join(event.entity);
         }
         Flow::Continue
@@ -204,8 +207,8 @@ impl Hooks for GoudaTry {
         injury::render::arm(host, event)
     }
 
-    fn render_hand(&self, _host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
-        injury::render::hand(event)
+    fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+        injury::render::hand(host, event)
     }
 
     fn register_select_item_model_property(&self, _cx: &RegistrationContext, event: &mut RegisterSelectItemModelPropertyEvent<'_>) {

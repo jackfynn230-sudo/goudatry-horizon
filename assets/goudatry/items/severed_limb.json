@@ -4,7 +4,13 @@
   "property": "minecraft:display_context",
   "cases": [
    {
-    "when": "ground",
+    "when": [
+     "ground",
+     "firstperson_righthand",
+     "firstperson_lefthand",
+     "thirdperson_righthand",
+     "thirdperson_lefthand"
+    ],
     "model": {
      "type": "minecraft:empty"
     }

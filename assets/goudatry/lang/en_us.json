@@ -11,5 +11,6 @@
   "generator.goudatry.wild_overworld": "Wild Overworld",
   "item.goudatry.severed_limb": "Severed Limb",
   "subtitles.goudatry.injury.sever": "Limb is severed",
-  "subtitles.goudatry.injury.crush": "Limb is crushed off"
+  "subtitles.goudatry.injury.crush": "Limb is crushed off",
+  "item.goudatry.severed_head": "Severed Head"
 }

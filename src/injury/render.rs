@@ -220,6 +220,10 @@ enum Piece {
 /// offsets of its base and outer layer. A lower half (forearm, shin) reads the skin six rows
 /// lower, so its sides are the lower half of the vanilla arm or leg.
 fn limb_box(r: Region, slim: bool) -> ([f32; 3], [f32; 3], (i32, i32), (i32, i32)) {
+    if r == Region::Head {
+        // The head and its hat layer; the neck is at the bottom (y 8).
+        return ([-4.0, 0.0, -4.0], [8.0, 8.0, 8.0], (0, 0), (32, 0));
+    }
     let w = if slim && !r.is_leg() { 3.0 } else { 4.0 };
     let whole = matches!(r, Region::LeftUpperArm | Region::RightUpperArm | Region::LeftThigh | Region::RightThigh);
     let (len, down) = if whole { (12.0, 0) } else { (6.0, 6) };
@@ -307,10 +311,22 @@ fn piece(p: Piece) -> ModelPart {
             bake(|m, root| {
                 let part = CubeListBuilder::create().tex_offs(base.0, base.1).add_box(o, s);
                 let id = m.add_or_replace_child(root, "limb", part, PartPose::ZERO);
-                let layer = CubeListBuilder::create().tex_offs(outer.0, outer.1).add_box_with(o, s, CubeDeformation::new(0.25));
+                let grow = if r == Region::Head { 0.5 } else { 0.25 };
+                let layer = CubeListBuilder::create().tex_offs(outer.0, outer.1).add_box_with(o, s, CubeDeformation::new(grow));
                 m.add_or_replace_child(id, "outer", layer, PartPose::ZERO);
             })
         }
+        Piece::LimbCut(Region::Head, _) => bake(|m, root| {
+            // The neck stump under the head: flesh, the spine, a bloody rim.
+            let b = CubeListBuilder::create()
+                .tex_offs(48, 0)
+                .add_box_with([-2.0, 7.3, -2.0], [4.0, 0.7, 4.0], CubeDeformation::new(0.2))
+                .tex_offs(0, 0)
+                .add_box([-1.8, 7.9, -1.8], [3.6, 0.16, 3.6])
+                .tex_offs(16, 0)
+                .add_box([-0.6, 7.9, 0.2], [1.2, 0.4, 1.2]);
+            m.add_or_replace_child(root, "cut", b, PartPose::ZERO);
+        }),
         Piece::LimbCut(r, slim) => {
             let (o, s, _, _) = limb_box(r, slim);
             let (cx, cz) = (o[0] + s[0] / 2.0, o[2] + s[2] / 2.0);
@@ -351,6 +367,7 @@ fn part_pose(parts: &PosedParts, p: HumanoidPart) -> Option<PartPose> {
 
 pub fn player_post(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
     let id = event.player.id;
+    held_in_hands(host, event);
     let Some(look) = look_of(id) else { return };
     if look.is_whole() {
         return;
@@ -393,6 +410,35 @@ pub fn player_post(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>)
         }
     }
     draw.pop();
+}
+
+/// Severed limbs and heads a player holds, in the hand of their posed arm (their hand-held item
+/// model is empty). Main hand = right arm, as everywhere else.
+fn held_in_hands(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
+    let id = event.player.id;
+    let Some(parts) = event.parts else { return };
+    let Some(living) = host.entity(id).and_then(|e| host.living(e)) else { return };
+    let drop = look_of(id).map_or(0.0, |l| l.drop);
+    for (hand, part, x) in [(Hand::Main, HumanoidPart::RightArm, -1.0f32), (Hand::Off, HumanoidPart::LeftArm, 1.0)] {
+        let Some(tag) = living.hand_item(host, hand).as_ref().and_then(limbs::ShellTag::of_stack) else { continue };
+        let Some(pose) = part_pose(parts, part) else { continue };
+        let draw = &mut *event.draw;
+        draw.push();
+        draw.scale([1.0, -1.0, -1.0]);
+        draw.translate([0.0, -1.501 + drop, 0.0]);
+        // The arm's own pose (`ModelPart.translateAndRotate`: offset, then z, y, x turns).
+        draw.translate([pose.x / 16.0, pose.y / 16.0, pose.z / 16.0]);
+        draw.rotate_about([0.0, 0.0, 1.0], pose.z_rot.to_degrees(), [0.0; 3]);
+        draw.rotate_about([0.0, 1.0, 0.0], pose.y_rot.to_degrees(), [0.0; 3]);
+        draw.rotate_about([1.0, 0.0, 0.0], pose.x_rot.to_degrees(), [0.0; 3]);
+        // In the fist, held out forwards like an item.
+        draw.translate([x / 16.0, 11.0 / 16.0, -1.0 / 16.0]);
+        if tag.region != Region::Head {
+            draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
+        }
+        draw_severed(host, draw, &tag);
+        draw.pop();
+    }
 }
 
 /// The whole player drawn lower (legless sit, kneel), from vanilla's own model in their skin.
@@ -458,20 +504,63 @@ fn decay_tint(age_ticks: i64) -> u32 {
     }
 }
 
+/// The skin to draw a severed part in: the local player's own, the owner's as drawn on them if
+/// they're in view, else the downloaded skin named by its hash, else a plain skin tone.
+fn owner_skin(host: &dyn ClientHost, tag: &limbs::ShellTag) -> String {
+    if host.local_player().map(|p| p.uuid()) == Some(tag.owner) {
+        if let Some((sprite, _)) = host.local_player_arm_skin() {
+            return sprite.to_string();
+        }
+    }
+    let (hi, lo) = super::net::split_uuid(tag.owner);
+    let in_view = client().appearances.values().find(|a| a.uuid_hi == hi && a.uuid_lo == lo).map(|a| a.entity as u32);
+    if let Some(entity) = in_view {
+        let (sprite, _) = skin_sprite(host, entity, false, &tag.hash);
+        if sprite != FALLBACK_SKIN {
+            return sprite;
+        }
+    }
+    if !tag.hash.is_empty() {
+        let hex = limbs::sha1_utf16_hex(&tag.hash);
+        for id in [format!("minecraft:skins/{hex}"), format!("skins/{hex}")] {
+            if Identifier::parse(&id).ok().and_then(|i| host.gui_sprite(&i)).is_some() {
+                return id;
+            }
+        }
+    }
+    FALLBACK_SKIN.into()
+}
+
+/// Draw a severed limb or head centred on the draw's origin, in the model frame (+y down), its
+/// length along y: the skin box, its outer layer and the cut end, tinted by its age.
+fn draw_severed(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, tag: &limbs::ShellTag) {
+    let sprite = owner_skin(host, tag);
+    let tint = decay_tint(draw.game_time() - tag.severed_at);
+    let (_, size, _, _) = limb_box(tag.region, tag.slim);
+    draw.push();
+    draw.translate([0.0, -size[1] / 32.0, 0.0]);
+    let limb = Piece::Limb(tag.region, tag.slim);
+    let cut = Piece::LimbCut(tag.region, tag.slim);
+    let mut c = client();
+    let part = c.pieces.entry(format!("{limb:?}")).or_insert_with(|| piece(limb));
+    part.load_pose(PartPose::ZERO);
+    if !draw.model_part(part, &sprite, tint) {
+        draw.model_part(part, FALLBACK_SKIN, tint);
+    }
+    let part = c.pieces.entry(format!("{cut:?}")).or_insert_with(|| piece(cut));
+    part.load_pose(PartPose::ZERO);
+    draw.model_part(part, STUMP_SHEET, tint);
+    drop(c);
+    draw.pop();
+}
+
 /// A limb's skin shell (`limbs.rs`): cancel the stand-in and draw the limb lying where its item
 /// is, in the owner's skin, tumbling for its first second in the air.
 pub fn living_pre(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
-    if !matches!(event.entity.kind, "minecraft:mannequin" | "minecraft:armor_stand") {
-        return Flow::Continue;
-    }
     let Some(tag) = event.entity.custom_name.and_then(limbs::ShellTag::parse) else { return Flow::Continue };
     let id = event.entity.id;
-    let local = {
-        host.local_player().map(|p| p.uuid()) == Some(tag.owner)
-    };
-    let (sprite, slim) = skin_sprite(host, id, local, &tag.hash);
     // The shell is moved to its item every server tick and trails it a little on the client:
-    // draw at the item itself, the nearest limb carrier, when one is in reach.
+    // draw at the item itself, the nearest carrier, when one is in reach.
     let offset: [f32; 3] = {
         let shell_at = host.entity(id).and_then(|e| e.position(host));
         let carriers: Vec<u32> = client().carriers.iter().map(|v| v.entity as u32).collect();
@@ -491,38 +580,30 @@ pub fn living_pre(host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -
     };
     client().shell_draws += 1;
     let body_yaw = event.entity.body_yaw;
-    let draw = &mut *event.draw;
-    let tint = decay_tint(draw.game_time() - tag.severed_at);
-    let (_, size, _, _) = limb_box(tag.region, slim);
     let age = event.entity.age;
+    let head = tag.region == Region::Head;
+    let (_, size, _, _) = limb_box(tag.region, tag.slim);
+    let draw = &mut *event.draw;
     draw.push();
     // The draw is turned with the stand-in's body: turn back to the world's axes to move to the
     // item, then lie at a turn of the limb's own (from its id) so limbs don't all line up.
     draw.rotate_about([0.0, 1.0, 0.0], body_yaw, [0.0; 3]);
     draw.translate(offset);
     draw.rotate_about([0.0, 1.0, 0.0], (id.wrapping_mul(2_654_435_761) % 360) as f32, [0.0; 3]);
-    // Half the limb's thickness (4 texels) and its outer layer above the ground.
-    draw.translate([0.0, 0.145, 0.0]);
+    // Resting on the ground: half its thickness up (a head sits on its neck).
+    let rest = if head { size[1] / 32.0 + 0.03 } else { size[2] / 32.0 + 0.02 };
+    draw.translate([0.0, rest, 0.0]);
     if age < 20.0 {
-        // End over end, two turns, landing flat.
+        // End over end, two turns, landing as it lies.
         draw.rotate_about([1.0, 0.0, 0.0], age * 36.0, [0.0; 3]);
     }
-    // Lay it along the ground, then into the model's frame (+y down), centred on its length.
-    draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
-    draw.scale([1.0, -1.0, -1.0]);
-    draw.translate([0.0, -size[1] / 32.0, 0.0]);
-    let limb = Piece::Limb(tag.region, slim);
-    let mut c = client();
-    let part = c.pieces.entry(format!("{limb:?}")).or_insert_with(|| piece(limb));
-    part.load_pose(PartPose::ZERO);
-    if !draw.model_part(part, &sprite, tint) {
-        draw.model_part(part, FALLBACK_SKIN, tint);
+    if !head {
+        // Lay it along the ground.
+        draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
     }
-    let cut = Piece::LimbCut(tag.region, slim);
-    let part = c.pieces.entry(format!("{cut:?}")).or_insert_with(|| piece(cut));
-    part.load_pose(PartPose::ZERO);
-    draw.model_part(part, STUMP_SHEET, tint);
-    drop(c);
+    // Into the model's frame (+y down).
+    draw.scale([1.0, -1.0, -1.0]);
+    draw_severed(host, draw, &tag);
     draw.pop();
     Flow::Cancel
 }
@@ -554,8 +635,28 @@ pub fn arm(host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> Flow {
 }
 
 /// A hand that can't hold draws nothing in first person.
-pub fn hand(event: &mut RenderHandEvent<'_, '_>) -> Flow {
-    let Some(body) = local_body() else { return Flow::Continue };
-    let available = body.hand_available(event.render.hand == Hand::Off);
-    if available { Flow::Continue } else { Flow::Cancel }
+pub fn hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+    if let Some(body) = local_body() {
+        if !body.hand_available(event.render.hand == Hand::Off) {
+            return Flow::Cancel;
+        }
+    }
+    // A held severed limb or head (its hand-held item model is empty): drawn in the owner's skin
+    // at its real size, held out in front like an item.
+    let Some(tag) = event.render.stack.and_then(limbs::ShellTag::of_stack) else { return Flow::Continue };
+    let side = if event.render.hand == Hand::Off { -1.0 } else { 1.0 };
+    let equip = event.render.equip;
+    let draw = &mut *event.draw;
+    draw.push();
+    // Vanilla's held-item spot (`applyItemArmTransform`), a little further out for a limb.
+    draw.translate([side * 0.56, -0.52 - 0.6 * equip, -0.85]);
+    draw.rotate_about([0.0, 1.0, 0.0], side * -12.0, [0.0; 3]);
+    if tag.region != Region::Head {
+        // Along the view, tipped up a little.
+        draw.rotate_about([1.0, 0.0, 0.0], 75.0, [0.0; 3]);
+    }
+    draw.scale([1.0, -1.0, -1.0]);
+    draw_severed(host, draw, &tag);
+    draw.pop();
+    Flow::Cancel
 }
