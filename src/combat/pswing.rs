@@ -620,7 +620,7 @@ fn advance(s: &mut Combat, now: i64, r: &Ready, out: &mut Out) {
             None => pmoves::aim_for_pitch(pitch_of(r.look)),
         };
     }
-    let frame = Frame { feet: r.pos, yaw_deg: f64::from(sw.facing), scale: pmoves::PLAYER_SCALE, drop: 0.0, aim: f64::from(sw.drop) };
+    let frame = Frame { feet: r.pos, yaw_deg: f64::from(sw.facing), scale: pmoves::PLAYER_SCALE, drop: 0.0, aim: f64::from(sw.drop), hips: true };
     let eye = add(r.pos, [0.0, 1.5, 0.0]);
     // The whoosh as the blow starts.
     if !sw.whooshed && t1 >= mv.strike_at() && !mv.windows.is_empty() {
@@ -804,7 +804,7 @@ mod tests {
             for id in ids {
                 let mv = moves::get(id);
                 let reach = pmoves::reach(mv, item.unwrap_or(""), blade as f32);
-                let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0, aim: 0.0 };
+                let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0, aim: 0.0, hips: false };
                 let fwd = frame.forward();
                 let meets = |d: f64| {
                     let c = scale(fwd, d);
@@ -839,7 +839,7 @@ mod tests {
                 let mid = rise + 0.975;
                 let aim = pmoves::aim_at(mid - pmoves::SHOULDER_Y, dist);
                 let hits = |aim: f64| {
-                    let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0, aim };
+                    let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0, aim, hips: true };
                     let c = scale(frame.forward(), dist);
                     let bbox = [[c[0] - 0.3, rise, c[2] - 0.3], [c[0] + 0.3, rise + 1.95, c[2] + 0.3]];
                     mv.windows.iter().any(|w| anim::first_contact(&anim::sweep(mv, w, w.from, w.to, &frame, reach), bbox, 0.1).is_some())

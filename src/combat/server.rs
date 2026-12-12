@@ -1034,7 +1034,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 }
             }
             let scale_ = if sn.baby { 0.5 } else { family.map_or(1.0, Family::render_scale) };
-            let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_, drop: a.drop, aim: 0.0 };
+            let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_, drop: a.drop, aim: 0.0, hips: false };
             let eye = add(sn.pos, [0.0, 1.6 * scale_, 0.0]);
             // Cues: the growl as the wind-up starts, a bell for an unblockable one, the whoosh.
             if a.sounded == 0 && a.mv != MoveId::Stagger && a.mv != MoveId::Hold {

@@ -575,7 +575,7 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * partial;
         // A player's swing is aimed whole, about the shoulders (`Frame::aim`); a mob's arms drop.
         let (drop, aim) = if player { (0.0, f64::from(seen.mv.drop)) } else { (seen.mv.drop, 0.0) };
-        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size, drop, aim };
+        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size, drop, aim, hips: player };
         let blade = f64::from(seen.mv.blade);
         let reach = if player { super::pmoves::reach(mv, &seen.mv.held, seen.mv.blade) } else { Reach::new(blade, mv.item_pitch != 0.0 && blade > 0.0) };
         let glow = if mv.unblockable {
@@ -829,7 +829,7 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
     }
     let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * m.partial;
     let aim = seen.mv.drop * w;
-    let frame = Frame { feet: [0.0; 3], yaw_deg: f64::from(facing), scale: PLAYER_SCALE, drop: 0.0, aim: f64::from(aim) };
+    let frame = Frame { feet: [0.0; 3], yaw_deg: f64::from(facing), scale: PLAYER_SCALE, drop: 0.0, aim: f64::from(aim), hips: true };
     let mut joints = anim::player_rig(&frame, &pose).to_vec();
     if mv_id == MoveId::PRoll {
         let centre = [0.0, 0.5, 0.0];
@@ -863,6 +863,10 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
             draw.scale([1.0, -1.0, -1.0]);
             draw.scale([PLAYER_SCALE as f32; 3]);
             draw.translate([0.0, -1.501, 0.0]);
+            // Leaned about the hips, as the rig is (`Frame::upper`), then aimed.
+            if pose.lean != 0.0 {
+                draw.rotate_about([1.0, 0.0, 0.0], pose.lean.to_degrees(), [0.0, anim::HIPS[1] as f32 / 16.0, 0.0]);
+            }
             aim_upper(draw, aim);
             let chain = seen.mv.chain;
             held_in_hand(draw, &pose, &|s| player_pose(mv_id, s, chain), mv, t, w, &seen.mv.held, seen.mv.blade, &stack, m.id);
@@ -888,7 +892,9 @@ fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, pose_at: &dy
     draw.rotate_about([1.0, 0.0, 0.0], (rot[0] as f32).to_degrees(), [0.0; 3]);
     let elbow = (anim::ELBOW / 16.0) as f32;
     draw.rotate_about([1.0, 0.0, 0.0], pose.right.elbow.to_degrees(), [0.0, elbow, 0.0]);
-    let grip = [anim::GRIP[0] as f32 / 16.0, anim::GRIP[1] as f32 / 16.0, anim::GRIP[2] as f32 / 16.0];
+    // Turned about the sprite's own handle: about the arcs' grip a thrust's blade rode up off
+    // the arm.
+    let grip = [anim::HANDLE[0] as f32 / 16.0, anim::HANDLE[1] as f32 / 16.0, anim::HANDLE[2] as f32 / 16.0];
     let turn = pmoves::item_turn(mv, item) * w;
     // The edge's turn about the blade, as the blade will point (applied outside the tilt).
     if pmoves::edged(item) && blade > 0.0 {
