@@ -282,6 +282,12 @@ fn draw_body(host: &dyn ClientHost, m: &MobRender<'_>, parts: Option<&PosedParts
         if mv.item_pitch != 0.0 {
             draw.rotate_about([1.0, 0.0, 0.0], (mv.item_pitch * w).to_degrees(), grip);
         }
+        // A backhand: the wrist turns the item over its handle (which runs forward from the
+        // grip), so an axe's edge leads on the way back across.
+        let turn = mv.wrist_turn(t) * w;
+        if turn > 0.0 {
+            draw.rotate_about([0.0, 0.0, 1.0], 180.0 * turn, grip);
+        }
         draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
         draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
         draw.translate([1.0 / 16.0, 0.125, -0.625]);

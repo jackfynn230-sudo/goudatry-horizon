@@ -183,7 +183,14 @@ pub struct Move {
     pub flee: bool,
     /// Whether the body is redrawn in the move's pose (a flight keeps vanilla's walk).
     pub drawn: bool,
+    /// Backhand swings (timeline ticks, from and to): the wrist turns the held item over its
+    /// handle for them, so an axe leads with its edge on the way back across instead of the back
+    /// of its head. It turns over the `WRIST_TURN` ticks before and back over those after.
+    pub backhand: &'static [(f32, f32)],
 }
+
+/// How long the wrist takes to turn the held item over for a backhand (timeline ticks).
+pub const WRIST_TURN: f32 = 3.0;
 
 /// The defaults the moves fill in from.
 const BASE: Move = Move {
@@ -209,6 +216,7 @@ const BASE: Move = Move {
     dash: None,
     flee: false,
     drawn: true,
+    backhand: &[],
 };
 
 impl Move {
@@ -239,6 +247,17 @@ impl Move {
     /// The pose `t` ticks in, eased between keyframes.
     pub fn pose_at(&self, t: f32) -> Pose {
         sample(self.keys, t)
+    }
+    /// How far the held item is turned over its handle `t` ticks in: 0 for a forehand, 1 through
+    /// a backhand, eased between.
+    pub fn wrist_turn(&self, t: f32) -> f32 {
+        let mut k: f32 = 0.0;
+        for &(from, to) in self.backhand {
+            let up = ((t - (from - WRIST_TURN)) / WRIST_TURN).clamp(0.0, 1.0);
+            let down = ((to + WRIST_TURN - t) / WRIST_TURN).clamp(0.0, 1.0);
+            k = k.max(up.min(down));
+        }
+        k * k * (3.0 - 2.0 * k)
     }
     /// The pose `t` ticks in with the arms aimed `drop` radians lower (`arm_drop`), eased in
     /// over the wind-up so the strike comes in at the target's chest.
@@ -637,6 +656,8 @@ pub static SWORD_COMBO: Move = Move {
     kind: StrikeKind::Cut,
     range: (0.0, 1.9),
     lunge: 0.25,
+    // The backhand (window 19-23), between the opening slash and the closing one.
+    backhand: &[(19.0, 24.0)],
     ..BASE
 };
 pub static SWORD_THRUST: Move = Move {
@@ -715,6 +736,8 @@ pub static AXE_CHOP: Move = Move {
     kind: StrikeKind::Cut,
     range: (0.0, 1.6),
     lunge: 0.25,
+    // The reverse sweep (window 31-35).
+    backhand: &[(31.0, 36.0)],
     ..BASE
 };
 pub static AXE_COMBO: Move = Move {
@@ -727,6 +750,8 @@ pub static AXE_COMBO: Move = Move {
     kind: StrikeKind::Cut,
     range: (0.0, 1.6),
     lunge: 0.25,
+    // The reverse sweep (window 31-35); the third chop is a forehand again.
+    backhand: &[(31.0, 36.0)],
     ..BASE
 };
 pub static AXE_SLAM: Move = Move {
@@ -1447,6 +1472,30 @@ mod tests {
         assert!(to > from && to < m.length());
         assert!(m.stand && !m.drawn && !m.unblockable);
         assert!(!f.redrawn() && f.max_rise() > 2.0);
+    }
+
+    /// The wrist turns the item over for each backhand window and is back for every forehand.
+    #[test]
+    fn the_wrist_turns_over_only_for_backhands() {
+        for id in ALL {
+            let m = get(id);
+            for (i, w) in m.windows.iter().enumerate() {
+                let back = m.backhand.iter().any(|&(a, b)| w.from >= a && w.to <= b);
+                for k in 0..=4 {
+                    let t = w.from + (w.to - w.from) * k as f32 / 4.0;
+                    let turn = m.wrist_turn(t);
+                    if back {
+                        assert!((turn - 1.0).abs() < 1e-6, "{id:?} window {i} at {t}: {turn}");
+                    } else {
+                        assert!(turn.abs() < 1e-6, "{id:?} forehand window {i} at {t}: {turn}");
+                    }
+                }
+            }
+        }
+        for id in [MoveId::SwordCombo, MoveId::AxeChop, MoveId::AxeCombo] {
+            assert!(!get(id).backhand.is_empty(), "{id:?}");
+            assert_eq!(get(id).wrist_turn(get(id).length()), 0.0, "{id:?} ends turned back");
+        }
     }
 
     #[test]
