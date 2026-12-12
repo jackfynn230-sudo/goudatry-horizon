@@ -82,6 +82,8 @@ pub const FLASH_SPLASH_SLOW: u8 = 8;
 pub const FLASH_QUAKE: u8 = 9;
 /// Pass 4: an enderman blinking out of (or into) a place.
 pub const FLASH_BLINK: u8 = 10;
+/// Pass 4: a shot charging at a shooter's muzzle (held there for its telegraph).
+pub const FLASH_CHARGE: u8 = 11;
 
 #[derive(PayloadCodec)]
 pub struct Flashes {

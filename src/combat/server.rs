@@ -22,6 +22,8 @@ use mod_api::{
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+#[path = "shots.rs"]
+pub mod shots;
 #[path = "pswing.rs"]
 pub mod pswing;
 
@@ -269,6 +271,9 @@ pub struct Combat {
     tick: u64,
     /// Evoker fangs that joined since the last tick (`on_fang_joined`).
     fangs_new: Vec<u32>,
+    /// Pass 4: shots that joined since the last tick, and the ones being held or watched.
+    shots_new: Vec<u32>,
+    shots: HashMap<u32, shots::Shot>,
 }
 
 pub fn combat() -> MutexGuard<'static, Combat> {
@@ -1478,6 +1483,9 @@ pub fn tick(host: &mut dyn ServerHost) {
         land(host, &snaps, hit);
     }
     moves_out.extend(swing_moves);
+    // ---- pass 4: mobs' shots: held for their telegraph, met by guards ----
+    shots::run(host, &snaps, now);
+
     // ---- evoker fangs: where and when each bites, for the cracks drawn ahead of it ----
     let fresh = std::mem::take(&mut combat().fangs_new);
     let mut fangs: Vec<(net::Fang, Option<mod_api::LevelRef>)> = Vec::new();
