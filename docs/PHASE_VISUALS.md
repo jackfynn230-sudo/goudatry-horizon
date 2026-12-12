@@ -2,7 +2,7 @@
 
 This pass draws injuries on living players. The Java reference is
 [JAVA_VISUALS_SPEC.md](JAVA_VISUALS_SPEC.md), which covers the maths, colours and constants with
-file and line references. Play-test steps are in [PLAYTEST_VISUALS.md](PLAYTEST_VISUALS.md).
+file and line references. Built into GTmod as `native-11cd443-7f22165600af` (Dec 12). Play-test steps are in [PLAYTEST_VISUALS.md](PLAYTEST_VISUALS.md).
 
 ## Jack's decisions (Dec 11)
 

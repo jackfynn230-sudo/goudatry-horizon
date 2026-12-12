@@ -1,6 +1,6 @@
 # Play-test checklist: injury body visuals
 
-Play **GTmod** in the Horizon launcher, in a **Survival** world with cheats on. Use third person
+Play **GTmod** in the Horizon launcher (`native-11cd443-7f22165600af`), in a **Survival** world with cheats on. Use third person
 (**F5**) unless a step says otherwise. `/injury reset` clears everything between steps. If the game
 crashes, send these files:
 - the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;

@@ -7,7 +7,7 @@ One mod, id `goudatry`, one folder per feature under `src/<feature>/`; `src/lib.
 | --- | --- | --- |
 | Injuries, Phase 1 (body core) | `src/injury/` | play-tested by Jack (body HUD works): [docs/PHASE1.md](docs/PHASE1.md) |
 | Injuries, Phase 2 (amputation) | `src/injury/` | play-test fixes (skinned limbs and heads on the ground and in hand, legless in Creative, legless hitbox, reset refreshes the box) built into GTmod (`native-11cd443-32f06974b965`), awaiting re-test: [docs/PHASE2.md](docs/PHASE2.md) |
-| Injuries, body visuals | `src/injury/` | wounds cut into the skin, scars, dressings, limp and wrecked limbs, pale face, blood stains; committed, awaiting the GTmod build and play-test: [docs/PHASE_VISUALS.md](docs/PHASE_VISUALS.md) |
+| Injuries, body visuals | `src/injury/` | wounds cut into the skin, scars, dressings, limp and wrecked limbs, pale face, blood stains; built into GTmod (`native-11cd443-7f22165600af`), awaiting play-test: [docs/PHASE_VISUALS.md](docs/PHASE_VISUALS.md) |
 | Terrain: Wild Overworld, first slice | `src/terrain/` | built into GTmod with injury Phase 1, awaiting play-test: [docs/TERRAIN.md](docs/TERRAIN.md) |
 
 Pinned to the Dec 6 Nightly SDK (`11cd443`, Rust 1.99.1). The SDK lives in `.horizon/sdk` (not in git).
