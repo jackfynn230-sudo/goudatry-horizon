@@ -104,12 +104,15 @@ pub struct Active {
     pub broken: bool,
     /// Where the target stands, while the wind-up still tracks it (for the goal to walk in).
     pub aim: Option<V3>,
+    /// How much lower its arms are aimed at its target (`moves::arm_drop`).
+    pub drop: f32,
 }
 
 impl Active {
     pub fn new(mv: MoveId, start: i64, facing: f32, target: u32, stretch: f32) -> Active {
         let windows = moves::get(mv).windows.len();
         Active {
+            drop: 0.0,
             mv,
             start,
             facing,
@@ -666,7 +669,8 @@ pub fn tick(host: &mut dyn ServerHost) {
         armor: f64,
         level: Option<mod_api::LevelRef>,
         /// Its current target: entity id and feet.
-        target: Option<(u32, V3)>,
+        /// Its current target: entity id, feet and height.
+        target: Option<(u32, V3, f64)>,
         wet: bool,
         trident: bool,
     }
@@ -717,7 +721,8 @@ pub fn tick(host: &mut dyn ServerHost) {
                 target: host.mob(entity).and_then(|mb| mb.target(&*host)).and_then(|t| {
                     let e = t.entity();
                     let alive = host.living(e).and_then(|l| l.health(&*host)).unwrap_or(0.0) > 0.0;
-                    alive.then(|| e.position(&*host).map(|p| (e.id(), p))).flatten()
+                    let height = e.bounding_box(&*host).map_or(1.8, |b| b[1][1] - b[0][1]);
+                    alive.then(|| e.position(&*host).map(|p| (e.id(), p, height))).flatten()
                 }),
                 wet: entity.is_in_water(&*host).unwrap_or(false),
                 held: held.clone().unwrap_or_default(),
@@ -759,7 +764,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             let family = m.family;
             // Pick a move: the family's choice from the distance to its target.
             if m.active.is_none() {
-                if let (Some(f), Some((tid, tpos))) = (family, sn.target) {
+                if let (Some(f), Some((tid, tpos, theight))) = (family, sn.target) {
                     // A mob that is down itself does nothing (`ragdoll`); a target that is down is
                     // stomped.
                     if now >= m.next_ready && !m.staggered(now) && !crate::ragdoll::server::is_down(id) {
@@ -777,7 +782,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                                     if sn.baby {
                                         stretch *= 0.75;
                                     }
-                                    m.active = Some(Active::new(mv, now, yaw_towards(sn.pos, tpos), tid, stretch));
+                                    let mut a = Active::new(mv, now, yaw_towards(sn.pos, tpos), tid, stretch);
+                                    // The arms aim at its chest (a stomp is all leg).
+                                    if mv != MoveId::Stomp {
+                                        let size = if sn.baby { 0.5 } else { f.render_scale() };
+                                        let shoulder = sn.pos[1] + moves::SHOULDER * size;
+                                        a.drop = moves::arm_drop(shoulder, tpos[1] + moves::CHEST * theight, moves::ARM_REACH * size);
+                                    }
+                                    m.active = Some(a);
                                 }
                                 // Nothing from here: think again in half a second.
                                 None => m.next_ready = now + 10,
@@ -806,13 +818,13 @@ pub fn tick(host: &mut dyn ServerHost) {
             // Through most of the wind-up it keeps turning to its target; then it commits.
             a.aim = None;
             if !matches!(a.mv, MoveId::Stagger | MoveId::Hold) && t1 < mv.strike_at() - 3.0 {
-                if let Some((_, tpos)) = sn.target {
+                if let Some((_, tpos, _)) = sn.target {
                     a.facing = yaw_towards(sn.pos, tpos);
                     a.aim = Some(tpos);
                 }
             }
             let scale_ = if sn.baby { 0.5 } else { family.map_or(1.0, Family::render_scale) };
-            let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_ };
+            let frame = Frame { feet: sn.pos, yaw_deg: f64::from(a.facing), scale: scale_, drop: a.drop };
             let eye = add(sn.pos, [0.0, 1.6 * scale_, 0.0]);
             // Cues: the growl as the wind-up starts, a bell for an unblockable one, the whoosh.
             if a.sounded == 0 && a.mv != MoveId::Stagger && a.mv != MoveId::Hold {
@@ -860,6 +872,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                             p.struggle = 0;
                             p.guard.since = None;
                             let mut hold = Active::new(MoveId::Hold, now, a.facing, pid, a.stretch);
+                            hold.drop = a.drop;
                             hold.victim = Some(pid);
                             hold.sounded = 3;
                             s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.zombie.attack_iron_door", volume: 0.6, pitch: 1.4 });
@@ -964,7 +977,11 @@ pub fn tick(host: &mut dyn ServerHost) {
                     m.grab_ready = now + 120;
                 }
                 m.next_ready = now + gap;
-                m.active = chain.then(|| Active::new(MoveId::SwipeBack, now, a.facing, a.target, a.stretch));
+                m.active = chain.then(|| {
+                    let mut next = Active::new(MoveId::SwipeBack, now, a.facing, a.target, a.stretch);
+                    next.drop = a.drop;
+                    next
+                });
             } else {
                 m.active = Some(a);
             }
@@ -988,6 +1005,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     blade: a.blade.unwrap_or(sn.blade),
                     stretch: a.stretch,
                     held: sn.held.clone(),
+                    drop: a.drop,
                 },
                 None => MobMove { entity: id as i32, ..MobMove::default() },
             };

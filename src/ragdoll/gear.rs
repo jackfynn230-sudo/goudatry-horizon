@@ -97,6 +97,16 @@ pub fn armour_texture(asset: &str, leggings: bool, overlay: bool) -> String {
     format!("{ns}:entity/equipment/{layer}/{name}{suffix}")
 }
 
+/// The ways to name that texture to the draw, best first: vanilla's without its namespace (as
+/// the mob textures are given, `entity/zombie/zombie`), then with it.
+pub fn armour_textures(asset: &str, leggings: bool, overlay: bool) -> Vec<String> {
+    let full = armour_texture(asset, leggings, overlay);
+    match full.strip_prefix("minecraft:") {
+        Some(bare) => vec![bare.to_string(), full.clone()],
+        None => vec![full],
+    }
+}
+
 /// The slots as a corpse tag field: `item,foil,dye` joined by `;` (no `|` in item ids).
 pub fn encode(gear: &[Gear]) -> String {
     gear.iter().map(|g| format!("{},{},{}", g.item, u8::from(g.foil), g.dye)).collect::<Vec<_>>().join(";")
@@ -129,6 +139,7 @@ mod tests {
         assert_eq!(armour("minecraft:diamond_sword"), None);
         assert_eq!(armour("minecraft:carved_pumpkin"), None);
         assert_eq!(armour_texture("minecraft:leather", true, true), "minecraft:entity/equipment/humanoid_leggings/leather_overlay");
+        assert_eq!(armour_textures("minecraft:iron", false, false)[0], "entity/equipment/humanoid/iron");
     }
 
     #[test]

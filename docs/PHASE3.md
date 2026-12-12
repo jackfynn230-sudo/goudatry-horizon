@@ -118,9 +118,24 @@ No blackout.
 ## Build status (Dec 12)
 
 Built into GTmod as `native-11cd443-dedfc8c883f9` (Dec 12). Compiles, and the full
-`cargo test --lib` passes (86 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
+`cargo test --lib` passes (87 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
 found it fine. Pass 2 (limb hits, gear, stumps) is not play-tested yet: the checklist is
 [PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md), section 9.
+
+Fixes after Jack's first look at pass 2 (Dec 12):
+- **Armour vanished on ragdolls.** The armour texture was named with its namespace
+  (`minecraft:entity/equipment/...`); the draw is now tried with vanilla's bare name first (as the
+  mob textures are given), then the namespaced one. `/injury diagnostics` gains a `Ragdoll gear`
+  line (bodies with gear, armour pieces drawn and failed, the last failure and why) in case it
+  still fails.
+- **Zombies and husks hit the head nearly every time (standing).** Their arms swing at their
+  shoulders, a player's chin, so the first contact of a swipe was at 1.45 to 1.8 blocks.
+  `moves::arm_drop` now lowers both arms for each move by the angle from the mob's shoulder to
+  the target's chest (`CHEST` 0.5 of its height), eased in over the wind-up. The server computes
+  it when the move starts from the target's box, sends it in `MobMove.drop`, and the clients draw
+  and trail the same lowered arms. Swipes, backhands and thrusts now first touch a player at
+  1.15 to 1.3 (test `zombie_swipes_and_thrusts_land_on_the_chest_not_the_head`); overhead slams
+  and flails still come down on the shoulders, now and then the head.
 
 | Milestone | State | Where |
 | --- | --- | --- |

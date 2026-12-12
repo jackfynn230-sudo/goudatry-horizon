@@ -22,6 +22,8 @@ pub struct Frame {
     pub feet: V3,
     pub yaw_deg: f64,
     pub scale: f64,
+    /// How much lower its arms are aimed (`moves::arm_drop`).
+    pub drop: f32,
 }
 
 impl Frame {
@@ -175,10 +177,10 @@ pub fn sweep(m: &Move, w: &Window, t0: f32, t1: f32, frame: &Frame, reach: Reach
     let steps = ((hi - lo) * 4.0).ceil().max(1.0) as usize;
     let mut out = Vec::new();
     for &right in sides(w.side) {
-        let mut prev = striker(frame, &m.pose_at(lo), w.side, right, reach);
+        let mut prev = striker(frame, &m.aimed_at(lo, frame.drop), w.side, right, reach);
         for i in 1..=steps {
             let t = lo + (hi - lo) * i as f32 / steps as f32;
-            let now = striker(frame, &m.pose_at(t), w.side, right, reach);
+            let now = striker(frame, &m.aimed_at(t, frame.drop), w.side, right, reach);
             let travel = sub(now.tip, prev.tip);
             let dir = if len(travel) > 1e-4 { norm(travel) } else { norm(sub(now.tip, now.hand)) };
             for (a, b) in [(now.elbow, now.hand), (now.hand, now.tip), (prev.tip, now.tip), (prev.hand, now.hand)] {
@@ -239,7 +241,7 @@ mod tests {
     use super::super::moves::{self, REST};
     use super::*;
 
-    const SOUTH: Frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: 1.0 };
+    const SOUTH: Frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: 1.0, drop: 0.0 };
 
     /// Every move reaches the far end of the range it is chosen from: its arc, plus the ground
     /// its lunge covers (a push of v blocks a tick slides about 2.1 v on the ground).
@@ -350,5 +352,79 @@ mod tests {
         assert_eq!(blend_weight(0.0, 30.0), 0.0);
         assert_eq!(blend_weight(15.0, 30.0), 1.0);
         assert_eq!(blend_weight(30.0, 30.0), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod probe {
+    use super::super::moves::{self, MoveId};
+    use super::*;
+    use crate::injury::anatomy::{Frame as Body, Posture};
+
+    /// The first contact of a move swung at a standing player `d` blocks in front, and the region
+    /// it lands on.
+    fn land(id: MoveId, scale_: f64, d: f64) -> Option<crate::injury::body::Region> {
+        let mv = moves::get(id);
+        let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_);
+        let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop };
+        let bbox = [[-0.3, 0.0, d - 0.3], [0.3, 1.8, d + 0.3]];
+        let body = Body::new([0.0, 0.0, d], 180.0, [0.0, 0.0, -1.0], [0.6, 1.8], Posture::Standing).unwrap();
+        for w in mv.windows {
+            let mut t = w.from.floor();
+            while t <= w.to + 1.0 {
+                let pieces = sweep(mv, w, (t - 1.0).max(0.0), t, &frame, Reach { blade: 0.0, along: false });
+                if let Some((p, dir)) = first_contact(&pieces, bbox, 0.1) {
+                    let d2 = norm(dir);
+                    return body.raycast(sub(p, scale(d2, 1.2)), add(p, scale(d2, 1.2)), 0);
+                }
+                t += 1.0;
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn zombie_swipes_and_thrusts_land_on_the_chest_not_the_head() {
+        use crate::injury::body::Region;
+        for scale_ in [1.0, 1.0625] {
+            for id in [MoveId::Swipe, MoveId::SwipeBack, MoveId::Thrust] {
+                assert_eq!(land(id, scale_, 0.7), Some(Region::Torso), "{id:?} at scale {scale_}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn where_zombie_blows_land() {
+        for scale_ in [1.0, 1.0625] {
+            for id in [MoveId::Swipe, MoveId::SwipeBack, MoveId::Slam, MoveId::Thrust, MoveId::Flail] {
+                let mv = moves::get(id);
+                for d in [0.7, 0.9, 1.1, 1.3, 1.5, 1.7] {
+                    let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_);
+                    let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop };
+                    let feet = [0.0, 0.0, d];
+                    let bbox = [[-0.3, 0.0, d - 0.3], [0.3, 1.8, d + 0.3]];
+                    let body = Body::new(feet, 180.0, [0.0, 0.0, -1.0], [0.6, 1.8], Posture::Standing).unwrap();
+                    let mut out = None;
+                    'w: for w in mv.windows {
+                        let mut t = w.from.floor();
+                        while t <= w.to + 1.0 {
+                            let pieces = sweep(mv, w, (t - 1.0).max(0.0), t, &frame, Reach { blade: 0.0, along: false });
+                            if let Some((p, dir)) = first_contact(&pieces, bbox, 0.1) {
+                                let d2 = norm(dir);
+                                let r = body.raycast(sub(p, scale(d2, 1.2)), add(p, scale(d2, 1.2)), 0);
+                                out = Some((p, dir, r));
+                                break 'w;
+                            }
+                            t += 1.0;
+                        }
+                    }
+                    match out {
+                        Some((p, dir, r)) => println!("s{scale_} {id:?} d{d}: y {:.2} dir [{:.2} {:.2} {:.2}] -> {r:?}", p[1], dir[0], dir[1], dir[2]),
+                        None => println!("s{scale_} {id:?} d{d}: miss"),
+                    }
+                }
+            }
+        }
     }
 }

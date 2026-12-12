@@ -38,6 +38,8 @@ pub struct MobMove {
     /// The item id in its main hand, "" for none: a client can't read another mob's hands, and
     /// the redrawn arm hides vanilla's held item.
     pub held: String,
+    /// How much lower its arms are aimed at its target (radians, `moves::arm_drop`).
+    pub drop: f32,
 }
 
 /// Server -> nearby players: moves that started or stopped.

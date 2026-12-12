@@ -137,6 +137,7 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
                 st.made, st.failed, st.cleared
             ));
             lines.push(super::visuals::stats());
+            lines.push(crate::ragdoll::draw::stats());
             lines
         }
         Some("reset") => {

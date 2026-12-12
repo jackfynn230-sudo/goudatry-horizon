@@ -137,7 +137,33 @@ impl Move {
     pub fn pose_at(&self, t: f32) -> Pose {
         sample(self.keys, t)
     }
+    /// The pose `t` ticks in with the arms aimed `drop` radians lower (`arm_drop`), eased in
+    /// over the wind-up so the strike comes in at the target's chest.
+    pub fn aimed_at(&self, t: f32, drop: f32) -> Pose {
+        let mut p = self.pose_at(t);
+        if drop != 0.0 {
+            let k = (t / self.strike_at().max(1.0)).clamp(0.0, 1.0);
+            let d = drop * k * k * (3.0 - 2.0 * k);
+            p.right.pitch += d;
+            p.left.pitch += d;
+        }
+        p
+    }
 }
+
+/// How far (radians) a mob lowers its arms for a move against a target: a zombie's arms swing at
+/// its shoulders, which is a player's chin, so its blows would land on the head nearly every
+/// time. Aimed down from its shoulder (`shoulder` height) at the target's chest (`chest`), with
+/// an arm `reach` long; held between slightly up (a tall target) and well down (a short one).
+pub fn arm_drop(shoulder: f64, chest: f64, reach: f64) -> f32 {
+    ((shoulder - chest) / reach.max(0.1)).clamp(-0.4, 0.95).asin() as f32
+}
+
+/// Where on a target's height a blow aims: the chest.
+pub const CHEST: f64 = 0.5;
+/// A zombie's shoulder height and arm's reach, blocks at scale 1 (22 texels up, 12 long).
+pub const SHOULDER: f64 = 1.375;
+pub const ARM_REACH: f64 = 0.75;
 
 pub fn sample(keys: &[(f32, Pose)], t: f32) -> Pose {
     let Some(first) = keys.first() else { return REST };

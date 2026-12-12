@@ -155,7 +155,7 @@ pub fn living_post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
     let Some((mv_id, t)) = move_t(host, &seen, m.partial) else { return };
     let Some(model) = baked(host, family.layer(false)) else { return };
     let mv = moves::get(mv_id);
-    let pose: Pose = mv.pose_at(t);
+    let pose: Pose = mv.aimed_at(t, seen.mv.drop);
     let w = anim::blend_weight(t, mv.length());
     let parts = e.parts;
     let vanilla = |p: HumanoidPart| parts.and_then(|ps| ps.parts.iter().flatten().find(|x| x.part == p).map(|x| x.pose));
@@ -343,7 +343,7 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         // Babies aren't redrawn (and a client can't read another mob's age), so this is a grown one.
         let size = Family::of(&kind).map_or(1.0, Family::render_scale);
         let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * partial;
-        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size };
+        let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size, drop: seen.mv.drop };
         let blade = f64::from(seen.mv.blade);
         let reach = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
         let glow = if mv.unblockable { UNBLOCKABLE } else { Family::of(&kind).map_or(0xFF_FFFF, |f| f.glow()) };
@@ -358,7 +358,7 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         // A glint on the weapon just before the strike.
         if t > strike - 4.0 && t < strike {
             if let Some(first) = mv.windows.first() {
-                let limb = anim::striker(&frame, &mv.pose_at(t), first.side, first.side != moves::Side::Left, reach);
+                let limb = anim::striker(&frame, &mv.aimed_at(t, frame.drop), first.side, first.side != moves::Side::Left, reach);
                 let k = f64::from((t - (strike - 4.0)) / 4.0);
                 mesh.diamond(limb.tip, 0.05 + 0.07 * k, 1.0, f64::from(t), argb(0.5 + 0.5 * k, glow));
             }
@@ -380,7 +380,7 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
                 let mut prev: Option<anim::Limb> = None;
                 for i in 0..=steps {
                     let s = lo + (hi - lo) * i as f32 / steps as f32;
-                    let l = anim::striker(&frame, &mv.pose_at(s), w.side, right, reach);
+                    let l = anim::striker(&frame, &mv.aimed_at(s, frame.drop), w.side, right, reach);
                     if let Some(p) = prev {
                         let age = f64::from((hi - s) / 6.0).clamp(0.0, 1.0);
                         let alpha = (1.0 - age) * fade;

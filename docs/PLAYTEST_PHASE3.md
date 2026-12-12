@@ -124,3 +124,8 @@ Knock yourself down, then press F5; or knock down mobs and watch.
   - [ ] Shoot your lying body with an arrow (or have a friend hit it): the wound appears on the
     part the arrow or blow touched.
   - [ ] A stomp where a limb is already gone lands on another part, not the missing one.
+- [ ] **Zombie and husk blows** (standing) land mostly on the **chest and arms**; a head hit is
+  now rare (an overhead slam or a zombie villager's flail). Their arms visibly aim a little lower
+  as they swing.
+- [ ] If armour still doesn't show on a ragdoll, run `/injury diagnostics` while down and send
+  the **Ragdoll gear** line.

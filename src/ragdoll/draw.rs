@@ -166,6 +166,28 @@ fn with_baked<T>(host: &dyn ClientHost, layer: &str, whole: bool, f: impl FnOnce
     b.as_ref().map(f)
 }
 
+// ---- diagnostics --------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Stats {
+    drawn: u64,
+    failed: u64,
+    last_failed: String,
+    gear_seen: u64,
+}
+
+fn stats_mut() -> MutexGuard<'static, Stats> {
+    static S: OnceLock<Mutex<Stats>> = OnceLock::new();
+    S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// For `/injury diagnostics`: ragdoll armour drawn and failed.
+pub fn stats() -> String {
+    let s = stats_mut();
+    let failed = if s.last_failed.is_empty() { String::new() } else { format!(", last failed {}", s.last_failed) };
+    format!("Ragdoll gear: {} bodies with gear drawn, {} armour pieces drawn, {} failed{failed}", s.gear_seen, s.drawn, s.failed)
+}
+
 // ---- frames ---------------------------------------------------------------------------------------
 
 fn f3(v: V3) -> [f32; 3] {
@@ -405,6 +427,7 @@ fn draw_gear(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, layer
     if worn.len() < gear::SLOTS {
         return;
     }
+    stats_mut().gear_seen += 1;
     let Some(base) = layer.strip_suffix("#main") else { return };
     for (slot, part) in [(gear::FEET, "boots"), (gear::LEGS, "leggings"), (gear::CHEST, "chestplate"), (gear::HEAD, "helmet")] {
         let g = &worn[slot];
@@ -417,15 +440,29 @@ fn draw_gear(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, layer
         let leather = asset.ends_with(":leather");
         let tint = if leather { if g.dye >= 0 { g.dye as u32 } else { gear::LEATHER } } else { WHITE };
         draw.set_glint(g.foil);
-        with_baked(host, &armour_layer, false, |b| {
-            if let Baked::Split(s) = b {
-                draw_rig(draw, s, j, size, &gear::armour_texture(&asset, leggings, false), tint, owner, false);
-                if leather {
-                    draw_rig(draw, s, j, size, &gear::armour_texture(&asset, leggings, true), WHITE, owner, false);
-                }
+        let drawn = with_baked(host, &armour_layer, false, |b| {
+            let Baked::Split(s) = b else { return Err("not split".to_string()) };
+            // The first name the draw knows.
+            let mut layer = |overlay: bool, tint: u32| -> Result<(), String> {
+                let names = gear::armour_textures(&asset, leggings, overlay);
+                if names.iter().any(|t| draw_rig(draw, s, j, size, t, tint, owner, false)) { Ok(()) } else { Err(names.join(" / ")) }
+            };
+            layer(false, tint)?;
+            if leather {
+                layer(true, WHITE)?;
             }
-        });
+            Ok(())
+        })
+        .unwrap_or_else(|| Err(format!("no layer {armour_layer}")));
         draw.set_glint(false);
+        let mut st = stats_mut();
+        match drawn {
+            Ok(()) => st.drawn += 1,
+            Err(why) => {
+                st.failed += 1;
+                st.last_failed = format!("{} ({why})", g.item);
+            }
+        }
     }
     // Held items, in the bent hands (as `ItemInHandLayer` holds them).
     use injury::body::Region;
@@ -478,8 +515,10 @@ fn draw_rig(draw: &mut dyn BlockEntityDrawContext, s: &Split, j: &[V3], size: f6
     let side = unit(add(sub(j[rig::L_SHOULDER], j[rig::R_SHOULDER]), sub(j[rig::L_HIP], j[rig::R_HIP])), [1.0, 0.0, 0.0]);
     let mut ok = true;
     let mut skin = |draw: &mut dyn BlockEntityDrawContext, p: &ModelPart| {
-        if !draw.model_part(p, texture, tint) && body {
-            if owner.is_some() {
+        if !draw.model_part(p, texture, tint) {
+            if !body {
+                ok = false;
+            } else if owner.is_some() {
                 draw.model_part(p, FALLBACK_SKIN, tint);
             } else {
                 ok = false;
