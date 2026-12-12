@@ -1,9 +1,27 @@
 # Injuries, Phase 2: amputation
 
-Status: built into GTmod (`native-11cd443-bf01e76e179a`, Dec 6 SDK). It compiles cleanly and the
-unit tests pass. **Nothing here has been play-tested yet.** The checklist is
-[PLAYTEST_PHASE2.md](PLAYTEST_PHASE2.md). The Java rules this ports are in
+Status: first play-test fixes (commit `1442f49`) built into GTmod (`native-11cd443-8200d77d5d55`, Dec 6 SDK). It
+compiles cleanly and the unit tests pass. The fixes themselves are **not play-tested yet**. The
+checklist is [PLAYTEST_PHASE2.md](PLAYTEST_PHASE2.md). The Java rules this ports are in
 [JAVA_PHASE2_SPEC.md](JAVA_PHASE2_SPEC.md).
+
+## Jack's first play-test (Dec 11, Creative) and what changed
+
+1. **"The stumps are default stumps, the foot is a foot, not my skin."** This was about the
+   **cut-off limb**: its item model was a sculpted flesh-tone limb with a hand or foot. Now:
+   - **On the ground and in flight**, the limb is drawn in the **owner's real skin** as a Minecraft
+     box (the arm or leg's own skin pixels, its outer layer, a bloody cut end, the decay tint). See
+     "Skin shells" below.
+   - **In hand, in the inventory and in item frames** it's a plain blocky limb in a generic skin
+     tone. An item model can't use a downloaded skin (see Known limits).
+2. **"Without legs I still move normally."** Jack was in **Creative**, and Creative and Spectator
+   skipped every penalty. Now **missing limbs** cost the same speed, jump, attack and mining in
+   every game mode (`Body::amputation_impairment`). Pain, breaks and blood still cost nothing in
+   Creative.
+3. **"The hitbox is the same size."** `entity_size` answered from `old_size`. Once we had shrunk
+   the box, `old_size` was our own 1.0-tall answer, which `stance_box` read as "already short" and
+   so gave none. The next ask then put vanilla's 1.8 back. It now starts from vanilla's size for
+   the pose (`event.size`).
 
 This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.md).
 
@@ -51,10 +69,12 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
     hand is still assumed to be the right arm.
   - Each missing arm or leg region adds +0.15 to that impairment.
   - A leg with its thigh gone is unavailable.
+- **Creative and Spectator** keep the costs of missing parts (`amputation_impairment`) but none
+  from pain, breaks or blood.
 - **Hitbox.**
   - Legless: 0.6 × 1.0, eye 0.85, body drawn 0.625 lower.
   - Kneeling on stumps (shins gone): the body drops 0.375.
-  - Through `entity_size`, on both sides.
+  - Through `entity_size`, on both sides, always starting from vanilla's size for the pose.
 - **The HUD.** A missing region is dark grey, with a red **!** while it's an undressed stump.
 - **Saving.** The body attachment saves `sever` (a token per region) and `beheaded`.
 
@@ -74,10 +94,33 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
   - The client ray-casts 4.5 blocks against a 1.06 × 0.62 footprint.
   - The hint reads "Right click: pick up <name>", and `key.use` sends a `Pickup` payload. The
     server checks reach (5.5) before giving the item.
-- **The item model.** `items/severed_limb.json` is a `select` on `goudatry:limb_kind` (arm,
-  forearm, leg or shin, with slim arms) over a `range_dispatch` on `goudatry:limb_age` that picks
-  the decay tint. Both properties are answered in `lib.rs`. The models are generic flesh-tone 3D
-  limbs from `tools/gen_amputation_assets.py`, not the owner's skin.
+- **The item model.** `items/severed_limb.json` first selects on `minecraft:display_context`:
+  `ground` is `minecraft:empty`, because the skin shell draws the limb there. Everything else is a
+  `select` on `goudatry:limb_kind` (arm, forearm, leg or shin, with slim arms) over a
+  `range_dispatch` on `goudatry:limb_age` that picks the decay tint. Both properties are answered
+  in `lib.rs`. The models are plain Minecraft boxes in a generic skin tone with the cut on top,
+  from `tools/gen_amputation_assets.py`.
+- **Skin shells** (`limbs.rs`, `render.rs` `living_pre`). An item can only draw pack models, so
+  every limb item carries a rider: an invisible `minecraft:mannequin` that holds the owner's
+  `profile`, so the client downloads that skin.
+  - **Its NBT:** `Invulnerable`, `Silent`, `NoGravity`, `immovable`, `hide_description`,
+    `pose: sleeping` (a 0.2 box, out of the way of clicks), and an endless hidden Invisibility
+    effect.
+  - **Its custom name** is `goudatry_limb|<region>|<severed_at>|<owner hex>|<skin hash>`.
+  - **On the client,** `render_living_pre` sees that name on a mannequin, cancels the
+    mannequin's drawing and draws the limb at the item's feet. The limb lies flat, tumbles end
+    over end for its first second, and has the decay tint. The skin is the local player's own
+    (`local_player_arm_skin`) when it's their limb; otherwise it's `player_skin(shell)` matched
+    to a sprite name as for remote stumps.
+  - **On the server,** the item stays the authority for physics, saving and pickup. The shell
+    rides it (`start_riding`, forced).
+  - **Upkeep:**
+    - A carrier re-adopted from a reloaded chunk finds its shell among its passengers.
+    - Every 10 ticks a limb with no shell riding it gets a new one from its stack's
+      `minecraft:profile` and custom data. This covers limbs from before shells and shells a
+      Creative player punched away.
+    - A shell riding nothing when it joins is discarded.
+    - Pickup, expiry and loss of the item discard its shell.
 - **Sounds.** `goudatry:injury.sever` plays on every cut; `goudatry:injury.crush` is added for
   crushes.
 - **Chat.**
@@ -149,7 +192,22 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
 - **Remote players' skins.** They depend on the SHA-1 atlas name. If the guess is wrong they show
   a default skin or the skin-tone stump; this is cosmetic only.
 - **Stump pulses** use a fixed 12-tick interval, not the Java interval that scales with health.
-- **Limbs in hand.** The limb item model is generic, not the owner's skin.
+- **Skin shells are the new riskiest guess.** Untested points, in the order to suspect them if
+  ground limbs are **invisible**:
+  1. `summon("minecraft:mannequin")` works.
+  2. `render_living_pre` is asked for mannequins, including invisible ones. If it isn't, drop the
+     Invisibility effect: you'd then see a whole lying body, which proves the shell exists.
+  3. The draw is posed only by the body's turn, not the sleeping pose. If it is, limbs show
+     standing upright or sideways; drop `pose: sleeping`.
+  4. The mannequin NBT field names (`profile`, `pose`, `hide_description`, `immovable`) are the
+     1.21.9 vanilla ones.
+
+  If a limb shows the plain skin tone instead of a skin, the sprite lookup failed, as with remote
+  stumps.
+- **Limbs in hand and in the inventory** are a generic blocky limb, not the owner's skin. Items
+  draw only pack models; runtime sprites are static PNGs registered at resource load, and a
+  special model renderer also answers with pack models. Drawing them skinned would mean drawing
+  the held limb ourselves in `render_player_post` and `render_hand`, which is left for later.
 - **Main hand.** It is always the right arm (left-handed players aren't handled), as in Phase 1.
 - **Beheading by command** uses `minecraft:generic` damage, so the death message is generic.
 - **Not ported yet:** the ledger (the body's token prevents a double reattach), surgery and
@@ -181,6 +239,7 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
 
 ## Next
 
-1. Jack play-tests [PLAYTEST_PHASE2.md](PLAYTEST_PHASE2.md). Fix what he finds, starting with the
-   lowered body and the skins.
+1. Jack re-tests [PLAYTEST_PHASE2.md](PLAYTEST_PHASE2.md): ground limbs in his skin, legless
+   speed and hitbox in Creative and Survival, and the rest of the list. Fix what he finds,
+   starting with the skin shells, the lowered body and remote skins.
 2. Phase 3 per the scope doc (horizon-scout `INJURY_PORT_SCOPE.md`).
