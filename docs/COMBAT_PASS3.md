@@ -3,7 +3,7 @@
 Jack's answers are in [COMBAT_DESIGN.md](COMBAT_DESIGN.md), under "Pass 3 decisions". The
 play-test checklist is [PLAYTEST_COMBAT3.md](PLAYTEST_COMBAT3.md).
 
-**Build:** GTmod `native-11cd443-43960cf23859` (Dec 12).
+**Build:** GTmod `native-11cd443-7d8bd6f3e9b9` (Dec 12).
 **Source commits:** `59eaca0` (swings), `5da67a5` (third-person body), `6469a47` (first person).
 **Checks:** 143 unit tests pass. Nothing has been verified in-game: the game was not launched.
 
