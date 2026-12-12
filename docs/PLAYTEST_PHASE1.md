@@ -7,7 +7,7 @@ switch back with `/gamemode survival`.
 Items: `/give @s goudatry:bandage 16` and `/give @s goudatry:splint 16`.
 Recipes: paper + string makes 2 bandages; 2 sticks + string make 1 splint.
 
-If it crashes, send me `C:\Users\jackf\AppData\Roaming\horizon\instances\gtmod\crash-reports\`
+If it crashes, send me `%APPDATA%\horizon\instances\gtmod\crash-reports\`
 (the newest file) and `logs\latest.log`.
 
 ## 1. It loads

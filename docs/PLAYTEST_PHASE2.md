@@ -2,7 +2,7 @@
 
 Play **GTmod** in the Horizon launcher (`native-11cd443-bf01e76e179a`) in a **Survival** world
 with cheats on. If it crashes, send the newest file in
-`C:\Users\jackf\AppData\Roaming\horizon\instances\gtmod\crash-reports\` and `logs\latest.log`.
+`%APPDATA%\horizon\instances\gtmod\crash-reports\` and `logs\latest.log`.
 
 ## 1. Test amputation by command
 
