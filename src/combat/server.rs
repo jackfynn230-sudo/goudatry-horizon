@@ -864,6 +864,8 @@ pub fn tick(host: &mut dyn ServerHost) {
         /// Its current target: entity id and feet.
         /// Its current target: entity id, feet and height.
         target: Option<(u32, V3, f64)>,
+        /// Its target's hit box, when its target isn't a player (pass 5: mobs fight mobs).
+        target_box: Option<[V3; 2]>,
         wet: bool,
         trident: bool,
     }
@@ -919,6 +921,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                     let alive = host.living(e).and_then(|l| l.health(&*host)).unwrap_or(0.0) > 0.0;
                     let height = e.bounding_box(&*host).map_or(1.8, |b| b[1][1] - b[0][1]);
                     alive.then(|| e.position(&*host).map(|p| (e.id(), p, height))).flatten()
+                }),
+                target_box: host.mob(entity).and_then(|mb| mb.target(&*host)).and_then(|t| {
+                    let e = t.entity();
+                    if e.kind(&*host).map(|k| k.id(&*host)).as_deref() == Some("minecraft:player") {
+                        None
+                    } else {
+                        e.bounding_box(&*host)
+                    }
                 }),
                 wet: entity.is_in_water(&*host).unwrap_or(false),
                 held: held.clone().unwrap_or_default(),
@@ -1125,9 +1135,13 @@ pub fn tick(host: &mut dyn ServerHost) {
                 if pieces.is_empty() {
                     continue;
                 }
-                // Players.
+                // Players. A defender's or an animal's arcs only catch the player it is fighting.
+                let bystanders = family.is_none_or(Family::hits_bystanders);
                 for &(pid, uuid, bbox, ppos, _) in &player_boxes {
                     if a.hit[wi].contains(&pid) || len(sub(ppos, sn.pos)) > 7.0 {
+                        continue;
+                    }
+                    if !bystanders && sn.target.map(|t| t.0) != Some(pid) {
                         continue;
                     }
                     let Some((point, dir)) = anim::first_contact(&pieces, bbox, 0.1) else { continue };
@@ -1209,6 +1223,32 @@ pub fn tick(host: &mut dyn ServerHost) {
                     }
                     hit.effect = family.and_then(Family::on_hit);
                     hits.push(hit);
+                }
+                // Pass 5: the mob it is fighting (a zombie's villager, a golem's zombie): vanilla's
+                // melee is cancelled, so the arcs land it.
+                if let (Some((tid, _, _)), Some(tb), true) = (sn.target, sn.target_box, a.mv == mv.id) {
+                    if !a.hit[wi].contains(&tid) {
+                        if let Some((point, dir)) = anim::first_contact(&pieces, tb, 0.1) {
+                            a.hit[wi].insert(tid);
+                            let amount = attack * mv.damage;
+                            let kind = if mv.kind == StrikeKind::Blunt && a.sharp { StrikeKind::Cut } else { mv.kind };
+                            let mut hit = Hit::melee(tid, id, amount, StrikeContact { point, dir, kind, force: amount });
+                            if mv.shove > 0.0 {
+                                let mut v = shove_velocity(sn.pos, [point[0], tb[0][1], point[2]], mv.shove);
+                                if mv.toss > 0.0 {
+                                    v[1] = v[1].max(mv.toss);
+                                }
+                                hit.shove = Some(v);
+                            }
+                            hit.effect = family.and_then(Family::on_hit);
+                            if let Some(victim) = s.mobs.get_mut(&tid) {
+                                if victim.poise.hit(mv.poise, now, poise::MOB_STAGGER) {
+                                    s.flashes.push(Flash { kind: net::FLASH_STAGGER, x: point[0], y: point[1], z: point[2] });
+                                }
+                            }
+                            hits.push(hit);
+                        }
+                    }
                 }
                 if a.mv == MoveId::Stagger || a.mv == MoveId::Hold {
                     break;

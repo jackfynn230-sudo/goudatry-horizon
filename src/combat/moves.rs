@@ -1039,6 +1039,15 @@ impl Family {
     pub fn beast(self) -> bool {
         (self as u8) >= (Family::Spider as u8)
     }
+    /// Whether its arcs catch any player they pass through (a hostile's), or only the one it is
+    /// fighting (a defender's, a neutral animal's: pass 5).
+    pub fn hits_bystanders(self) -> bool {
+        !self.defender()
+    }
+    /// A defender or a neutral animal (pass 5).
+    pub fn defender(self) -> bool {
+        false
+    }
     /// Drawn (and ragdolled) as a humanoid: the earlier passes' families, and the enderman.
     pub fn humanoid(self) -> bool {
         !self.beast() || self == Family::Enderman

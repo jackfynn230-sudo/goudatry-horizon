@@ -9,7 +9,20 @@
 use super::*;
 
 /// The shots this watches.
-const TRACKED: &[&str] = &["minecraft:small_fireball", "minecraft:fireball", "minecraft:wind_charge", "minecraft:breeze_wind_charge"];
+pub const TRACKED: &[&str] = &[
+    "minecraft:small_fireball",
+    "minecraft:fireball",
+    "minecraft:wind_charge",
+    "minecraft:breeze_wind_charge",
+    // Pass 5: arrows (a skeleton's, a pillager's), a drowned's trident, a shulker's bullet, a
+    // llama's spit, a snow golem's snowball.
+    "minecraft:arrow",
+    "minecraft:spectral_arrow",
+    "minecraft:trident",
+    "minecraft:shulker_bullet",
+    "minecraft:llama_spit",
+    "minecraft:snowball",
+];
 
 /// How long a shooter's shot is held at the muzzle (ticks), by the shooter: None leaves its
 /// shot as fired.
@@ -18,6 +31,9 @@ pub fn hold_for(shooter: &str) -> Option<i64> {
         "minecraft:blaze" => Some(8),
         "minecraft:ghast" => Some(14),
         "minecraft:breeze" => Some(10),
+        "minecraft:shulker" => Some(10),
+        "minecraft:llama" | "minecraft:trader_llama" => Some(8),
+        "minecraft:snow_golem" => Some(5),
         _ => None,
     }
 }
@@ -27,6 +43,9 @@ fn charge_sound(shooter: &str) -> (&'static str, f32) {
     match shooter {
         "minecraft:ghast" => ("minecraft:entity.ghast.warn", 1.0),
         "minecraft:breeze" => ("minecraft:entity.breeze.charge", 1.2),
+        "minecraft:shulker" => ("minecraft:entity.shulker.ambient", 1.4),
+        "minecraft:llama" | "minecraft:trader_llama" => ("minecraft:entity.llama.angry", 1.2),
+        "minecraft:snow_golem" => ("minecraft:entity.snow_golem.ambient", 1.4),
         _ => ("minecraft:entity.blaze.ambient", 1.4),
     }
 }
@@ -48,6 +67,8 @@ pub struct Shot {
     pub speed: f64,
     pub dir: V3,
     pub released: bool,
+    /// A shulker's bullet steers itself: a parry knocks it out of the air instead.
+    pub homing: bool,
 }
 
 /// A shot joined a level (`entity_join_level`): it is looked at next tick.
@@ -102,9 +123,10 @@ pub(super) fn run(host: &mut dyn ServerHost, snaps: &[PlayerSnap], now: i64) {
         let speed = len(vel).max(0.3);
         let dir = if len(vel) > 1e-6 { norm(vel) } else { [0.0, 0.0, 1.0] };
         let hold = hold_for(&shooter_kind);
+        let homing = host.entity(id).and_then(|e| e.kind(&*host)).map(|k| k.id(&*host)).as_deref() == Some("minecraft:shulker_bullet");
         added.push((
             id,
-            Shot { shooter: Some(owner.id()), release: now + hold.unwrap_or(0), joined: now, muzzle: pos, speed, dir, released: hold.is_none(), shooter_kind },
+            Shot { shooter: Some(owner.id()), release: now + hold.unwrap_or(0), joined: now, muzzle: pos, speed, dir, released: hold.is_none(), shooter_kind, homing },
         ));
     }
     let mut writes: Vec<Write> = Vec::new();
@@ -158,12 +180,19 @@ pub(super) fn run(host: &mut dyn ServerHost, snaps: &[PlayerSnap], now: i64) {
             for sn in snaps.iter().filter(|sn| sn.alive && !sn.creative) {
                 let chest = add(sn.pos, [0.0, 1.2, 0.0]);
                 let to_player = sub(chest, pos);
-                if len(to_player) > MEET || dot(vel, to_player) <= 0.0 {
+                // Along where it goes next tick too: an arrow covers three blocks a tick.
+                if closest(pos, vel, chest) > MEET || dot(vel, to_player) <= 0.0 {
                     continue;
                 }
                 let Some(p) = s.players.get_mut(&sn.uuid) else { continue };
                 let to_shot = horizontal(sub(pos, sn.pos));
                 match meet(p.guard, now, p.facing, to_shot) {
+                    Met::Parried if shot.homing => {
+                        writes.push(Write::Gone(e));
+                        s.flashes.push(Flash { kind: net::FLASH_PARRY, x: pos[0], y: pos[1], z: pos[2] });
+                        s.sounds.push(Sound::At { pos, sound: "minecraft:item.shield.block", volume: 1.0, pitch: 1.5 });
+                        s.shots.remove(&id);
+                    }
                     Met::Parried => {
                         // Back at whoever shot it, now the player's.
                         let back = shot
@@ -219,12 +248,26 @@ pub(super) fn run(host: &mut dyn ServerHost, snaps: &[PlayerSnap], now: i64) {
     }
 }
 
+/// How near `point` a shot at `pos` moving `vel` a tick comes over the next tick.
+pub fn closest(pos: V3, vel: V3, point: V3) -> f64 {
+    let v2 = dot(vel, vel);
+    let t = if v2 < 1e-9 { 0.0 } else { (dot(sub(point, pos), vel) / v2).clamp(0.0, 1.0) };
+    len(sub(point, add(pos, scale(vel, t))))
+}
+
 /// How hard a shot hits a shield, for its stamina cost (a hit of this damage).
 const SHOT_FORCE: f32 = 5.0;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fast_arrow_is_met_along_its_path() {
+        // Three blocks short of the chest, three a tick: it passes through next tick.
+        assert!(closest([0.0, 1.2, -3.0], [0.0, 0.0, 3.0], [0.0, 1.2, 0.0]) < 1e-9);
+        assert!(closest([2.0, 1.2, -3.0], [0.0, 0.0, 3.0], [0.0, 1.2, 0.0]) > MEET);
+    }
 
     #[test]
     fn only_shooters_hold_their_shots() {

@@ -15,6 +15,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 pub const MOD: &str = "goudatry";
 pub const LOCK_KEY: &str = "lock_on";
+/// Combat mode (toggle): left click always attacks, and never breaks blocks.
+pub const COMBAT_KEY: &str = "combat_mode";
 
 /// Ticks between two taps of one direction key that make a roll.
 const DOUBLE_TAP: i64 = 7;
@@ -94,6 +96,8 @@ pub struct Client {
     attack_target: i32,
     /// Moving in a swing's recovery: tell the server to end it.
     cancel_swing: bool,
+    /// Combat mode: left click always swings, and never breaks a block.
+    pub combat_mode: bool,
 }
 
 pub fn client() -> MutexGuard<'static, Client> {
@@ -104,6 +108,9 @@ pub fn client() -> MutexGuard<'static, Client> {
 pub fn register_keys(r: &mut dyn Registrar) {
     r.register_key_mapping(
         KeyRegistration::new(LOCK_KEY, "key.mouse.middle").label("key.goudatry.lock_on").category("key.categories.goudatry"),
+    );
+    r.register_key_mapping(
+        KeyRegistration::new(COMBAT_KEY, "key.keyboard.r").label("key.goudatry.combat_mode").category("key.categories.goudatry"),
     );
 }
 
@@ -195,7 +202,9 @@ pub fn attack_key(host: &mut dyn ClientHost, pressed: bool) -> bool {
         return false;
     }
     let target = match host.crosshair_target() {
-        Some(CrosshairTarget::Block { .. }) => return false,
+        // A block: mined, unless in combat mode, where it's a swing at the air (or the lock).
+        Some(CrosshairTarget::Block { .. }) if !client().combat_mode => return false,
+        Some(CrosshairTarget::Block { .. }) => client().lock.map_or(-1, |id| id as i32),
         Some(CrosshairTarget::Entity { entity, .. }) => {
             // By its type: this client can't read whether another entity is alive.
             let kind = entity.kind(&*host).map(|k| k.id(&*host)).unwrap_or_default();
@@ -435,6 +444,17 @@ pub fn tick(host: &mut dyn ClientHost) {
                 let _ = sync.send(&mut *host, &net::Struggle { taps });
             }
         }
+    }
+
+    // Combat mode: on and off.
+    let mut flipped = false;
+    while host.consume_click(MOD, COMBAT_KEY) {
+        flipped = !flipped;
+    }
+    if flipped {
+        c.combat_mode = !c.combat_mode;
+        let text = if c.combat_mode { "Combat mode: left click always attacks" } else { "Combat mode off: left click mines again" };
+        let _ = host.show_action_bar(Text::literal(text));
     }
 
     // Lock-on: toggle, keep, lose.

@@ -177,7 +177,7 @@ impl Hooks for GoudaTry {
     fn entity_join_level(&self, _host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == "minecraft:item" {
             injury::limbs::on_entity_join(event.entity);
-        } else if !event.loaded_from_disk && matches!(event.kind, "minecraft:small_fireball" | "minecraft:fireball" | "minecraft:wind_charge" | "minecraft:breeze_wind_charge") {
+        } else if !event.loaded_from_disk && combat::server::shots::TRACKED.contains(&event.kind) {
             // Combat pass 4: a shooter's shot is held for its telegraph; any is met by guards.
             combat::server::shots::on_joined(event.entity, event.kind);
         } else if event.kind == "minecraft:evoker_fangs" && !event.loaded_from_disk {
