@@ -108,6 +108,20 @@ The standing rules still hold:
    - breezes and the creaking.
 5. **GoudaTry's own bosses and enemies** move onto the same attack system. This is a later decision.
 
+## Pass 2 decisions (Jack, Dec 12)
+
+Injury Phase 3 is done (player graves, blood on armour included), so pass 2 is next.
+
+| Question | Answer |
+| --- | --- |
+| Skeletons up close | **Bash and back off.** A bow-bash or kick that shoves you back, then they hop away to shoot again. Strays the same; wither skeletons use sword combos instead. |
+| Piglin brutes | **Heavy axe combos.** Slow wind-ups, 2-3 hit axe combos, and a red-flash overhead slam that must be dodged: a mini-boss feel. |
+| Witches in melee range | **Splash at your feet.** A telegraphed throw of a harming or slowness potion straight down at you, then they back off. No melee. |
+| Evoker fangs | **Glowing ground crack.** A 3D glowing line of cracks races along the ground where the fangs will rise, half a second before they bite: dodge sideways. |
+
+Not decided yet (ask Jack before building): piglins' and zombified piglins' sword movesets beyond the
+zombie family's, vindicators' axe combos, pillagers up close, and evoker vex telegraphs.
+
 ## Pass 1 decisions (Jack, Dec 12)
 
 | Question | Answer |
