@@ -73,6 +73,9 @@ pub struct PlayerCombat {
     pub grabbed_by: Option<u32>,
     pub struggle: u8,
     pub creative: bool,
+    /// Combat mode (the client's toggle): off, a player fights as vanilla's, with no swings of
+    /// ours, guard, parry or roll.
+    pub combat_mode: bool,
     /// Where they faced last tick (horizontal), for the guard's front.
     pub facing: [f64; 2],
     slowed: bool,
@@ -101,6 +104,7 @@ impl PlayerCombat {
             grabbed_by: None,
             struggle: 0,
             creative: false,
+            combat_mode: false,
             facing: [0.0, 1.0],
             slowed: false,
             last_tick_pos: None,
@@ -482,6 +486,21 @@ pub fn on_roll(player: PlayerRef, dx: f32, dz: f32) {
     // A roll breaks off a swing.
     p.swing = None;
     p.guard.since = None;
+}
+
+/// From the client: combat mode went on or off. Off drops a raised guard.
+pub fn on_mode(player: PlayerRef, on: bool) {
+    let mut s = combat();
+    let Some(p) = s.players.get_mut(&player.uuid()) else { return };
+    p.combat_mode = on;
+    if !on {
+        p.guard.since = None;
+    }
+}
+
+/// Whether a player is in combat mode (pass 5): off, their attacks are vanilla's.
+pub fn in_combat_mode(uuid: u128) -> bool {
+    combat().players.get(&uuid).is_some_and(|p| p.combat_mode)
 }
 
 pub fn on_guard(player: PlayerRef, up: bool, shield: bool) {

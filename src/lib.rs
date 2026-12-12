@@ -311,6 +311,10 @@ impl Hooks for GoudaTry {
         }
         // Swings cost stamina, and none land while staggered, grabbed or rolling.
         let Some(player) = host.players().acting_player() else { return Flow::Continue };
+        // Out of combat mode a player's attack is vanilla's.
+        if !combat::server::in_combat_mode(player.uuid()) {
+            return Flow::Continue;
+        }
         // Pass 3: a living thing hit with a moveset's item takes our arcs, not vanilla's blow
         // (GoudaTry's own weapons keep vanilla's).
         let held = host.living(player.entity()).and_then(|l| l.hand_item(&*host, Hand::Main)).filter(|st| st.count() > 0).map(|st| st.item().id(&*host));

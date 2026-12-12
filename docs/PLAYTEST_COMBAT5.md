@@ -2,6 +2,14 @@
 
 Build: GTmod `native-11cd443-edd916451452`.
 
+## 0. Combat mode (R) is now the on switch
+- [ ] With combat mode **off**, left click is vanilla's: it mines, hits with vanilla's swing and
+  cooldown, and plays no animations of ours. Right click with a sword doesn't guard, a
+  double-tap doesn't roll, and middle mouse doesn't lock on.
+- [ ] Press R: all of it comes back (swings, guard and parry, rolls, lock-on). Press R again:
+  any lock lets go.
+- [ ] Mobs still fight with their movesets either way.
+
 ## 1. Iron golems
 - [ ] Hit one (or let zombies near a village). It raises both arms over its head, then
   smashes down, and you fly up.

@@ -138,6 +138,12 @@ pub struct GuardInput {
     pub shield: bool,
 }
 
+/// Client -> server: combat mode on or off (sent when toggled, and again every 2 s).
+#[derive(PayloadCodec)]
+pub struct ModeInput {
+    pub on: bool,
+}
+
 /// Client -> server: a movement key tapped while grabbed.
 #[derive(PayloadCodec)]
 pub struct Struggle {
@@ -152,6 +158,7 @@ pub static ROLL: OnceLock<ToServer<Roll>> = OnceLock::new();
 pub static GUARD: OnceLock<ToServer<GuardInput>> = OnceLock::new();
 pub static STRUGGLE: OnceLock<ToServer<Struggle>> = OnceLock::new();
 pub static ATTACK: OnceLock<ToServer<AttackInput>> = OnceLock::new();
+pub static MODE: OnceLock<ToServer<ModeInput>> = OnceLock::new();
 
 pub fn register(r: &mut dyn Registrar) {
     let mut payloads = r.payload_handlers();
@@ -188,6 +195,12 @@ pub fn register(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = GUARD.set(guard);
+    let mode = view.play_to_server_typed::<ModeInput>(PayloadId("goudatry:combat_mode".into()), |value, cx: &mut dyn IPayloadContext| {
+        let player = cx.player().map_err(|e| format!("{e:?}"))?;
+        super::server::on_mode(player, value.on);
+        Ok(())
+    });
+    let _ = MODE.set(mode);
     let struggle = view.play_to_server_typed::<Struggle>(PayloadId("goudatry:combat_struggle".into()), |value, cx: &mut dyn IPayloadContext| {
         let player = cx.player().map_err(|e| format!("{e:?}"))?;
         super::server::on_struggle(player, value.taps);

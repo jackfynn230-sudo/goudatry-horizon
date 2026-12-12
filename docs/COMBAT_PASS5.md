@@ -16,6 +16,13 @@ Status: built Dec 12 and not yet play-tested. The decisions are in
 | Shulker | Its bullets are held glowing before they fire (since the arrow update). A parry knocks one out of the air, and a shield stops it. It can now be staggered. | As shots. |
 | Llama, trader llama, snow golem | Their spit and snowballs are held for a telegraph before flying, and can be parried back or blocked. | As shots. |
 
+## Combat mode is the on switch
+Jack (Dec 12): out of combat mode, a player's controls are vanilla's. Left click mines and hits
+with vanilla's swing. There are no swings of ours, no guard or parry, no rolls and no lock-on.
+Combat mode (R) turns all of it on. The client tells the server (`net::ModeInput`) on a toggle
+and every 2 s, and the server leaves `attack_entity` to vanilla while it's off. Mobs fight with
+their movesets either way.
+
 ## Who gets hit
 - **Defenders and animals** (golems, wolves, polar bears, pandas, bees): their arcs and quakes only
   catch the player they are fighting. A golem pounding a zombie next to you doesn't hit you.

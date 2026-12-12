@@ -197,6 +197,10 @@ pub fn attack_key(host: &mut dyn ClientHost, pressed: bool) -> bool {
         }
         return false;
     }
+    // Out of combat mode, left click is vanilla's.
+    if !client().combat_mode {
+        return false;
+    }
     let Some(player) = local(&*host) else { return false };
     if !host.playing() || super::pmoves::class_of(item_id(&*host, player, Hand::Main).as_deref()).is_none() {
         return false;
@@ -396,7 +400,7 @@ pub fn tick(host: &mut dyn ClientHost) {
     let is_shield = |id: &Option<String>| id.as_deref() == Some("minecraft:shield");
     let melee = main.as_deref().is_some_and(is_melee);
     let shield = is_shield(&main) || is_shield(&off);
-    let guard = if use_down && host.playing() && (shield || melee) && c.me.flags & (net::STAGGERED | net::GRABBED) == 0 {
+    let guard = if c.combat_mode && use_down && host.playing() && (shield || melee) && c.me.flags & (net::STAGGERED | net::GRABBED) == 0 {
         Some(shield)
     } else {
         None
@@ -453,8 +457,18 @@ pub fn tick(host: &mut dyn ClientHost) {
     }
     if flipped {
         c.combat_mode = !c.combat_mode;
-        let text = if c.combat_mode { "Combat mode: left click always attacks" } else { "Combat mode off: left click mines again" };
+        let text = if c.combat_mode { "Combat mode: attacks, guard, parry, rolls and lock-on" } else { "Combat mode off: vanilla controls" };
         let _ = host.show_action_bar(Text::literal(text));
+        if !c.combat_mode {
+            c.lock = None;
+        }
+    }
+    // The server's copy: on a toggle, and every 2 s (a rejoined world starts it off).
+    if flipped || tick % 40 == 0 {
+        let on = c.combat_mode;
+        if let Some(sync) = net::MODE.get() {
+            let _ = sync.send(&mut *host, &net::ModeInput { on });
+        }
     }
 
     // Lock-on: toggle, keep, lose.
@@ -464,7 +478,10 @@ pub fn tick(host: &mut dyn ClientHost) {
     }
     let eye = me.eye_position(&*host);
     let rot = me.rotation(&*host);
-    if toggled {
+    // Lock-on is part of combat mode.
+    if toggled && !c.combat_mode {
+        let _ = host.show_action_bar(Text::literal("Lock-on needs combat mode (R)"));
+    } else if toggled {
         if c.lock.is_some() {
             c.lock = None;
         } else if let (Some(eye), Some(rot)) = (eye, rot) {
@@ -621,7 +638,7 @@ pub fn movement_input(host: &dyn ClientHost, e: &mut MovementInputEvent) {
         if keys[k] && !c.keys[k] {
             if grabbed {
                 c.struggle = c.struggle.saturating_add(1);
-            } else if tick - c.tapped[k] <= DOUBLE_TAP && (k != 0 || c.lock.is_some()) {
+            } else if c.combat_mode && tick - c.tapped[k] <= DOUBLE_TAP && (k != 0 || c.lock.is_some()) {
                 c.tapped[k] = -100;
                 try_roll(host, &mut c, k);
             } else {
