@@ -112,6 +112,18 @@ fn baked(origin: [f32; 3], size: [f32; 3], tex: (i32, i32), grow: f32, tex_h: u3
     LayerDefinition::create(mesh, 64, tex_h).bake_root().get_child("p").map(|p| p.polygons.clone()).unwrap_or_default()
 }
 
+/// Stretch polygons grown `grow` round box `from` across box `to` (grown the same), along x.
+fn fit_x(polys: &mut [ModelPolygon], from: site::Aabb, to: site::Aabb, grow: f32) {
+    let (a0, a1) = (from.0[0] - grow, from.1[0] + grow);
+    let (b0, b1) = (to.0[0] - grow, to.1[0] + grow);
+    let k = (b1 - b0) / (a1 - a0).max(1e-3);
+    for p in polys {
+        for v in &mut p.vertices {
+            v.pos[0] = b0 + (v.pos[0] - a0) * k;
+        }
+    }
+}
+
 fn box_of(b: site::Aabb) -> ([f32; 3], [f32; 3]) {
     (b.0, [b.1[0] - b.0[0], b.1[1] - b.0[1], b.1[2] - b.0[2]])
 }
@@ -645,7 +657,12 @@ fn build(body: &Body, uuid: u128, part: Part, slim: bool, covered: u16, outer: b
                 _ => SHELL + 0.01,
             };
             let keep = joint.map(|j| if site::is_lower(r) { (j, 99.0) } else { (-99.0, j) });
-            let polys = baked(o, s, (bu, bv + 64), grow, 128);
+            let mut polys = baked(o, s, (bu, bv + 64), grow, 128);
+            if slim_part && chest && part.arm() {
+                // A chestplate's sleeve is the wide arm's, grown 1: a slim arm's blood is
+                // stretched across it, not left off-centre inside it.
+                fit_x(&mut polys, site::part_box(r, true), site::part_box(r, false), grow);
+            }
             let bare = grow < 0.6 && covered & bit(r) == 0;
             let c = Cut { holes: if bare { Some(&holes) } else { None }, front: Some(&fronts), split_y: &lines, keep_y: keep, rims: false };
             stain_shell.extend(bodymesh::cut(&polys, &c));
@@ -775,11 +792,15 @@ fn draw_part(
     first_person: bool,
     fixed_bend: Option<f32>,
 ) {
+    // The first-person arm is drawn bare (vanilla draws no armour sleeve on it): its blood sits
+    // on the skin, not where a chestplate's sleeve would be.
+    let worn = if first_person { [worn[0], false, worn[2], worn[3]] } else { worn };
     let mut v = vis();
     let Some((uuid, body)) = v.bodies.get(&id).cloned() else { return };
     let overlay = v.overlays.get(&id).filter(|o| !o.empty).map(|o| o.id.clone());
     let hang: Option<Hang> = part.limb().and_then(|l| v.sims.get(&id).map(|s| s.sample(l, partial)));
-    let key = geo_key(&body, part, slim, cov, outer) ^ u64::from(overlay.is_some());
+    let worn_bits = worn.iter().enumerate().fold(0u64, |a, (i, w)| a | (u64::from(*w) << (i + 1)));
+    let key = geo_key(&body, part, slim, cov, outer) ^ u64::from(overlay.is_some()) ^ (worn_bits << 40);
     let stale = v.geo.get(&(id, part)).is_none_or(|g| g.key != key);
     if stale {
         let mut g = build(&body, uuid, part, slim, cov, outer, overlay.is_some(), worn);
@@ -977,6 +998,19 @@ mod tests {
         assert!(g.groups.iter().any(|gr| gr.sprite == MUSCLE && !gr.polys.is_empty()), "muscle inside");
         let total: usize = g.skin.len() + g.groups.iter().map(|gr| gr.polys.len()).sum::<usize>() + g.marks_shell.len();
         assert!(total < 2500, "{total} polygons is too many to send each frame");
+    }
+
+    #[test]
+    fn slim_arm_blood_fits_a_chestplate_sleeve() {
+        // A chestplate's right sleeve is the wide arm (x -3..1) grown 1: -4..2.
+        let slim = site::part_box(Region::RightForearm, true);
+        let wide = site::part_box(Region::RightForearm, false);
+        let (o, s) = box_of(slim);
+        let mut polys = baked(o, s, (40, 80), 1.06, 128);
+        fit_x(&mut polys, slim, wide, 1.06);
+        let xs: Vec<f32> = polys.iter().flat_map(|p| p.vertices.iter().map(|v| v.pos[0])).collect();
+        let (lo, hi) = xs.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+        assert!((lo + 4.06).abs() < 1e-3 && (hi - 2.06).abs() < 1e-3, "{lo} {hi}");
     }
 
     #[test]

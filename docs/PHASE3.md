@@ -118,7 +118,7 @@ No blackout.
 ## Build status (Dec 12)
 
 Built into GTmod as `native-11cd443-3dfccf1dc311` (Dec 12). Compiles, and the full
-`cargo test --lib` passes (87 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
+`cargo test --lib` passes (88 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
 found it fine. Pass 2 (limb hits, gear, stumps) is not play-tested yet: the checklist is
 [PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md), section 9.
 
@@ -136,6 +136,11 @@ Fixes after Jack's first look at pass 2 (Dec 12):
   and trail the same lowered arms. Swipes, backhands and thrusts now first touch a player at
   1.15 to 1.3 (test `zombie_swipes_and_thrusts_land_on_the_chest_not_the_head`); overhead slams
   and flails still come down on the shoulders, now and then the head.
+- **Fist blood didn't fit with armour on.** In first person the arm is drawn bare (vanilla draws
+  no sleeve there) but its blood sat on a chestplate-sized shell; now it sits on the skin. In
+  third person a slim arm's blood under a chestplate is stretched across the sleeve, which is
+  always the wide arm's (`fit_x`), instead of floating off-centre inside it. Blood still goes on
+  the armour where armour is drawn, and on the skin where it isn't.
 
 | Milestone | State | Where |
 | --- | --- | --- |
