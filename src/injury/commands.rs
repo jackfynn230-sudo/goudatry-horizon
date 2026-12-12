@@ -1,7 +1,8 @@
-//! `/injury diagnostics [player]` and `/injury reset [player]`.
+//! `/injury diagnostics [player]`, `/injury reset [player]`, and the test commands: `sever`,
+//! `behead`, `wound <part> <kind> [damage]` and `break <part>`.
 
-use super::body::{Body, REGIONS, Region};
-use super::server::{command_behead, command_sever, fresh_body, server};
+use super::body::{Body, MarkKind, REGIONS, Region};
+use super::server::{command_behead, command_sever, command_wound, fresh_body, server};
 use mod_api::{Command, CommandArgumentValue, CommandSource, PlayerRef, RunModCommandEvent, ServerHost, Text};
 
 pub fn register(commands: &mut Vec<Command>) {
@@ -12,6 +13,37 @@ pub fn register(commands: &mut Vec<Command>) {
         commands.push(Command::op(&format!("injury sever {name}"), 2));
     }
     commands.push(Command::op("injury behead [player:player]", 2));
+    commands.push(Command::op("injury wound <part:word> <kind:word> [damage:number]", 2));
+    commands.push(Command::op("injury break <part:word>", 2));
+}
+
+/// The region names `/injury wound` and `/injury break` take.
+const WOUND_PARTS: [(&str, Region); 10] = [
+    ("head", Region::Head),
+    ("torso", Region::Torso),
+    ("right_upper_arm", Region::RightUpperArm),
+    ("right_forearm", Region::RightForearm),
+    ("left_upper_arm", Region::LeftUpperArm),
+    ("left_forearm", Region::LeftForearm),
+    ("right_thigh", Region::RightThigh),
+    ("right_shin", Region::RightShin),
+    ("left_thigh", Region::LeftThigh),
+    ("left_shin", Region::LeftShin),
+];
+
+const WOUND_KINDS: [(&str, MarkKind); 5] = [
+    ("bruise", MarkKind::Bruise),
+    ("slash", MarkKind::Slash),
+    ("puncture", MarkKind::Puncture),
+    ("blast", MarkKind::Blast),
+    ("burn", MarkKind::Burn),
+];
+
+fn word(event: &RunModCommandEvent<'_>, name: &str) -> String {
+    match event.command.argument(name) {
+        Some(CommandArgumentValue::String(s)) => s.clone(),
+        _ => String::new(),
+    }
 }
 
 /// `/injury sever <part>`: the names the Java command takes, self only.
@@ -130,6 +162,32 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
                     },
                     None => vec![format!("Unknown part {part}.")],
                 }
+            }
+        }
+        Some(verb @ ("wound" | "break")) => {
+            let part = word(event, "part");
+            let Some(&(_, region)) = WOUND_PARTS.iter().find(|(n, _)| *n == part) else {
+                let names: Vec<&str> = WOUND_PARTS.iter().map(|(n, _)| *n).collect();
+                let _ = host.commands().feedback(Text::literal(format!("Unknown part {part}; try {}.", names.join(", "))));
+                return true;
+            };
+            let (kind, damage) = if verb == "break" {
+                (Some(MarkKind::Bruise), region.capacity(max_hp) * 1.2)
+            } else {
+                let k = word(event, "kind");
+                let Some(&(_, kind)) = WOUND_KINDS.iter().find(|(n, _)| *n == k) else {
+                    let _ = host.commands().feedback(Text::literal(format!("Unknown kind {k}; try bruise, slash, puncture, blast or burn.")));
+                    return true;
+                };
+                let damage = match event.command.argument("damage") {
+                    Some(CommandArgumentValue::Number(d)) => *d as f32,
+                    Some(CommandArgumentValue::Integer(d)) => *d as f32,
+                    _ => 4.0,
+                };
+                (Some(kind), damage.clamp(0.1, 200.0))
+            };
+            match command_wound(uuid, region, kind, damage, max_hp) {
+                Ok(m) | Err(m) => vec![m],
             }
         }
         Some("behead") => {

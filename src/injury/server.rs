@@ -9,7 +9,7 @@
 //! own damage hooks.
 
 use super::anatomy::{Frame, Posture, posture_of};
-use super::body::{Body, HitPlace, Impairment, REGIONS, Region};
+use super::body::{Body, HitPlace, Impact, Impairment, MarkKind, REGIONS, Region};
 use super::site::Site;
 use super::stains;
 use super::codec::BODY;
@@ -796,6 +796,43 @@ pub fn command_sever(uuid: u128, root: Region) -> Result<(), String> {
     });
     s.dirty.insert(uuid);
     Ok(())
+}
+
+/// A test wound (`/injury wound <part> <kind> [damage]`, `/injury break <part>`): one hit on one
+/// region, at a random place on its front or sides, as a real hit of that kind would land.
+pub fn command_wound(uuid: u128, region: Region, kind: Option<MarkKind>, damage: f32, max_hp: f32) -> Result<String, String> {
+    let mut guard = server();
+    let s = &mut *guard;
+    let now = s.game_time;
+    let mut rng = s.rng().clone();
+    let Some(body) = s.bodies.get_mut(&uuid) else { return Err("No body loaded for that player.".into()) };
+    if body.missing(region) {
+        return Err(format!("{} is missing; use /injury reset to restore.", region.label()));
+    }
+    let face = crate::injury::site::FACES[(rng.next_u64() % 4) as usize];
+    let site = Site { face, u: (60 + rng.next_u64() % 136) as u8, v: (50 + rng.next_u64() % 156) as u8 };
+    let place = HitPlace { site: Some(site), seed: (rng.next_u64() >> 33) as i32 };
+    let impact = match kind {
+        Some(MarkKind::Slash | MarkKind::Puncture) => Impact::Sharp,
+        Some(MarkKind::Burn) => Impact::Other,
+        _ => Impact::Blunt,
+    };
+    let mut tissue = [0.0f32; 10];
+    tissue[region.idx()] = damage;
+    let outcome = body.injure(&tissue, max_hp, impact, kind, Some(region), 0.0, place);
+    if let Some((r, at, _)) = outcome.cut_site {
+        stains::own_cut(body, r, at, damage, &mut rng, now);
+    }
+    let msg = format!(
+        "{}: {:.0}% left{}{}",
+        region.label(),
+        body.integrity(region) * 100.0,
+        if body.is_broken(region) { ", broken" } else { "" },
+        if body.r(region).wound.open { ", open wound" } else { "" }
+    );
+    *s.rng() = rng;
+    s.dirty.insert(uuid);
+    Ok(msg)
 }
 
 /// Take the head off now (`/injury behead`): fatal, through the normal death path.
