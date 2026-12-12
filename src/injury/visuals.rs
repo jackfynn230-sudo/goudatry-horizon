@@ -754,7 +754,7 @@ pub fn player_post(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>)
         // The base part reads as hidden (we hid it); its own pose is still vanilla's.
         let Some((pose, _)) = pose_of(parts, base) else { continue };
         let outer_on = pose_of(parts, outer).is_some_and(|(_, v)| v);
-        draw_part(draw, id, part, pose, outer_on, sprite, slim, cov, worn, partial, time, false);
+        draw_part(draw, id, part, pose, outer_on, sprite, slim, cov, worn, partial, time, false, None);
     }
     draw.pop();
 }
@@ -773,6 +773,7 @@ fn draw_part(
     partial: f32,
     time: i64,
     first_person: bool,
+    fixed_bend: Option<f32>,
 ) {
     let mut v = vis();
     let Some((uuid, body)) = v.bodies.get(&id).cloned() else { return };
@@ -791,7 +792,10 @@ fn draw_part(
 
     // The limp hang at the shoulder or hip, and the bend at the elbow or knee.
     let mut angle = 0.0;
-    if let (Some(h), Some(l)) = (hang, part.limb()) {
+    if let Some(b) = fixed_bend {
+        // The ragdoll bends it.
+        angle = b;
+    } else if let (Some(h), Some(l)) = (hang, part.limb()) {
         if h.active() {
             let authored = pose.x_rot;
             if h.upper_loose >= 0.002 && !first_person {
@@ -837,6 +841,28 @@ fn draw_part(
     }
 }
 
+/// A downed player's part (0 head, 1 body, 2 right arm, 3 left arm, 4 right leg, 5 left leg)
+/// under the pose the ragdoll set up (`ragdoll/draw.rs`), its pivot at the origin, bent `bend`
+/// at the elbow or knee, with its wounds. False when it has none to show: the ragdoll draws the
+/// plain skin then.
+#[allow(clippy::too_many_arguments)]
+pub fn ragdoll_part(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, id: u32, local: bool, index: usize, bend: f32) -> bool {
+    let Some(&part) = PARTS.get(index) else { return false };
+    let (cov, worn) = covered(host, id);
+    {
+        let v = vis();
+        let Some((_, body)) = v.bodies.get(&id) else { return false };
+        if amputation_owns(body, part) || !has_content(body, part, cov, v.sims.get(&id), 1.0) {
+            return false;
+        }
+    }
+    let (slim, sprite) = skin_of(host, id, local);
+    let partial = draw.partial();
+    let time = draw.game_time();
+    draw_part(draw, id, part, PartPose::ZERO, true, &sprite, slim, cov, worn, partial, time, false, Some(bend));
+    true
+}
+
 /// The local player's first-person arm, with its wounds, overlay and elbow bend.
 pub fn arm(host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> bool {
     let id = event.player_entity_id as u32;
@@ -857,7 +883,7 @@ pub fn arm(host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> bool {
     let draw = &mut *event.draw;
     let partial = draw.partial();
     let time = draw.game_time();
-    draw_part(draw, id, part, first_person_arm_pose(event.left, slim), true, &sprite, slim, cov, worn, partial, time, true);
+    draw_part(draw, id, part, first_person_arm_pose(event.left, slim), true, &sprite, slim, cov, worn, partial, time, true, None);
     true
 }
 

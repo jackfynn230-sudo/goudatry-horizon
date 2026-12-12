@@ -9,7 +9,7 @@ mod terrain;
 
 use injury::items::{BANDAGE, SPLINT, Supply};
 use mod_api::{
-    AttackEntityEvent, CalculatePlayerTurnEvent, RenderFramePreEvent, ClientHost, EntityInvulnerabilityCheckEvent, LevelSide, LivingShieldBlockEvent, MouseScrollingEvent,
+    AttackEntityEvent, CalculatePlayerTurnEvent, CameraPoseEvent, RenderGuiPostEvent, RenderFramePreEvent, ClientHost, EntityInvulnerabilityCheckEvent, LevelSide, LivingShieldBlockEvent, MouseScrollingEvent,
     PlayerTickPreEvent, RenderLivingPostEvent, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
     EntitySizeEvent, Flow, GuiDraw, Hand, HealthHudEvent, HearsProjectileImpactsEvent, Hooks, Host, HostSide,
     InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
@@ -228,6 +228,7 @@ impl Hooks for GoudaTry {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         injury::client::tick(host);
         combat::client::tick(host);
+        ragdoll::client::tick(host);
         injury::visuals::tick(host);
         injury::blood::tick(&*host);
     }
@@ -235,6 +236,7 @@ impl Hooks for GoudaTry {
     fn client_resources_reloaded(&self, _host: &mut dyn ClientHost, _event: &mut ClientResourcesReloadedEvent) {
         injury::blood::resources_reloaded();
         combat::render::reload();
+        ragdoll::draw::reload();
     }
 
     fn standalone_models(&self, _cx: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
@@ -247,6 +249,10 @@ impl Hooks for GoudaTry {
     }
 
     fn key_mapping_pre(&self, host: &mut dyn ClientHost, event: &mut KeyMappingPreEvent<'_>) -> Flow {
+        // Down: W/A/S/D are the escape, and nothing acts in the world.
+        if ragdoll::client::key(host, event.mapping, event.pressed) {
+            return Flow::Cancel;
+        }
         if event.mapping == "key.use" && injury::client::use_key(host, event.pressed) {
             return Flow::Cancel;
         }
@@ -254,6 +260,10 @@ impl Hooks for GoudaTry {
     }
 
     fn render_living_pre(&self, host: &dyn ClientHost, event: &mut RenderLivingPreEvent<'_>) -> Flow {
+        // A downed body is drawn as its ragdoll instead.
+        if ragdoll::draw::living_pre(host, event) {
+            return Flow::Cancel;
+        }
         combat::render::living_pre(host, event);
         injury::render::living_pre(host, event)
     }
@@ -269,6 +279,9 @@ impl Hooks for GoudaTry {
     }
 
     fn render_player_post(&self, host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
+        if ragdoll::draw::drawn(event.player.id) {
+            return;
+        }
         injury::render::player_post(host, event);
         injury::visuals::player_post(host, event);
     }
@@ -279,6 +292,9 @@ impl Hooks for GoudaTry {
     }
 
     fn render_arm(&self, host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> Flow {
+        if ragdoll::client::local_down() {
+            return Flow::Cancel;
+        }
         if matches!(injury::render::arm(host, event), Flow::Cancel) {
             return Flow::Cancel;
         }
@@ -286,6 +302,10 @@ impl Hooks for GoudaTry {
     }
 
     fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+        // Down: no hand in front of the face.
+        if ragdoll::client::local_down() {
+            return Flow::Cancel;
+        }
         injury::render::hand(host, event)
     }
 
@@ -328,6 +348,15 @@ impl Hooks for GoudaTry {
 
     fn render_frame_pre(&self, host: &mut dyn ClientHost, event: &mut RenderFramePreEvent) {
         combat::client::frame(host, event.world_partial_tick);
+        ragdoll::client::set_partial(event.world_partial_tick);
+    }
+
+    fn camera_pose(&self, host: &dyn ClientHost, event: &mut CameraPoseEvent<'_>) {
+        ragdoll::client::camera_pose(host, event);
+    }
+
+    fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
+        ragdoll::client::hud(host, event.draw);
     }
 
     fn calculate_player_turn(&self, _host: &dyn ClientHost, event: &mut CalculatePlayerTurnEvent) {
@@ -335,6 +364,8 @@ impl Hooks for GoudaTry {
     }
 
     fn movement_input(&self, host: &dyn ClientHost, event: &mut MovementInputEvent) {
+        // Down: nothing moves (first, so no roll reads the keys).
+        ragdoll::client::movement_input(event);
         combat::client::movement_input(host, event);
         // Both legs out: no sprinting (the server also forces it off).
         if injury::client::client().body.as_ref().is_some_and(|b| b.impairment().legs_unavailable == 2) {

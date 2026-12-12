@@ -2,6 +2,7 @@
 //! it steps, the knockout rules, and their server and client sides.
 
 pub mod client;
+pub mod draw;
 pub mod knock;
 pub mod net;
 pub mod rig;
