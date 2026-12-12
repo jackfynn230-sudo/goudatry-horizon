@@ -1,6 +1,6 @@
 # Play-test checklist: injury Phase 3 (knockouts, knockdowns, ragdolls)
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-ff97e719c0ef`), in a **Survival** world with cheats on.
+Play **GTmod** in the Horizon launcher (`native-11cd443-5099be5f8127`), in a **Survival** world with cheats on.
 Knockouts skip Creative and Spectator players. If the game crashes, send these files:
 - the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;
 - `logs\latest.log`.
