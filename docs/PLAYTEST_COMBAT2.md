@@ -75,7 +75,15 @@ Nether).
 - [ ] Each crack flares as its fang bites, then fades.
 - [ ] A roll through the line as the fangs bite avoids the damage.
 
-## 6. Shaders and servers
+## 6. Zombie grab (pass 1 fix)
+
+`/summon zombie`, and let it grab you (red flash and a bell, then it lunges).
+- [ ] The zombie **stops at you** and its arms close on you. It no longer slides past.
+- [ ] While held, you **can't walk away**: you stay pinned until the bite or until you break free.
+- [ ] Mashing movement keys breaks free, and you're **pushed back** off the zombie.
+- [ ] Other lunges (husk, drowned thrust, wither skeleton thrust) still close the gap from range.
+
+## 7. Shaders and servers
 
 - [ ] **Shaders on:** the arcs, rings, flasks, cracks and flashes all still show and glow.
 - [ ] **On a server** (or a LAN world with a second player): the other player sees the same moves,

@@ -102,14 +102,21 @@ default of 2); the server falls back to 3 if a mob has none.
   fall back to the usual mob strike site. Damage always lands.
 - **Babies, armour and Creative players** have the same limits as pass 1.
 - **Shields** still take no durability.
-- **Pass 1 bug (not fixed here)**: the grab's `pin` and the `bitten_free` shove call
-  `EntityRef::set_velocity` on players. The SDK refuses that for players, so those shoves likely
-  do nothing. They should use `PlayerRef::set_velocity`, as pass 2's shoves do.
+- **Pass 1 fixes (Dec 12, after Jack's report that the grab slid past him)**:
+  - **Lunges stop touching the target.** A lunge used to add its full push (a grab's carried a
+    zombie about 1.7 blocks) on top of the walk-in, so a zombie that had already closed in slid
+    through and past the player before its arms closed. `lunge_push` now cuts the push so the
+    slide ends 0.6 blocks feet to feet, and the push replaces the walk-in speed instead of adding
+    to it. This applies to every move's lunge; far-off lunges keep their full push.
+  - **The grab's pin and the break-free shove** now go through `PlayerRef::set_velocity`.
+    `EntityRef::set_velocity` refuses players, so before this the pin didn't hold you in place and
+    breaking free didn't push you off.
 
 ## Checks run
 
-- `cargo check` and `cargo test --lib` (toolchain 1.99.1, Dec 6 SDK): **117 passed**, 2 ignored
-  (probe printers). Pass 2 added 19 tests:
+- `cargo check` and `cargo test --lib` (toolchain 1.99.1, Dec 6 SDK): **119 passed**, 2 ignored
+  (probe printers). The grab fix added 2 (a lunge stops at its target; the grab closes on a player
+  0.6 to 1.0 blocks away). Pass 2 added 19 tests:
   - every move id and family kind round-trips;
   - each family chooses only its own moves at the right ranges;
   - every humanoid move reaches its range, and every combo hit lands up close;
@@ -128,4 +135,3 @@ default of 2); the server falls back to 3 if a mob has none.
 - Play-test and tune the table above.
 - Ask Jack: piglin and zombified piglin swords, vindicator axes, pillagers up close, vex
   telegraphs.
-- Fix the pass 1 `EntityRef::set_velocity` on players (grab pin and break-free shove).

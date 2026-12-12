@@ -325,6 +325,23 @@ mod tests {
         }
     }
 
+    /// A lunge now stops touching its target, so a grab must close its arms on a player from
+    /// touching distance (0.6) out to its arms' own reach (1.0); the lunge brings it there.
+    #[test]
+    fn the_grab_closes_on_a_player_it_lunged_up_to() {
+        let m = &moves::GRAB;
+        for s in [1.0, 1.0625] {
+            let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
+            let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: s, drop };
+            for i in 0..=4 {
+                let d = 0.6 + f64::from(i) * 0.1;
+                let bx = [[-0.3, 64.0, d - 0.3], [0.3, 65.8, d + 0.3]];
+                let hit = m.windows.iter().any(|w| first_contact(&sweep(m, w, w.from, w.to, &frame, Reach { blade: 0.0, along: false }), bx, 0.1).is_some());
+                assert!(hit, "scale {s}: misses a player {d:.1} blocks away");
+            }
+        }
+    }
+
     #[test]
     fn the_brute_slam_comes_down_in_front() {
         let m = &moves::AXE_SLAM;

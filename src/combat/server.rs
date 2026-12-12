@@ -307,6 +307,24 @@ pub fn shove_velocity(from: V3, to: V3, strength: f64) -> V3 {
     [d[0] * strength, 0.3, d[2] * strength]
 }
 
+/// Feet to feet, ignoring height.
+fn flat_dist(a: V3, b: V3) -> f64 {
+    ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt()
+}
+
+/// Where a lunge stops: feet to feet, a mob's and a player's half-widths apart, touching.
+pub const LUNGE_STOP: f64 = 0.6;
+/// How far a push of v blocks a tick slides on the ground (friction 0.546 a tick).
+pub const SLIDE: f64 = 2.1;
+
+/// A lunge's push along `forward`: the move's full lunge, or less when its target (`gap`
+/// blocks away) is nearer, so the slide ends touching the target instead of carrying the mob
+/// through and past it. A target already touching gets no push.
+pub fn lunge_push(forward: V3, lunge: f64, gap: Option<f64>) -> V3 {
+    let v = gap.map_or(lunge, |g| ((g - LUNGE_STOP) / SLIDE).clamp(0.0, lunge));
+    [forward[0] * v, 0.0, forward[2] * v]
+}
+
 /// Whether a body at `feet` stands in a shockwave `radius` wide around `at` (on the ground: a
 /// jump clears it).
 pub fn in_quake(at: V3, feet: V3, radius: f64, grounded: bool) -> bool {
@@ -658,7 +676,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     // ---- players ----
     let mut slow: Vec<(EntityRef, bool)> = Vec::new();
     let mut unsprint: Vec<EntityRef> = Vec::new();
-    let mut pin: Vec<EntityRef> = Vec::new();
+    let mut pin: Vec<(EntityRef, PlayerRef)> = Vec::new();
     let mut self_states: Vec<(PlayerRef, SelfState)> = Vec::new();
     {
         let mut guard = combat();
@@ -706,7 +724,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 slow.push((sn.entity, staggered));
             }
             if p.grabbed_by.is_some() {
-                pin.push(sn.entity);
+                pin.push((sn.entity, sn.player));
             }
             let flags = u8::from(p.stamina.winded) * net::WINDED
                 | u8::from(staggered) * net::STAGGERED
@@ -807,7 +825,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     // Velocities set outright on mobs: a skeleton's hop back, a witch's step away.
     let mut hops: Vec<(EntityRef, V3)> = Vec::new();
     let mut moves_out: Vec<(MobMove, V3, Option<mod_api::LevelRef>)> = Vec::new();
-    let mut bitten_free: Vec<(EntityRef, V3)> = Vec::new();
+    let mut bitten_free: Vec<(PlayerRef, V3)> = Vec::new();
     {
         let mut guard = combat();
         let s = &mut *guard;
@@ -923,7 +941,8 @@ pub fn tick(host: &mut dyn ServerHost) {
             }
             if !a.lunged && mv.lunge > 0.0 && t1 >= mv.strike_at() - 2.0 {
                 a.lunged = true;
-                lunges.push((sn.entity, scale(frame.forward(), mv.lunge)));
+                let gap = sn.target.map(|(_, tpos, _)| flat_dist(sn.pos, tpos));
+                lunges.push((sn.entity, lunge_push(frame.forward(), mv.lunge, gap)));
             }
             // The arcs.
             let attack = sn.attack * family.map_or(1.0, |f| f.damage());
@@ -1104,7 +1123,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                                 me.poise.hit(poise::PARRY, now, 20);
                             }
                             if let Some(pv) = player_boxes.iter().find(|b| b.0 == v) {
-                                bitten_free.push((host_entity_of(&snaps, v), scale(norm(sub(pv.3, sn.pos)), 0.6)));
+                                bitten_free.push((player_of(&snaps, v), scale(norm(sub(pv.3, sn.pos)), 0.6)));
                             }
                             a = Active::new(MoveId::Stagger, now, a.facing, 0, 1.0);
                         } else {
@@ -1199,19 +1218,23 @@ pub fn tick(host: &mut dyn ServerHost) {
             l.set_sprinting(host, false);
         }
     }
-    for e in pin {
+    // A player's own client moves them, so their velocity is set through the player
+    // (`EntityRef::set_velocity` refuses players).
+    for (e, player) in pin {
         let v = e.velocity(&*host).unwrap_or([0.0; 3]);
-        e.set_velocity(host, [0.0, v[1].min(0.0), 0.0]);
+        player.set_velocity(host, [0.0, v[1].min(0.0), 0.0]);
     }
+    // The lunge replaces the walk-in's own speed, so the slide stops where `lunge_push` meant
+    // (adding to it carried a grabbing zombie past its target).
     for (e, push) in lunges {
         let v = e.velocity(&*host).unwrap_or([0.0; 3]);
-        e.set_velocity(host, [v[0] + push[0], v[1].max(0.0) + 0.05, v[2] + push[2]]);
+        e.set_velocity(host, [push[0], v[1].max(0.0) + 0.05, push[2]]);
     }
     for (e, v) in hops {
         e.set_velocity(host, v);
     }
-    for (e, push) in bitten_free {
-        e.set_velocity(host, [push[0], 0.25, push[2]]);
+    for (player, push) in bitten_free {
+        player.set_velocity(host, [push[0], 0.25, push[2]]);
     }
     for hit in hits {
         land(host, &snaps, hit);
@@ -1282,8 +1305,8 @@ pub fn tick(host: &mut dyn ServerHost) {
     }
 }
 
-fn host_entity_of(snaps: &[PlayerSnap], id: u32) -> EntityRef {
-    snaps.iter().find(|sn| sn.entity.id() == id).map(|sn| sn.entity).expect("the snapshot holds every player it boxed")
+fn player_of(snaps: &[PlayerSnap], id: u32) -> PlayerRef {
+    snaps.iter().find(|sn| sn.entity.id() == id).map(|sn| sn.player).expect("the snapshot holds every player it boxed")
 }
 
 fn release(s: &mut Combat, victim: u32) {
@@ -1408,6 +1431,20 @@ pub fn stats() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A lunge stops touching its target: full strength from far off, less up close, none when
+    /// already touching, and never through the target.
+    #[test]
+    fn a_lunge_stops_at_its_target() {
+        let f = [0.0, 0.0, 1.0];
+        assert!((lunge_push(f, 0.8, Some(2.6))[2] - 0.8).abs() < 1e-9);
+        assert!((lunge_push(f, 0.8, None)[2] - 0.8).abs() < 1e-9);
+        for gap in [0.3, 0.6, 0.9, 1.3, 1.8, 2.2] {
+            let slide = lunge_push(f, 0.8, Some(gap))[2] * SLIDE;
+            assert!(slide >= 0.0 && gap - slide >= gap.min(LUNGE_STOP) - 1e-9, "gap {gap}: slides {slide:.2}");
+        }
+        assert_eq!(lunge_push(f, 0.8, Some(0.4))[2], 0.0);
+    }
 
     #[test]
     fn a_shove_pushes_straight_back_and_a_little_up() {
