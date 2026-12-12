@@ -1,6 +1,6 @@
 # Play-test checklist: combat pass 2 (humanoids)
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-46d177bf90e5`), in a **Survival** world
+Play **GTmod** in the Horizon launcher (`native-11cd443-fc3755f24910`), in a **Survival** world
 with cheats on. Arcs and splashes never hit Creative players. Spawn mobs with eggs or `/summon`.
 If the game crashes, send these files:
 - the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;
