@@ -278,9 +278,12 @@ fn draw_body(host: &dyn ClientHost, m: &MobRender<'_>, parts: Option<&PosedParts
         draw.rotate_about([1.0, 0.0, 0.0], pp.x_rot.to_degrees(), [0.0; 3]);
         let elbow = (anim::ELBOW / 16.0) as f32;
         draw.rotate_about([1.0, 0.0, 0.0], (pose.right.elbow * w).to_degrees(), [0.0, elbow, 0.0]);
-        let grip = [anim::GRIP[0] as f32 / 16.0, anim::GRIP[1] as f32 / 16.0, anim::GRIP[2] as f32 / 16.0];
-        if mv.item_pitch != 0.0 {
-            draw.rotate_about([1.0, 0.0, 0.0], (mv.item_pitch * w).to_degrees(), grip);
+        // About the sprite's own handle; a flat sword thrusts forward, not back at the elbow.
+        let at = if super::pmoves::modelled(&seen.mv.held) { anim::GRIP } else { anim::HANDLE };
+        let grip = [at[0] as f32 / 16.0, at[1] as f32 / 16.0, at[2] as f32 / 16.0];
+        let pitch = super::pmoves::mob_item_turn(mv, &seen.mv.held);
+        if pitch != 0.0 {
+            draw.rotate_about([1.0, 0.0, 0.0], (pitch * w).to_degrees(), grip);
         }
         // A backhand: the wrist turns the item over its handle (which runs forward from the
         // grip), so an axe's edge leads on the way back across.

@@ -37,8 +37,19 @@ pub const GUARD_TILT: f64 = 0.25;
 
 /// A trident is held as its own model (the drowned's): its thrust pitch is `Move::item_pitch` as
 /// the mobs draw it. Everything else is a flat held sprite.
-fn modelled(item: &str) -> bool {
+pub(crate) fn modelled(item: &str) -> bool {
     item.is_empty() || item.ends_with(":trident")
+}
+
+/// How much a mob's held item is turned at the grip in move `mv`: a thrust points it along the
+/// forearm (a trident by its own model's pitch, a flat sprite from where `ItemInHandLayer` holds
+/// it); otherwise as held.
+pub fn mob_item_turn(mv: &Move, item: &str) -> f32 {
+    if mv.item_pitch == 0.0 || modelled(item) {
+        mv.item_pitch
+    } else {
+        (std::f64::consts::FRAC_PI_2 - crate::combat::anim::HELD_TILT) as f32
+    }
 }
 
 /// The tilt of `item`'s blade in move `mv`.
@@ -534,6 +545,13 @@ mod tests {
         assert!(!committed(MoveId::PSword1, m.recovery_from()));
         assert!(committed(MoveId::PFinishStab, finisher_strike(MoveId::PFinishStab)));
         assert!(!committed(MoveId::PGuard, 1.0) && !cancellable(MoveId::PRoll));
+    }
+
+    #[test]
+    fn a_mobs_flat_sword_thrusts_forward_and_a_trident_keeps_its_pitch() {
+        let thrust = crate::combat::moves::get(MoveId::SwordThrust);
+        assert!(mob_item_turn(thrust, "minecraft:golden_sword") > 1.3);
+        assert_eq!(mob_item_turn(thrust, "minecraft:trident"), thrust.item_pitch);
     }
 
     #[test]
