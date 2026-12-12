@@ -115,6 +115,16 @@ impl Hooks for GoudaTry {
         }
     }
 
+    fn play_level_sound_at_position(&self, host: HostSide, event: &mut mod_api::PlayLevelSoundAtPositionEvent<'_>) -> Flow {
+        // Combat pass 4: a warden starting its sonic boom glows from the chest until it fires.
+        if let HostSide::Server(_) = host {
+            if event.sound.to_string() == "minecraft:entity.warden.sonic_charge" {
+                combat::server::on_sonic_charge(event.position);
+            }
+        }
+        Flow::Continue
+    }
+
     fn player_tick_pre(&self, host: HostSide, event: &mut PlayerTickPreEvent) {
         if let HostSide::Server(server) = host {
             combat::server::refund_sprint(server, event.player);

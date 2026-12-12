@@ -16,7 +16,7 @@ SDK limits it works around is in [COMBAT_PASS4_PLAN.md](COMBAT_PASS4_PLAN.md).
 | Hoglin, zoglin | **Tusk toss:** head down, then flung up; it knocks you back and up. **Charge** from 3–7 blocks (cooldown 90). | Parry the toss. Side-step or roll the charge. |
 | Ravager | **Bite:** its head drops and the jaw opens. **Ram** from 3.5–8.5 blocks: a long charge with a heavy shove and a toss (cooldown 110). | As the hoglin, but heavier. |
 | Phantom | **Swoop:** it holds and lines up, then dashes along its locked line (the vex's dash), from up to 20 blocks above. | Roll through it, or parry to stagger it. |
-| Warden | **Swipe.** **Slam:** unblockable, with a red glow, a 2.6-block quake and darkness on hit (cooldown 80). | Never block the slam: roll out. |
+| Warden | **Swipe.** **Slam:** unblockable, with a red glow, a 2.6-block quake and darkness on hit (cooldown 80). | Never block the slam: roll out. The **sonic boom** is still vanilla's, now with a cyan glow that builds in its chest for the 34 ticks before it fires (caught from its charge sound). |
 | Creaking | **Swing**, telegraphed. | Block or parry. |
 
 ## Ranged shots

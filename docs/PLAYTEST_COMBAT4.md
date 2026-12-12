@@ -32,6 +32,7 @@ Build: GTmod `BUILD_ID`. Creative is fine for spawning, but test the hits in Sur
 - [ ] A phantom lines up, then dashes at you. A roll goes through it.
 - [ ] The warden's slam glows red, can't be blocked and shakes the ground. Its swipe can be
   blocked.
+- [ ] Before the warden's sonic boom, a cyan glow builds in its chest and flares as it fires.
 - [ ] The creaking's swing shows a trail and can be blocked.
 
 ## 7. Shots

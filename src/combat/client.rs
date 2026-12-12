@@ -324,7 +324,7 @@ pub fn tick(host: &mut dyn ClientHost) {
     let mut c = client();
     c.tick += 1;
     let tick = c.tick;
-    c.flashes.retain(|f| tick - f.at < 20);
+    c.flashes.retain(|f| tick - f.at < net::flash_life(f.flash.kind));
     let Some(player) = local(&*host) else {
         c.moves.clear();
         c.lock = None;

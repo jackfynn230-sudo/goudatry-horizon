@@ -84,6 +84,12 @@ pub const FLASH_QUAKE: u8 = 9;
 pub const FLASH_BLINK: u8 = 10;
 /// Pass 4: a shot charging at a shooter's muzzle (held there for its telegraph).
 pub const FLASH_CHARGE: u8 = 11;
+/// Pass 4: a warden charging its sonic boom (vanilla's: the boom comes 34 ticks after).
+pub const FLASH_SONIC: u8 = 12;
+/// How long a flash is drawn (ticks).
+pub fn flash_life(kind: u8) -> i64 {
+    if kind == FLASH_SONIC { 36 } else { 20 }
+}
 
 #[derive(PayloadCodec)]
 pub struct Flashes {

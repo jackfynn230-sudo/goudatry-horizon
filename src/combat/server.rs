@@ -420,6 +420,13 @@ pub fn fang_bite(now: i64, warmup: i64) -> i64 {
     now + warmup.max(0) + FANG_BITE_AFTER_WARMUP
 }
 
+/// A warden started its sonic boom (its charge sound, at its feet): the glow on its chest, drawn
+/// until the boom (34 ticks later, as vanilla times it).
+pub fn on_sonic_charge(at: V3) {
+    let mut s = combat();
+    s.flashes.push(Flash { kind: net::FLASH_SONIC, x: at[0], y: at[1] + 1.9, z: at[2] });
+}
+
 /// An evoker's fang joined a level (`entity_join_level`): its crack is drawn from the next tick.
 pub fn on_fang_joined(id: u32) {
     let mut s = combat();

@@ -726,6 +726,18 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
                 mesh.ring(p, 0.9 - 0.6 * k, 0.05, argb(a * 0.8, 0xFF_C060));
                 mesh.ring(p, 0.7 - 0.45 * k, 0.04, argb(a * 0.6, 0xFF_E0A0));
             }
+            // Pass 4: a warden's sonic boom charging: a cyan glow in its chest that swells and
+            // brightens, rings drawing in, until the boom (34 ticks) and a last flare.
+            net::FLASH_SONIC => {
+                let k = (age / 34.0).clamp(0.0, 1.0);
+                let a = if age < 34.0 { 0.35 + 0.65 * k } else { (1.0 - (age - 34.0) / 2.0).max(0.0) };
+                let flare = if age >= 32.0 { 1.6 } else { 1.0 };
+                mesh.diamond(p, (0.12 + 0.3 * k) * flare, 1.2, age * (1.0 + 3.0 * k), argb(a * 0.85, 0x2A_E8F0));
+                mesh.diamond(p, (0.06 + 0.12 * k) * flare, 1.2, -age * 4.0, argb(a, 0xC8_FFFF));
+                let pulse = (age * 0.6).sin() * 0.5 + 0.5;
+                mesh.ring(p, 1.2 - 0.9 * k + 0.1 * pulse, 0.05, argb(a * 0.7, 0x3A_E0E8));
+                mesh.ring(add(p, [0.0, 0.3, 0.0]), 0.9 - 0.6 * k, 0.04, argb(a * 0.5, 0x8A_F8FF));
+            }
             _ => {}
         }
     }
