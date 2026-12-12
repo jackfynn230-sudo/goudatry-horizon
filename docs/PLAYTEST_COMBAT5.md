@@ -1,6 +1,6 @@
 # Play-test: combat pass 5 (every fighter)
 
-Build: GTmod `BUILD_ID`.
+Build: GTmod `native-11cd443-edd916451452`.
 
 ## 1. Iron golems
 - [ ] Hit one (or let zombies near a village). It raises both arms over its head, then
