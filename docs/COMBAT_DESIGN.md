@@ -1,0 +1,99 @@
+# Combat system: design (Souls-like, directional)
+
+Status: design agreed with Jack on Dec 12. Nothing is built yet. The code will live in
+`src/combat/`.
+
+## Jack's decisions (Dec 12)
+
+| Question | Answer |
+| --- | --- |
+| Which mobs get animated, directional attacks | **All vanilla hostiles**, built in stages (see Passes). |
+| Player defences | **Dodge roll, block, parry and stamina**, all four. |
+| Player attacks | **Light and heavy movesets** per weapon type, with real swing arcs. |
+| Feel | **Souls-like but fair.** Wind-ups are readable, with a few delayed or combo attacks. Mistakes are punished, but ordinary mobs stay beatable without perfect play. |
+| Lock-on | **Yes, on a toggle key.** The camera follows the target, rolls go relative to it, and you can switch targets. |
+| Telegraphs | **All four:** a wind-up animation, a glowing 3D weapon trail, a sound cue, and a red "unblockable" flash on grabs and slams that must be dodged. |
+| Poise | **For both mobs and players.** Heavy hits and parries wear it down; at zero you stagger and are open to a critical. Armour adds poise. |
+| Stamina display | **It replaces the hunger bar.** Hunger moves into the BODY panel. |
+
+The standing rules still hold:
+- **Servers.** All of it works on servers: combat state is server-authoritative and synced to clients.
+- **Shaders.** All of it works with shader packs.
+- **No 2D effects.** Trails and flashes are 3D meshes in our own pass, never vanilla particles or sprites.
+
+## How it fits Horizon (Dec 6 SDK)
+
+**Mob attacks**
+- **Taking over the attack.** Each hostile type gets mod goals (`register_goals`). An `Attack` goal at higher priority holds the MOVE and LOOK locks, which keeps vanilla's melee goal from running.
+- **The goal's steps.** It picks a move from the mob's moveset (range, angle and cooldown rules) and runs wind-up, active frames, then recovery. During the active frames it sweeps the weapon's or limb's arc against nearby players and mobs.
+- **Fallback.** Any vanilla melee damage that still gets through is cancelled in `on_damage_pre`, so only our arcs hurt.
+- **Ranged mobs** keep their projectiles. They gain telegraphs (a draw animation, a flash before release) and, up close, melee movesets.
+
+**Sync and drawing**
+- Each mob's attack state is a synced attachment: the move, its phase, when it started, and a seed. Clients use it to draw the animation and telegraphs.
+- Humanoid models are re-posed from posed parts. Other models are redrawn from `bake_layer`, as the injury visuals redraw players.
+
+**Strike contacts feed the injury system**
+- When an arc meets a body, the contact gives:
+  - the point on the body;
+  - the direction of the strike;
+  - its kind (cut, stab or blunt);
+  - its force.
+- The injury system takes that contact in place of today's "mob-melee-estimate" ray, so wounds land where the blade or claw actually passed.
+- **Before the combat system lands,** each vanilla mob gets a simple strike profile instead: where its swing tends to land, and from which direction.
+
+**Player defences**
+- **Dodge.** A key starts a roll in the input direction, or backstep with no input. The player gets a velocity impulse and invulnerability frames through `entity_invulnerability_check`. It costs stamina.
+- **Block.** Hold to block. With a shield, nearly all damage is stopped; with a weapon, part of it. Each hit costs stamina, and a broken guard staggers you.
+- **Parry.** Blocking within a short window before the active frames land deflects the attack. The mob takes heavy poise damage, staggers, and is open to a critical.
+- **Stamina** is drained by rolling, blocking, sprinting and attacking. It regenerates after a short pause, and injuries and blood loss lower the cap. The stamina bar takes the hunger bar's place, and hunger shows in the BODY panel.
+
+**Player attacks**
+- **Light attack:** a click combo.
+- **Heavy attack:** hold to charge.
+- **Movesets** are per weapon type: sword, axe, spear or trident, mace, and fists.
+- The vanilla attack is replaced by a swing whose arc tests what it passes through. Hits then land where you aim, with real strike contacts for the injury system.
+- Sweep and cooldown come from our movesets, not vanilla's.
+
+**Lock-on**
+- A toggle key locks onto the nearest enemy near your crosshair, using `set_local_rotation` and the camera hooks.
+- Flick or scroll to switch targets.
+- The lock breaks when you lose line of sight or the target gets too far away.
+
+## Passes
+
+1. **Foundations:**
+   - stamina, with the hunger bar moving into the BODY panel;
+   - dodge roll;
+   - block and parry;
+   - poise and stagger;
+   - lock-on;
+   - strike contacts wired into injuries;
+   - attack state sync;
+   - the telegraph renderer (wind-up pose, 3D trail, sound, red flash);
+   - the zombie family (zombie, husk, drowned, zombie villager) as the first full moveset to fight.
+2. **Humanoids:**
+   - skeletons, strays and wither skeletons up close;
+   - piglins, piglin brutes and zombified piglins;
+   - vindicators, pillagers up close, evokers (fangs telegraphed) and witches.
+3. **Player movesets:** light and heavy attacks per weapon type, and criticals on staggered enemies.
+4. **Other hostiles:**
+   - spiders and cave spiders;
+   - creepers (a telegraphed lunge-and-swell);
+   - slimes and magma cubes;
+   - endermen;
+   - hoglins and zoglins;
+   - ravagers;
+   - silverfish and endermites;
+   - phantoms;
+   - blazes and ghasts (ranged telegraphs);
+   - guardians;
+   - the warden;
+   - breezes and the creaking.
+5. **GoudaTry's own bosses and enemies** move onto the same attack system. This is a later decision.
+
+## Still to decide (before pass 1)
+
+- **Default keys.** Proposed: dodge on Left Alt, lock-on on R, and block on right-click while holding a melee weapon or shield. Heavy attack is a held left-click. All can be rebound.
+- **Fall-out from replacing the hunger bar.** Sprinting already costs hunger in vanilla. Proposal: sprinting costs stamina instead, and hunger only gates healing and stamina regeneration.
+- **Difficulty tuning numbers.** Damage, stamina costs and parry window. Proposed parry window: about 6 ticks for normal attacks and about 4 for fast ones.
