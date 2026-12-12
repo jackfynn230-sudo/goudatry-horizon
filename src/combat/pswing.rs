@@ -14,6 +14,8 @@ use crate::combat::pmoves::{self, Class, Flavour, Situation};
 pub const LIGHT: u8 = 0;
 pub const HEAVY: u8 = 1;
 pub const RELEASE: u8 = 2;
+/// Moving in a swing's recovery: it ends.
+pub const CANCEL: u8 = 3;
 /// Stamina a heavy costs when it is let go.
 pub const HEAVY_COST: f32 = 14.0;
 /// Stamina a full charge drains each tick it is held on.
@@ -466,6 +468,13 @@ pub(super) fn run(s: &mut Combat, now: i64, ready: &[Ready]) -> Out {
             }
             if inp.phase == RELEASE {
                 release(s, r.uuid);
+            } else if inp.phase == CANCEL {
+                if let Some(p) = s.players.get_mut(&r.uuid) {
+                    let done = p.swing.as_ref().is_some_and(|sw| !sw.queued && pmoves::cancellable(sw.mv) && !pmoves::committed(sw.mv, sw.t(now)));
+                    if done {
+                        p.swing = None;
+                    }
+                }
             } else if rolling {
                 keep.push(inp);
             } else {
@@ -590,7 +599,7 @@ fn advance(s: &mut Combat, now: i64, r: &Ready, out: &mut Out) {
         }
     }
     // The arcs. A plunge in the air keeps its weapon's last stretch hot as it falls.
-    let reach = Reach { blade: f64::from(sw.blade), along: mv.item_pitch != 0.0 && sw.blade > 0.0 };
+    let reach = pmoves::reach(mv, &sw.item, sw.blade);
     let (damage, poise_dmg) = blow(&sw, mv, r.attack);
     let plunge_mult = if sw.mv == MoveId::PPlunge { 1.0 + ((sw.from_y - r.pos[1]) / 4.0).clamp(0.0, 1.5) as f32 } else { 1.0 };
     for (wi, w) in mv.windows.iter().enumerate() {
@@ -745,7 +754,7 @@ mod tests {
             ids.push(class.heavy());
             for id in ids {
                 let mv = moves::get(id);
-                let reach = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
+                let reach = pmoves::reach(mv, item.unwrap_or(""), blade as f32);
                 let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: pmoves::PLAYER_SCALE, drop: 0.0 };
                 let fwd = frame.forward();
                 let meets = |d: f64| {

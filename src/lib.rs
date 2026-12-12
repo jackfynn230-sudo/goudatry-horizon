@@ -285,6 +285,9 @@ impl Hooks for GoudaTry {
         let held = host.living(player.entity()).and_then(|l| l.hand_item(&*host, Hand::Main)).filter(|st| st.count() > 0).map(|st| st.item().id(&*host));
         let living = event.kind != "minecraft:armor_stand" && host.entity(event.entity as u32).and_then(|e| host.living(e)).is_some();
         if living && combat::pmoves::class_of(held.as_deref()).is_some() {
+            // Should a client have let the click through as vanilla's, it still swings.
+            let pitch = player.entity().rotation(&*host).map_or(0.0, |r| r[1]);
+            combat::server::pswing::on_attack(player, combat::server::pswing::LIGHT, event.entity, pitch);
             return Flow::Cancel;
         }
         if combat::server::on_player_attack(player.uuid()) { Flow::Continue } else { Flow::Cancel }

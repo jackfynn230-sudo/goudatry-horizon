@@ -28,6 +28,63 @@ pub const AIM_COS: f64 = 0.8;
 /// Finisher damage, as a multiple of the player's attack damage.
 pub const FINISH_DAMAGE: f32 = 3.0;
 
+/// How far out a player's weapon points (`anim::Reach::tilt`): a swing carries the blade well
+/// out past the fist, the wrist turned out along the arm's line, so the edge sweeps wide instead
+/// of the blade standing up off the fist; a guard holds it nearly straight up; a thrust points
+/// it along the forearm.
+pub const SWING_TILT: f64 = 1.0;
+pub const GUARD_TILT: f64 = 0.25;
+
+/// A trident is held as its own model (the drowned's): its thrust pitch is `Move::item_pitch` as
+/// the mobs draw it. Everything else is a flat held sprite.
+fn modelled(item: &str) -> bool {
+    item.is_empty() || item.ends_with(":trident")
+}
+
+/// The tilt of `item`'s blade in move `mv`.
+pub fn blade_tilt(mv: &Move, item: &str) -> f64 {
+    let thrust = mv.item_pitch != 0.0;
+    if thrust {
+        std::f64::consts::FRAC_PI_2
+    } else if modelled(item) {
+        0.0
+    } else if mv.id == MoveId::PGuard {
+        GUARD_TILT
+    } else {
+        SWING_TILT
+    }
+}
+
+/// What a player's move strikes with: the arcs and the ribbons.
+pub fn reach(mv: &Move, item: &str, blade: f32) -> crate::combat::anim::Reach {
+    let tilt = if blade > 0.0 { blade_tilt(mv, item) } else { 0.0 };
+    crate::combat::anim::Reach { blade: f64::from(blade), tilt }
+}
+
+/// How much the held item is turned about the forearm's x at the grip to point that way.
+pub fn item_turn(mv: &Move, item: &str) -> f32 {
+    if modelled(item) { mv.item_pitch } else { (blade_tilt(mv, item) - crate::combat::anim::HELD_TILT) as f32 }
+}
+
+/// Whether the blade is turned about its length to lead with an edge (a two-edged sword).
+pub fn edged(item: &str) -> bool {
+    item.ends_with("_sword")
+}
+
+/// Whether an entity of `kind` takes a swing (a living thing), by its type alone: a client can't
+/// read whether another entity is alive (`host.living` answers only for the local player).
+/// Vehicles, frames, armour stands, projectiles and the like are left to vanilla's attack.
+pub fn swung_at(kind: &str) -> bool {
+    const NOT: &[&str] = &[
+        "boat", "raft", "minecart", "item_frame", "painting", "armor_stand", "end_crystal", "leash_knot", "interaction", "_display", "experience_orb",
+        "falling_block", "tnt", "arrow", "trident", "snowball", "egg", "ender_pearl", "potion", "fireball", "wind_charge", "shulker_bullet",
+        "llama_spit", "evoker_fangs", "eye_of_ender", "firework_rocket", "fishing_bobber", "area_effect_cloud", "lightning_bolt", "marker",
+        "wither_skull", "dragon_fireball", "experience_bottle", "ominous_item_spawner",
+    ];
+    let path = kind.rsplit(':').next().unwrap_or(kind);
+    path != "item" && !NOT.iter().any(|n| path.contains(n))
+}
+
 /// A weapon class: what a held item swings like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
@@ -262,7 +319,7 @@ pub static P_HOOK: Move = Move { id: MoveId::PHook, keys: &HOOK_KEYS, windows: &
 pub static P_FIST_HEAVY: Move = Move { id: MoveId::PFistHeavy, keys: &FIST_HEAVY_KEYS, windows: &[w(6.0, 9.0, Side::Right)], damage: 1.5, poise: 25.0, charge: 6.0, ..PB };
 
 pub static P_SWORD1: Move = Move { id: MoveId::PSword1, keys: &S1_KEYS, windows: &[w(5.0, 8.0, Side::Right)], damage: 1.0, poise: 10.0, kind: StrikeKind::Cut, lunge: 0.12, ..PB };
-pub static P_SWORD2: Move = Move { id: MoveId::PSword2, keys: &S2_KEYS, windows: &[w(3.0, 6.0, Side::Right)], damage: 0.9, poise: 9.0, kind: StrikeKind::Cut, backhand: &[(3.0, 6.0)], ..PB };
+pub static P_SWORD2: Move = Move { id: MoveId::PSword2, keys: &S2_KEYS, windows: &[w(3.0, 6.0, Side::Right)], damage: 0.9, poise: 9.0, kind: StrikeKind::Cut, ..PB };
 pub static P_SWORD3: Move = Move { id: MoveId::PSword3, keys: &S3_KEYS, windows: &[w(5.0, 8.0, Side::Right)], damage: 1.1, poise: 12.0, kind: StrikeKind::Stab, lunge: 0.25, item_pitch: -1.57, ..PB };
 pub static P_SWORD_HEAVY: Move = Move { id: MoveId::PSwordHeavy, keys: &SH_KEYS, windows: &[w(7.0, 10.0, Side::Right)], damage: 1.6, poise: 28.0, kind: StrikeKind::Cut, lunge: 0.15, charge: 7.0, ..PB };
 
@@ -301,6 +358,21 @@ pub static P_ROLL: Move = Move { id: MoveId::PRoll, keys: &ROLL_KEYS, ..PB };
 /// Whether a move id is a player's.
 pub fn is_player(id: MoveId) -> bool {
     id as u8 >= MoveId::PJab as u8
+}
+
+/// Whether a move still holds the player to it at tick `t` (no walking, jumping or sprinting):
+/// until its last blow is done (a finisher's, a plunge's landing, a charge's release).
+pub fn committed(id: MoveId, t: f32) -> bool {
+    match id {
+        MoveId::PGuard | MoveId::PRoll => false,
+        MoveId::PFinishStab | MoveId::PFinishSmash => t < finisher_strike(id) + 4.0,
+        _ => get(id).is_some_and(|m| t < m.recovery_from()),
+    }
+}
+
+/// Whether moving ends a move once it is past `committed` (a swing's recovery).
+pub fn cancellable(id: MoveId) -> bool {
+    !matches!(id, MoveId::PGuard | MoveId::PRoll)
 }
 
 /// The roll's turn over the body's sideways axis (degrees) `t` ticks in: once round, quick in
@@ -389,6 +461,16 @@ mod tests {
     }
 
     #[test]
+    fn living_things_are_swung_at_and_objects_left_to_vanilla() {
+        for k in ["minecraft:zombie", "minecraft:player", "minecraft:cow", "minecraft:villager", "minecraft:piglin_brute", "minecraft:wither", "minecraft:ender_dragon"] {
+            assert!(swung_at(k), "{k}");
+        }
+        for k in ["minecraft:oak_boat", "minecraft:chest_minecart", "minecraft:glow_item_frame", "minecraft:armor_stand", "minecraft:item", "minecraft:end_crystal", "minecraft:arrow"] {
+            assert!(!swung_at(k), "{k}");
+        }
+    }
+
+    #[test]
     fn every_player_move_maps_to_itself_and_is_ordered() {
         for id in ALL_PLAYER {
             let m = get(id).expect("a player move");
@@ -427,6 +509,15 @@ mod tests {
         assert!((roll_turn(11.0) - 360.0).abs() < 1e-3);
         assert!(roll_turn(5.5) > 150.0 && roll_turn(5.5) < 210.0);
         assert!(is_player(MoveId::PRoll) && is_player(MoveId::PJab) && !is_player(MoveId::VexCharge));
+    }
+
+    #[test]
+    fn a_swing_holds_you_until_its_blow_then_lets_go() {
+        let m = get(MoveId::PSword1).unwrap();
+        assert!(committed(MoveId::PSword1, 0.0) && committed(MoveId::PSword1, m.windows[0].to - 0.1));
+        assert!(!committed(MoveId::PSword1, m.recovery_from()));
+        assert!(committed(MoveId::PFinishStab, finisher_strike(MoveId::PFinishStab)));
+        assert!(!committed(MoveId::PGuard, 1.0) && !cancellable(MoveId::PRoll));
     }
 
     #[test]

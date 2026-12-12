@@ -92,6 +92,8 @@ pub struct Client {
     /// A heavy's charge was sent for this press.
     heavy_sent: bool,
     attack_target: i32,
+    /// Moving in a swing's recovery: tell the server to end it.
+    cancel_swing: bool,
 }
 
 pub fn client() -> MutexGuard<'static, Client> {
@@ -195,8 +197,9 @@ pub fn attack_key(host: &mut dyn ClientHost, pressed: bool) -> bool {
     let target = match host.crosshair_target() {
         Some(CrosshairTarget::Block { .. }) => return false,
         Some(CrosshairTarget::Entity { entity, .. }) => {
+            // By its type: this client can't read whether another entity is alive.
             let kind = entity.kind(&*host).map(|k| k.id(&*host)).unwrap_or_default();
-            if host.living(entity).is_none() || kind == "minecraft:armor_stand" {
+            if !super::pmoves::swung_at(&kind) {
                 return false;
             }
             entity.id() as i32
@@ -417,6 +420,12 @@ pub fn tick(host: &mut dyn ClientHost) {
         }
     }
 
+    if std::mem::take(&mut c.cancel_swing) {
+        drop(c);
+        send_attack(host, super::server::pswing::CANCEL, -1);
+        c = client();
+    }
+
     // Struggling: taps sent while grabbed.
     if c.struggle > 0 {
         let taps = c.struggle;
@@ -620,6 +629,25 @@ pub fn movement_input(host: &dyn ClientHost, e: &mut MovementInputEvent) {
     let winded = c.have_self && flags & net::WINDED != 0;
     if winded || grabbed || flags & net::STAGGERED != 0 || c.guarding.is_some() || tick < c.roll_until {
         e.sprint = false;
+    }
+    // Pass 3: a swing holds you to it until its blow is done (its own step and lunge move you);
+    // moving in its recovery ends it, and you're free.
+    let me = local(host).map(|p| p.entity().id());
+    let now = game_time(host);
+    let current = me.zip(now).and_then(|(id, now)| {
+        let seen = c.moves.get(&id)?;
+        let mv = MoveId::from_u8(seen.mv.id).filter(|m| super::pmoves::is_player(*m))?;
+        Some((mv, timeline(&seen.mv, now, 0.0)))
+    });
+    if let Some((mv, t)) = current {
+        if super::pmoves::committed(mv, t) {
+            e.forward = 0.0;
+            e.strafe = 0.0;
+            e.jump = false;
+            e.sprint = false;
+        } else if super::pmoves::cancellable(mv) && (e.forward_key || e.backward_key || e.left_key || e.right_key || e.jump) {
+            c.cancel_swing = true;
+        }
     }
 }
 

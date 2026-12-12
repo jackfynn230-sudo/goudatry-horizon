@@ -97,21 +97,62 @@ pub fn arm_point(pose: &Pose, right: bool, local: [f64; 3], extra_twist: f64) ->
 pub struct Reach {
     /// Weapon length in texels (0 bare-handed).
     pub blade: f64,
-    /// The weapon points along the forearm (a thrust) instead of across the grip.
-    pub along: bool,
+    /// How far the weapon is tipped from straight out of the fist (across the grip, 0) toward
+    /// along the forearm (a thrust, pi/2), radians.
+    pub tilt: f64,
 }
 
 impl Reach {
-    pub const BARE: Reach = Reach { blade: 0.0, along: false };
-    pub fn tip(&self) -> [f64; 3] {
-        if self.blade <= 0.0 {
-            FINGERS
-        } else if self.along {
-            [GRIP[0], GRIP[1] + self.blade, GRIP[2]]
-        } else {
-            [GRIP[0], GRIP[1], GRIP[2] - self.blade]
-        }
+    pub const BARE: Reach = Reach { blade: 0.0, tilt: 0.0 };
+    /// A weapon across the grip, or along the forearm (`along`).
+    pub fn new(blade: f64, along: bool) -> Reach {
+        Reach { blade, tilt: if along { std::f64::consts::FRAC_PI_2 } else { 0.0 } }
     }
+    pub fn tip(&self) -> [f64; 3] {
+        if self.blade <= 0.0 { FINGERS } else { add(GRIP, scale(blade_dir(self.tilt), self.blade)) }
+    }
+}
+
+/// A held blade's direction in the forearm's frame, tipped `tilt` from across the grip toward
+/// along the forearm.
+pub fn blade_dir(tilt: f64) -> [f64; 3] {
+    [0.0, tilt.sin(), -tilt.cos()]
+}
+
+/// A flat item held in the hand (a sword's or axe's sprite, `item/handheld`'s third-person
+/// transform under `ItemInHandLayer`) points this far from across the grip: its blade runs
+/// (0, 0.17, -0.98) in the forearm's frame, its flat faces the arm's side, its edges up and down
+/// the arm.
+pub const HELD_TILT: f64 = 0.1745;
+
+/// The turn of a two-edged blade about its own length (radians) that puts an edge, not the flat,
+/// in front of where its tip is going at move tick `t`: the tip's way between `t - 0.5` and
+/// `t + 0.5`, seen in the forearm's frame. Fades to none as the blade stops moving.
+pub fn edge_roll(pose_at: &dyn Fn(f32) -> Pose, t: f32, blade: f64, tilt: f64) -> f64 {
+    let d = blade_dir(tilt);
+    let tip = add(GRIP, scale(d, blade.max(6.0)));
+    let p = pose_at(t);
+    let g = arm_point(&p, true, GRIP, 0.0);
+    let axis = |v: [f64; 3]| sub(arm_point(&p, true, add(GRIP, v), 0.0), g);
+    let (ex, ey, ez) = (axis([1.0, 0.0, 0.0]), axis([0.0, 1.0, 0.0]), axis([0.0, 0.0, 1.0]));
+    let m = sub(arm_point(&pose_at(t + 0.5), true, tip, 0.0), arm_point(&pose_at(t - 0.5), true, tip, 0.0));
+    let ml = [dot(m, ex), dot(m, ey), dot(m, ez)];
+    let perp = sub(ml, scale(d, dot(ml, d)));
+    let speed = len(perp);
+    if speed < 1e-6 {
+        return 0.0;
+    }
+    // The edge as held: up the arm, square to the blade.
+    let e = [0.0, -tilt.cos(), -tilt.sin()];
+    let mut phi = dot(perp, cross(d, e)).atan2(dot(perp, e));
+    // Either edge will do.
+    let half = std::f64::consts::FRAC_PI_2;
+    if phi > half {
+        phi -= std::f64::consts::PI;
+    } else if phi < -half {
+        phi += std::f64::consts::PI;
+    }
+    phi * (speed / 2.0).min(1.0)
 }
 
 /// One arm's elbow, hand and weapon tip in the world.
@@ -266,6 +307,29 @@ pub fn blend_weight(t: f32, length: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_sideways_slash_turns_the_edge_to_lead_and_a_chop_doesnt() {
+        use crate::combat::moves::lerp_pose;
+        use crate::combat::pmoves::STAND;
+        let level = |yaw: f32, pitch: f32| {
+            let mut p = STAND;
+            p.right.pitch = pitch;
+            p.right.yaw = yaw;
+            p
+        };
+        // Across the body, level: as held, the flat would lead.
+        let slash = |s: f32| level(0.6 - 0.12 * s, -1.5);
+        let roll = edge_roll(&slash, 5.0, 13.0, 1.0);
+        assert!(roll.abs() > 1.2, "a level slash turns the blade about a quarter turn: {roll}");
+        // Straight down from overhead: the edge already leads.
+        let chop = |s: f32| level(0.0, -2.8 + 0.2 * s);
+        let roll = edge_roll(&chop, 5.0, 13.0, 1.0);
+        assert!(roll.abs() < 0.15, "a chop stays as held: {roll}");
+        // Standing still: no turn.
+        let still = |_s: f32| lerp_pose(&STAND, &STAND, 1.0);
+        assert_eq!(edge_roll(&still, 5.0, 13.0, 1.0), 0.0);
+    }
+
+    #[test]
     fn a_standing_player_rig_matches_the_ragdolls() {
         use crate::combat::pmoves;
         let frame = Frame { feet: [3.0, 64.0, -2.0], yaw_deg: 37.0, scale: pmoves::PLAYER_SCALE, drop: 0.0 };
@@ -290,7 +354,7 @@ mod tests {
             let m = moves::get(id);
             let blades: &[f64] = if id == Thrust { &[24.0] } else { &[0.0, 13.0] };
             for &blade in blades {
-                let r = Reach { blade, along: m.item_pitch != 0.0 && blade > 0.0 };
+                let r = Reach::new(blade, m.item_pitch != 0.0 && blade > 0.0);
                 let mut reach = 0.0;
                 for i in 0..80 {
                     let d = f64::from(i) * 0.05;
@@ -310,7 +374,7 @@ mod tests {
     pub(crate) fn reach_of(m: &moves::Move, blade: f64, scale_: f64) -> f64 {
         let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_) * m.aim;
         let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: scale_, drop };
-        let r = Reach { blade, along: m.item_pitch != 0.0 && blade > 0.0 };
+        let r = Reach::new(blade, m.item_pitch != 0.0 && blade > 0.0);
         let mut reach = 0.0;
         for i in 0..90 {
             let d = f64::from(i) * 0.05;
@@ -377,7 +441,7 @@ mod tests {
             let m = moves::get(id);
             let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
             let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: s, drop };
-            let r = Reach { blade, along: false };
+            let r = Reach::new(blade, false);
             let bx = [[-0.3, 64.0, 0.7], [0.3, 65.8, 1.3]];
             for (i, w) in m.windows.iter().enumerate() {
                 assert!(first_contact(&sweep(m, w, w.from, w.to, &frame, r), bx, 0.1).is_some(), "{id:?} window {i}");
@@ -396,7 +460,7 @@ mod tests {
             for i in 0..=4 {
                 let d = 0.6 + f64::from(i) * 0.1;
                 let bx = [[-0.3, 64.0, d - 0.3], [0.3, 65.8, d + 0.3]];
-                let hit = m.windows.iter().any(|w| first_contact(&sweep(m, w, w.from, w.to, &frame, Reach { blade: 0.0, along: false }), bx, 0.1).is_some());
+                let hit = m.windows.iter().any(|w| first_contact(&sweep(m, w, w.from, w.to, &frame, Reach::new(0.0, false)), bx, 0.1).is_some());
                 assert!(hit, "scale {s}: misses a player {d:.1} blocks away");
             }
         }
@@ -405,7 +469,7 @@ mod tests {
     #[test]
     fn the_brute_slam_comes_down_in_front() {
         let m = &moves::AXE_SLAM;
-        let r = Reach { blade: 11.0, along: false };
+        let r = Reach::new(11.0, false);
         let drop = moves::arm_drop(moves::SHOULDER, moves::CHEST * 1.8, moves::ARM_REACH) * m.aim;
         let frame = Frame { drop, ..SOUTH };
         let top = limb(&frame, &m.aimed_at(28.0, drop), true, r);
@@ -530,7 +594,7 @@ mod probe {
         for w in mv.windows {
             let mut t = w.from.floor();
             while t <= w.to + 1.0 {
-                let pieces = sweep(mv, w, (t - 1.0).max(0.0), t, &frame, Reach { blade: 0.0, along: false });
+                let pieces = sweep(mv, w, (t - 1.0).max(0.0), t, &frame, Reach::new(0.0, false));
                 if let Some((p, dir)) = first_contact(&pieces, bbox, 0.1) {
                     let d2 = norm(dir);
                     return body.raycast(sub(p, scale(d2, 1.2)), add(p, scale(d2, 1.2)), 0);
@@ -558,7 +622,7 @@ mod probe {
         let w = &mv.windows[wi];
         let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_) * mv.aim;
         let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop };
-        let r = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
+        let r = Reach::new(blade, mv.item_pitch != 0.0 && blade > 0.0);
         let bbox = [[-0.3, 0.0, d - 0.3], [0.3, 1.8, d + 0.3]];
         let body = Body::new([0.0, 0.0, d], 180.0, [0.0, 0.0, -1.0], [0.6, 1.8], Posture::Standing).unwrap();
         let mut t = w.from.floor();
@@ -581,7 +645,7 @@ mod probe {
             let m = moves::get(id);
             let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
             let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: s, drop };
-            let r = Reach { blade, along: m.item_pitch != 0.0 && blade > 0.0 };
+            let r = Reach::new(blade, m.item_pitch != 0.0 && blade > 0.0);
             for wi in 0..m.windows.len() {
                 let w = &m.windows[wi];
                 let mut line = format!("{id:?} w{wi} drop {drop:.2} tips:");
@@ -616,7 +680,7 @@ mod probe {
                     'w: for w in mv.windows {
                         let mut t = w.from.floor();
                         while t <= w.to + 1.0 {
-                            let pieces = sweep(mv, w, (t - 1.0).max(0.0), t, &frame, Reach { blade: 0.0, along: false });
+                            let pieces = sweep(mv, w, (t - 1.0).max(0.0), t, &frame, Reach::new(0.0, false));
                             if let Some((p, dir)) = first_contact(&pieces, bbox, 0.1) {
                                 let d2 = norm(dir);
                                 let r = body.raycast(sub(p, scale(d2, 1.2)), add(p, scale(d2, 1.2)), 0);

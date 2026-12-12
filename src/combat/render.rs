@@ -575,7 +575,7 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * partial;
         let frame = Frame { feet, yaw_deg: f64::from(facing), scale: size, drop: seen.mv.drop };
         let blade = f64::from(seen.mv.blade);
-        let reach = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
+        let reach = if player { super::pmoves::reach(mv, &seen.mv.held, seen.mv.blade) } else { Reach::new(blade, mv.item_pitch != 0.0 && blade > 0.0) };
         let glow = if mv.unblockable {
             UNBLOCKABLE
         } else if player {
@@ -823,7 +823,15 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
         }
         _ => anim::blend_weight(t, mv.length()),
     };
-    let pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, seen.mv.drop), w);
+    let mut pose = moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(t, seen.mv.drop), w);
+    // Walking with the guard up (or out of a swing's recovery): the legs walk, as vanilla's do.
+    if !pmoves::committed(mv_id, t) && mv_id != MoveId::PRoll && m.walk_speed > 0.02 {
+        let swing = (m.walk_position * 0.6662).cos() * 1.4 * m.walk_speed.min(1.0);
+        let k = (m.walk_speed * 4.0).min(1.0);
+        let walk = |l: moves::Leg, a: f32| moves::Leg { hip: l.hip + (a - l.hip) * k, knee: l.knee * (1.0 - k) + a.abs() * 0.4 * k };
+        pose.right_leg = walk(pose.right_leg, swing);
+        pose.left_leg = walk(pose.left_leg, -swing);
+    }
     let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * m.partial;
     let frame = Frame { feet: [0.0; 3], yaw_deg: f64::from(facing), scale: PLAYER_SCALE, drop: 0.0 };
     let mut joints = anim::player_rig(&frame, &pose).to_vec();
@@ -859,7 +867,8 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
             draw.scale([1.0, -1.0, -1.0]);
             draw.scale([PLAYER_SCALE as f32; 3]);
             draw.translate([0.0, -1.501, 0.0]);
-            held_in_hand(draw, &pose, mv, t, w, &stack, m.id);
+            let drop = seen.mv.drop;
+            held_in_hand(draw, &pose, &|s| player_pose(mv_id, s, drop), mv, t, w, &seen.mv.held, seen.mv.blade, &stack, m.id);
         }
     }
     draw.pop();
@@ -867,8 +876,12 @@ pub fn player_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
 }
 
 /// The held item at the bent right hand of `pose` (model frame), as `ItemInHandLayer` holds it,
-/// plus the elbow, a thrust's pitch and a backhand's wrist turn.
-fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, mv: &moves::Move, t: f32, w: f32, stack: &ItemStack, seed: u32) {
+/// plus the elbow, the move's tilt (`pmoves::item_turn`), a sword's turn to lead with its edge
+/// (`anim::edge_roll`, from `pose_at`, the move's pose at any tick) and an axe's backhand wrist
+/// turn.
+#[allow(clippy::too_many_arguments)]
+fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, pose_at: &dyn Fn(f32) -> Pose, mv: &moves::Move, t: f32, w: f32, item: &str, blade: f32, stack: &ItemStack, seed: u32) {
+    use super::pmoves;
     let sh = anim::shoulder(pose, true, 0.0);
     let rot = anim::arm_rotation(pose, true, 0.0);
     draw.push();
@@ -879,18 +892,43 @@ fn held_in_hand(draw: &mut dyn BlockEntityDrawContext, pose: &Pose, mv: &moves::
     let elbow = (anim::ELBOW / 16.0) as f32;
     draw.rotate_about([1.0, 0.0, 0.0], pose.right.elbow.to_degrees(), [0.0, elbow, 0.0]);
     let grip = [anim::GRIP[0] as f32 / 16.0, anim::GRIP[1] as f32 / 16.0, anim::GRIP[2] as f32 / 16.0];
-    if mv.item_pitch != 0.0 {
-        draw.rotate_about([1.0, 0.0, 0.0], (mv.item_pitch * w).to_degrees(), grip);
+    let turn = pmoves::item_turn(mv, item) * w;
+    // The edge's turn about the blade, as the blade will point (applied outside the tilt).
+    if pmoves::edged(item) && blade > 0.0 {
+        let tilt = anim::HELD_TILT + f64::from(turn);
+        let roll = anim::edge_roll(pose_at, t, f64::from(blade), tilt);
+        if roll != 0.0 {
+            let d = anim::blade_dir(tilt);
+            draw.rotate_about([d[0] as f32, d[1] as f32, d[2] as f32], (roll as f32).to_degrees(), grip);
+        }
     }
-    let turn = mv.wrist_turn(t) * w;
-    if turn > 0.0 {
-        draw.rotate_about([0.0, 0.0, 1.0], 180.0 * turn, grip);
+    if turn != 0.0 {
+        draw.rotate_about([1.0, 0.0, 0.0], turn.to_degrees(), grip);
+    }
+    let wrist = mv.wrist_turn(t) * w;
+    if wrist > 0.0 {
+        draw.rotate_about([0.0, 0.0, 1.0], 180.0 * wrist, grip);
     }
     draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
     draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
     draw.translate([1.0 / 16.0, 0.125, -0.625]);
     draw.item(stack, ItemDisplayContext::ThirdPersonRightHand, None, seed as i32);
     draw.pop();
+}
+
+/// A player's move pose at tick `s`, blended in from (and out to) standing.
+fn player_pose(mv_id: MoveId, s: f32, drop: f32) -> Pose {
+    use super::pmoves;
+    let mv = moves::get(mv_id);
+    let w = match mv_id {
+        MoveId::PRoll => 1.0,
+        MoveId::PGuard => {
+            let k = (s / pmoves::GUARD_HOLD).clamp(0.0, 1.0);
+            k * k * (3.0 - 2.0 * k)
+        }
+        _ => anim::blend_weight(s, mv.length()),
+    };
+    moves::lerp_pose(&pmoves::STAND, &mv.aimed_at(s, drop), w)
 }
 
 /// First person (`render_hand`): while the local player is making a move, its arms and weapon
@@ -951,7 +989,8 @@ pub fn hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEvent<'_, '_>) -> 
     }
     if !seen.mv.held.is_empty() && !look.missing(Region::RightForearm) && !look.missing(Region::RightUpperArm) {
         if let Some(stack) = Identifier::parse(&seen.mv.held).ok().and_then(|i| host.item_key(&i)).map(ItemStack::of) {
-            held_in_hand(draw, &pose, mv, t, w, &stack, id);
+            let drop = seen.mv.drop;
+            held_in_hand(draw, &pose, &|s| player_pose(mv_id, s, drop), mv, t, w, &seen.mv.held, seen.mv.blade, &stack, id);
         }
     }
     draw.pop();

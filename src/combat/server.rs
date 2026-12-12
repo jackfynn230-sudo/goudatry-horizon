@@ -1012,7 +1012,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                 a.blade = Some(sn.blade);
                 a.sharp = sn.sharp;
             }
-            let reach = Reach { blade: f64::from(a.blade.unwrap_or(0.0)), along: mv.item_pitch != 0.0 && a.blade.unwrap_or(0.0) > 0.0 };
+            let reach = Reach::new(f64::from(a.blade.unwrap_or(0.0)), mv.item_pitch != 0.0 && a.blade.unwrap_or(0.0) > 0.0);
             let t1 = a.t(now);
             let t0 = a.t(now - 1).max(0.0);
             // Through most of the wind-up it keeps turning to its target; then it commits.
