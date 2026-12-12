@@ -122,11 +122,16 @@ impl Frame {
     }
 
     /// The region a world segment `a -> b` first enters.
-    pub fn raycast(&self, a: V3, b: V3) -> Option<Region> {
+    /// The nearest region the segment `a`..`b` crosses; `missing` (a region bitmask) can't be
+    /// hit and doesn't block.
+    pub fn raycast(&self, a: V3, b: V3, missing: u16) -> Option<Region> {
         let o = self.to_local(a);
         let d = sub(self.to_local(b), o);
         let mut best: Option<(f64, Region)> = None;
         for vol in &NEUTRAL {
+            if missing & (1 << vol.region.idx()) != 0 {
+                continue;
+            }
             let (lo, hi) = self.local_box(vol);
             if let Some(t) = ray_box(o, d, lo, hi) {
                 if best.is_none_or(|(bt, _)| t < bt) {

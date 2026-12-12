@@ -50,6 +50,8 @@ fn encode(b: &Body) -> Result<Compound, AttachmentError> {
     c.insert("last".into(), Tag::String(b.last_hit.as_str().into()));
     c.insert("integ".into(), Tag::IntArray(integ));
     c.insert("wound".into(), Tag::IntArray(wounds));
+    c.insert("sever".into(), Tag::LongArray(b.severed.iter().map(|&t| t as i64).collect()));
+    c.insert("beheaded".into(), Tag::Byte(i8::from(b.beheaded)));
     Ok(c)
 }
 
@@ -81,6 +83,15 @@ fn decode(c: &Compound) -> Result<Body, AttachmentError> {
     for (i, r) in b.regions.iter_mut().enumerate() {
         r.integrity = integ.get(i).copied().map(ffrom).unwrap_or(1.0).clamp(0.0, 1.0);
     }
+    if let Some(Tag::LongArray(sev)) = c.get(&"sever".into()) {
+        for (i, t) in sev.iter().take(10).enumerate() {
+            // Head and torso are never cut off.
+            if i >= 2 {
+                b.severed[i] = *t as u64;
+            }
+        }
+    }
+    b.beheaded = matches!(c.get(&"beheaded".into()), Some(Tag::Byte(1)));
     let w = arr("wound").unwrap_or_default();
     let mut at = 0usize;
     let mut next = || {

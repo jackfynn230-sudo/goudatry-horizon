@@ -70,6 +70,63 @@ impl Region {
     pub fn is_leg(self) -> bool {
         matches!(self, Region::LeftThigh | Region::LeftShin | Region::RightThigh | Region::RightShin)
     }
+    pub fn is_left(self) -> bool {
+        matches!(self, Region::LeftUpperArm | Region::LeftForearm | Region::LeftThigh | Region::LeftShin)
+    }
+    /// The part an upper sever takes with it (upper arm -> forearm, thigh -> shin).
+    pub fn downstream(self) -> Option<Region> {
+        match self {
+            Region::LeftUpperArm => Some(Region::LeftForearm),
+            Region::RightUpperArm => Some(Region::RightForearm),
+            Region::LeftThigh => Some(Region::LeftShin),
+            Region::RightThigh => Some(Region::RightShin),
+            _ => None,
+        }
+    }
+    /// The part a lower region hangs from.
+    pub fn upstream(self) -> Option<Region> {
+        match self {
+            Region::LeftForearm => Some(Region::LeftUpperArm),
+            Region::RightForearm => Some(Region::RightUpperArm),
+            Region::LeftShin => Some(Region::LeftThigh),
+            Region::RightShin => Some(Region::RightThigh),
+            _ => None,
+        }
+    }
+    /// The save name (`LEFT_UPPER_ARM`), as the Java's enum names it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Region::Head => "HEAD",
+            Region::Torso => "TORSO",
+            Region::LeftUpperArm => "LEFT_UPPER_ARM",
+            Region::LeftForearm => "LEFT_FOREARM",
+            Region::RightUpperArm => "RIGHT_UPPER_ARM",
+            Region::RightForearm => "RIGHT_FOREARM",
+            Region::LeftThigh => "LEFT_THIGH",
+            Region::LeftShin => "LEFT_SHIN",
+            Region::RightThigh => "RIGHT_THIGH",
+            Region::RightShin => "RIGHT_SHIN",
+        }
+    }
+    pub fn from_key(key: &str) -> Option<Region> {
+        REGIONS.into_iter().find(|r| r.key() == key)
+    }
+    /// Blood volume lost with this part (`BloodService` part loss).
+    pub fn blood_dump(self) -> f32 {
+        match self {
+            Region::LeftUpperArm | Region::RightUpperArm => 0.05,
+            Region::LeftForearm | Region::RightForearm => 0.035,
+            Region::LeftThigh | Region::RightThigh => 0.09,
+            Region::LeftShin | Region::RightShin => 0.05,
+            Region::Head => 0.08,
+            Region::Torso => 0.3,
+        }
+    }
+}
+
+/// The ten-region bitmask of a set of regions.
+pub fn bit(r: Region) -> u16 {
+    1 << r.idx()
 }
 
 /// How a hit lands on tissue (`InjuryDamageRules.impact`).
@@ -202,6 +259,11 @@ pub struct Body {
     /// Game tick before which no new faint can happen.
     pub faint_ready: i64,
     pub last_hit: String,
+    /// Per region, the sever token of the assembly it went with; 0 = attached. An upper sever
+    /// writes its token into the part below too, so a whole arm is one assembly.
+    pub severed: [u64; 10],
+    /// Beheaded this life (the corpse shows no head). Never true while alive.
+    pub beheaded: bool,
 }
 
 impl Default for Body {
@@ -250,7 +312,93 @@ impl Body {
             blood: 1.0,
             faint_ready: 0,
             last_hit: String::new(),
+            severed: [0; 10],
+            beheaded: false,
         }
+    }
+
+    // ---- amputation --------------------------------------------------------------------------
+
+    pub fn missing(&self, region: Region) -> bool {
+        self.severed[region.idx()] != 0
+    }
+    pub fn missing_mask(&self) -> u16 {
+        REGIONS.iter().filter(|&&r| self.missing(r)).fold(0, |m, &r| m | bit(r))
+    }
+    /// The assembly roots: missing regions whose upstream part is attached or went separately.
+    /// Only a root shows a stump and bleeds as one.
+    pub fn is_stump_root(&self, r: Region) -> bool {
+        self.missing(r) && r.upstream().is_none_or(|u| self.severed[u.idx()] != self.severed[r.idx()] && !self.missing(u))
+    }
+    /// Roots whose stump is open (not bandaged).
+    pub fn open_stump_mask(&self) -> u16 {
+        REGIONS
+            .iter()
+            .filter(|&&r| self.is_stump_root(r) && !self.r(r).wound.bandaged)
+            .fold(0, |m, &r| m | bit(r))
+    }
+    pub fn stump_mask(&self) -> u16 {
+        REGIONS.iter().filter(|&&r| self.is_stump_root(r)).fold(0, |m, &r| m | bit(r))
+    }
+
+    /// Cut `root` off with assembly `token` (`BodyState.sever`): it and its downstream part (if
+    /// still attached) go to 0 with an open, bleeding wound, and the lost blood is dumped.
+    /// Returns the regions newly missing.
+    pub fn sever(&mut self, root: Region, token: u64) -> Vec<Region> {
+        let mut lost = Vec::new();
+        if !root.is_limb() || token == 0 || self.missing(root) {
+            return lost;
+        }
+        for r in std::iter::once(root).chain(root.downstream()) {
+            if self.missing(r) {
+                continue;
+            }
+            self.severed[r.idx()] = token;
+            self.broken &= !bit(r);
+            let rs = self.rm(r);
+            rs.integrity = 0.0;
+            rs.wound = Wound { severity: 1.0, bleed_seconds: 120.0, open: true, ..Wound::default() };
+            self.blood = (self.blood - r.blood_dump()).max(0.0);
+            lost.push(r);
+        }
+        self.touch();
+        lost
+    }
+
+    /// Put an assembly back (surgery, Phase 5): every region with `token` returns at 35%.
+    #[allow(dead_code)]
+    pub fn reattach(&mut self, token: u64) -> bool {
+        let mut any = false;
+        for i in 0..10 {
+            if token != 0 && self.severed[i] == token {
+                self.severed[i] = 0;
+                self.regions[i] = RegionState { integrity: 0.35, wound: Wound::default() };
+                any = true;
+            }
+        }
+        if any {
+            self.refresh_broken();
+            self.touch();
+        }
+        any
+    }
+
+    /// HP/s the open stumps lose, 0.7 per undressed assembly, at most 2. This one can kill.
+    pub fn stump_bleed_rate(&self) -> f32 {
+        let mut tokens: Vec<u64> = REGIONS
+            .iter()
+            .filter(|&&r| self.missing(r) && !self.r(r).wound.bandaged)
+            .map(|&r| self.severed[r.idx()])
+            .collect();
+        tokens.sort_unstable();
+        tokens.dedup();
+        (0.7 * tokens.len() as f32).min(2.0)
+    }
+
+    /// The head is gone (a fatal blow).
+    pub fn behead(&mut self) {
+        self.rm(Region::Head).integrity = 0.0;
+        self.touch();
     }
 
     pub fn r(&self, region: Region) -> &RegionState {
@@ -286,7 +434,9 @@ impl Body {
             }
             let bit = 1u16 << r.idx();
             let i = self.integrity(r);
-            if i <= 0.0 {
+            if self.missing(r) {
+                self.broken &= !bit;
+            } else if i <= 0.0 {
                 self.broken |= bit;
             } else if i >= BROKEN_CLEAR {
                 self.broken &= !bit;
@@ -314,7 +464,29 @@ impl Body {
         } else {
             (Region::RightThigh, Region::RightShin)
         };
-        !self.disabled(thigh) && !self.disabled(shin)
+        !self.missing(thigh) && !self.disabled(thigh) && !self.disabled(shin)
+    }
+    /// Both thighs are gone: the player sits on the ground.
+    pub fn legless(&self) -> bool {
+        self.missing(Region::LeftThigh) && self.missing(Region::RightThigh)
+    }
+    /// How far the body drops below standing: legless sit 0.75, kneeling on stumps 0.375,
+    /// kneeling on folded destroyed shins 0.2116 (`InjuryStance`). Blocks, at scale 1.
+    pub fn stance_drop(&self) -> f64 {
+        if self.legless() {
+            return 0.75;
+        }
+        let stands = |thigh: Region, shin: Region| {
+            !self.missing(thigh) && !self.missing(shin) && !(self.is_broken(shin) && self.support(shin) <= 0.001)
+        };
+        if stands(Region::LeftThigh, Region::LeftShin) || stands(Region::RightThigh, Region::RightShin) {
+            return 0.0;
+        }
+        if self.missing(Region::LeftShin) && self.missing(Region::RightShin) {
+            0.375
+        } else {
+            0.375 - 0.375 * 1.12f64.cos()
+        }
     }
     pub fn hand_available(&self, left: bool) -> bool {
         let (upper, fore) = if left {
@@ -322,7 +494,7 @@ impl Body {
         } else {
             (Region::RightUpperArm, Region::RightForearm)
         };
-        !self.disabled(upper) && !self.disabled(fore)
+        !self.missing(fore) && !self.disabled(upper) && !self.disabled(fore)
     }
 
     // ---- damage ----------------------------------------------------------------------------
@@ -471,6 +643,9 @@ impl Body {
 
     /// Raise one region's integrity and shrink its wound in proportion (`healTissue`).
     fn heal_region(&mut self, r: Region, add: f32) -> f32 {
+        if self.missing(r) {
+            return 0.0;
+        }
         let rs = self.rm(r);
         let before = rs.integrity;
         if before >= 1.0 || add <= 0.0 {
@@ -526,12 +701,23 @@ impl Body {
                 self.drain_vitals(amount, floor);
             }
         }
+        // Open stumps bleed on top, and that can kill (`stumpBleedingRate`).
+        let stump = self.stump_bleed_rate();
+        if stump > 0.0 && !invulnerable {
+            self.drain_vitals(stump / max_hp.max(1.0), 0.0);
+        }
         for i in 0..10 {
             let r = REGIONS[i];
             let structural = self.is_broken(r) && self.integrity(r) < BROKEN_CLEAR;
+            let missing = self.severed[i] != 0;
             let w = &mut self.regions[i].wound;
-            w.recovery_seconds = (w.recovery_seconds - 1.0).max(0.0);
             w.bleed_seconds = (w.bleed_seconds - 1.0).max(0.0);
+            if missing {
+                // A stump keeps its dressing: the Java let it decay off after ~100 s and then
+                // could never dress it again (JAVA_PHASE2_SPEC 12.5).
+                continue;
+            }
+            w.recovery_seconds = (w.recovery_seconds - 1.0).max(0.0);
             if w.marks.is_empty() {
                 w.severity = (w.severity - if w.bandaged { 0.01 } else { 0.002 }).max(0.0);
             }
@@ -570,7 +756,7 @@ impl Body {
         if invulnerable {
             self.blood = 1.0;
         } else {
-            let bleeding = self.bleed_rate();
+            let bleeding = self.bleed_rate() + self.stump_bleed_rate();
             if bleeding > 0.0 {
                 self.blood -= bleeding / max_hp.max(1.0) * 0.6;
             } else if self.blood < 1.0 {
@@ -614,6 +800,14 @@ impl Body {
             }
             let rs = self.r(r);
             let w = &rs.wound;
+            if self.missing(r) {
+                if r.is_leg() {
+                    leg += 0.15;
+                } else {
+                    arm += 0.15;
+                }
+                continue;
+            }
             if self.is_broken(r) {
                 let weakness = 1.0 - self.support(r);
                 if r.is_leg() {
@@ -671,7 +865,14 @@ impl Body {
 
     /// The region a bandage would dress: highest `bleed_seconds + severity`.
     pub fn bandage_target(&self) -> Option<Region> {
-        best(REGIONS.iter().copied().filter(|&r| self.r(r).wound.can_dress()), |r| {
+        let dressable = |r: Region| {
+            let w = &self.r(r).wound;
+            if self.missing(r) { !w.bandaged } else { w.can_dress() }
+        };
+        best(REGIONS.iter().copied().filter(|&r| dressable(r)), |r| {
+            if self.missing(r) {
+                return 100.0;
+            }
             let w = &self.r(r).wound;
             w.bleed_seconds + w.severity
         })
@@ -680,17 +881,24 @@ impl Body {
         best(
             REGIONS.iter().copied().filter(|&r| {
                 let w = &self.r(r).wound;
-                r.is_limb() && !w.splinted && (self.is_broken(r) || w.fractured)
+                r.is_limb() && !self.missing(r) && !w.splinted && (self.is_broken(r) || w.fractured)
             }),
             |r| 1.0 + self.r(r).wound.severity,
         )
     }
+    /// Dress `r`; a stump dresses its whole assembly.
     pub fn bandage(&mut self, r: Region) {
-        let w = &mut self.rm(r).wound;
-        w.bleed_seconds = 0.0;
-        w.bandaged = true;
-        for m in &mut w.marks {
-            m.bleeding = false;
+        let token = self.severed[r.idx()];
+        for i in 0..10 {
+            if i != r.idx() && (token == 0 || self.severed[i] != token) {
+                continue;
+            }
+            let w = &mut self.regions[i].wound;
+            w.bleed_seconds = 0.0;
+            w.bandaged = true;
+            for m in &mut w.marks {
+                m.bleeding = false;
+            }
         }
         self.touch();
     }

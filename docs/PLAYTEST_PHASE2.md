@@ -1,0 +1,66 @@
+# Play-test checklist: injury Phase 2 (amputation)
+
+Play **GTmod** in the Horizon launcher (`native-11cd443-bf01e76e179a`) in a **Survival** world
+with cheats on. If it crashes, send the newest file in
+`C:\Users\jackf\AppData\Roaming\horizon\instances\gtmod\crash-reports\` and `logs\latest.log`.
+
+## 1. Test amputation by command
+
+- [ ] `/injury sever right_hand`. You hear the sever sound, chat says "Test amputation: Right
+      forearm / hand…", and the BODY panel shows the right forearm dark grey with a red **!**.
+- [ ] **Third person (F5):**
+  - [ ] the right arm ends halfway, in your own skin;
+  - [ ] the cut end shows red flesh and a bone, and blood pulses from it;
+  - [ ] nothing is drawn in that hand.
+- [ ] **First person:**
+  - [ ] the empty right hand is a short stump;
+  - [ ] holding an item in that hand draws nothing;
+  - [ ] right-clicking with it does nothing.
+- [ ] Bandage it. The **!** goes away, the stump end turns to gauze and the pulsing stops.
+- [ ] `/injury sever right_arm` while the forearm is already gone says it's already missing.
+      `/injury reset`, then `/injury sever right_arm`: the whole arm is gone and there is an
+      opening at the shoulder. Your chestplate is hidden.
+- [ ] `/injury sever left_foot`: the left leg ends at the knee and your boots are hidden. You now
+      kneel lower, and your view drops a little.
+- [ ] `/injury sever left_leg` and `/injury sever right_leg`: legless. Your view sits low, you
+      fit under 1-block gaps, and the body is drawn sitting low.
+      **(This is the riskiest bit: tell me if the body vanishes or looks wrong.)**
+- [ ] Left undressed, a stump keeps draining VITAL and can kill you. Bandaging stops that.
+- [ ] `/injury reset` restores every limb.
+
+## 2. Real amputations
+
+- [ ] **Sharp cut.** Get an arm low (to about 20%), then take a heavy sword or axe hit (a
+      netherite axe from a second player, or `/effect` Strength on a vindicator). Sometimes the
+      limb comes off:
+  - [ ] chat says "Left upper arm severed. Bandage the stump; recover the limb for surgery.";
+  - [ ] a severed limb flies off the joint, with a blood spray and drips behind it.
+- [ ] **Blunt crush.** A big fall (about 30+ blocks) can crush a leg off: "crushed off", with a
+      crunch sound. Sometimes both legs go.
+- [ ] **On the ground:**
+  - [ ] the limb lies there and walking over it does **not** pick it up;
+  - [ ] looking at it shows "Right click: pick up …" under the crosshair, and right-click puts it
+        in your inventory.
+- [ ] **Decay.** In the inventory it starts flesh-coloured, then over about 12 minutes goes pale,
+      grey and then dead. Right-click with it does nothing yet.
+- [ ] **Persistence.** Leave a limb on the ground, walk far away and come back: it's still there.
+      Die and respawn: about 10 minutes later the old limb disappears.
+
+## 3. Beheading
+
+- [ ] `/injury behead`. You die with your head gone; the body on the ground is headless with a
+      neck stump; a player head in your skin named "<you>'s severed head" drops.
+- [ ] Hold a **Totem of Undying** and run `/injury behead` again: the totem saves you and your
+      head stays.
+
+## 4. Multiplayer (second player)
+
+- [ ] When they lose an arm or leg, you see their stump in their skin. If it shows Steve or a
+      plain skin-tone stump instead, tell me.
+- [ ] You see their blood spray and stump pulses, and their armour is hidden on the missing limb.
+- [ ] You can pick up a limb they lost.
+
+## 5. Shaders
+
+- [ ] With a shader pack on, the blood drops and splats still show and are lit and shadowed like
+      blocks, and the stumps draw on the player.

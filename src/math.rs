@@ -23,6 +23,7 @@ pub fn norm(a: V3) -> V3 {
 }
 
 /// xorshift64*: cheap, seedable, good enough for gameplay rolls.
+#[derive(Clone)]
 pub struct Rng(u64);
 
 impl Rng {

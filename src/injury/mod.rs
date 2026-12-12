@@ -1,14 +1,19 @@
-//! The injury system (Phase 1: body core). See docs/PHASE1.md.
+//! The injury system (Phase 1: body core; Phase 2: amputation). See docs/PHASE1.md, docs/PHASE2.md.
 
 pub mod anatomy;
+pub mod blood;
 pub mod body;
 pub mod client;
 pub mod codec;
 pub mod commands;
 pub mod hud_rows;
 pub mod items;
+pub mod limbs;
+pub mod net;
+pub mod render;
 pub mod rules;
 pub mod server;
+pub mod sever;
 
 use body::Body;
 use mod_api::{Hand, HostSide};

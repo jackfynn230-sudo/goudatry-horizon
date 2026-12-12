@@ -7,12 +7,15 @@ mod terrain;
 
 use injury::items::{BANDAGE, SPLINT, Supply};
 use mod_api::{
-    AttackEntityEvent, ClientHost, ClientTickPostEvent, Flow, GuiDraw, Hand, HealthHudEvent,
-    HearsProjectileImpactsEvent, Hooks, HostSide, InteractionResult, Item, ItemsEvent, LeftClickBlockEvent,
-    LevelRandomHost, LivingDamagePreEvent, LivingIncomingDamageEvent, MovementInputEvent, PlayerLoggedInEvent,
-    PlayerLoggedOutEvent, PlayerRespawnedEvent, PlayerTotemEvent, ProjectileImpactEvent, Registrar,
-    RegisterCommandsEvent, RegistrationContext, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent,
-    ServerHost, ServerTickEvent, ServerTickPhase,
+    AttackEntityEvent, ClientHost, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
+    EntitySizeEvent, Flow, GuiDraw, Hand, HealthHudEvent, HearsProjectileImpactsEvent, Hooks, Host, HostSide,
+    InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
+    KeyMappingPreEvent, LeftClickBlockEvent, LevelRandomHost, LivingDamagePreEvent, LivingIncomingDamageEvent,
+    MovementInputEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, PlayerRespawnedEvent, PlayerTotemEvent,
+    ProjectileImpactEvent, RegisterRangeSelectItemModelPropertyEvent, RegisterSelectItemModelPropertyEvent,
+    Registrar, RegisterCommandsEvent, RegistrationContext, RenderArmEvent, RenderHandEvent, RenderPlayerPostEvent,
+    RenderPlayerPreEvent, RenderWornEquipmentEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent,
+    ServerHost, ServerTickEvent, ServerTickPhase, StandaloneModelsEvent, SubmitCustomGeometryEvent,
 };
 
 #[derive(Default)]
@@ -29,6 +32,9 @@ impl Hooks for GoudaTry {
         let mut splint = Item::new(SPLINT, "minecraft:stick");
         splint.max_stack_size = Some(16);
         event.items.push(splint);
+        let mut limb = Item::new(injury::limbs::SEVERED_LIMB, "minecraft:paper");
+        limb.max_stack_size = Some(1);
+        event.items.push(limb);
     }
 
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
@@ -37,6 +43,7 @@ impl Hooks for GoudaTry {
         r.item_part(bandage, Supply::Bandage);
         let splint = r.item_key(SPLINT);
         r.item_part(splint, Supply::Splint);
+        injury::net::register(r);
         terrain::register(r);
     }
 
@@ -88,6 +95,33 @@ impl Hooks for GoudaTry {
         injury::server::fresh_body(event.player);
     }
 
+    fn entity_join_level(&self, _host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
+        if event.kind == "minecraft:item" {
+            injury::limbs::on_entity_join(event.entity);
+        }
+        Flow::Continue
+    }
+
+    fn entity_size(&self, host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
+        if !matches!(event.pose, mod_api::Pose::Standing | mod_api::Pose::Crouching) {
+            return;
+        }
+        let id = event.entity.id();
+        let _ = host;
+        // The server's registry answers on a server (and in single player, where both sides share
+        // this mod's state and the same body); a client of a remote server only knows its own.
+        let size = injury::server::stance_size(id, event.old_size).or_else(|| {
+            let c = injury::client::client();
+            (c.local_entity == Some(id))
+                .then(|| c.body.as_ref().map(|b| b.stance_drop()))
+                .flatten()
+                .and_then(|d| injury::server::stance_box(d, event.old_size))
+        });
+        if let Some(s) = size {
+            *event.size = s;
+        }
+    }
+
     fn player_totem(&self, _host: &mut dyn ServerHost, event: &mut PlayerTotemEvent<'_>) {
         injury::server::on_totem(event.player);
     }
@@ -122,6 +156,76 @@ impl Hooks for GoudaTry {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         injury::client::tick(host);
+        injury::blood::tick(&*host);
+    }
+
+    fn client_resources_reloaded(&self, _host: &mut dyn ClientHost, _event: &mut ClientResourcesReloadedEvent) {
+        injury::blood::resources_reloaded();
+    }
+
+    fn standalone_models(&self, _cx: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
+        event.models.push(injury::blood::DROP_MODEL.into());
+    }
+
+    fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+        injury::blood::submit(host, event);
+    }
+
+    fn key_mapping_pre(&self, host: &mut dyn ClientHost, event: &mut KeyMappingPreEvent<'_>) -> Flow {
+        if event.mapping == "key.use" && injury::client::use_key(host, event.pressed) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    fn render_player_pre(&self, _host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) -> Flow {
+        injury::render::player_pre(event);
+        Flow::Continue
+    }
+
+    fn render_player_post(&self, host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
+        injury::render::player_post(host, event);
+    }
+
+    fn render_worn_equipment(&self, _host: &dyn ClientHost, event: &mut RenderWornEquipmentEvent<'_>) {
+        injury::render::worn_equipment(event);
+    }
+
+    fn render_arm(&self, host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> Flow {
+        injury::render::arm(host, event)
+    }
+
+    fn render_hand(&self, _host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+        injury::render::hand(event)
+    }
+
+    fn register_select_item_model_property(&self, _cx: &RegistrationContext, event: &mut RegisterSelectItemModelPropertyEvent<'_>) {
+        event.properties.push("goudatry:limb_kind".into());
+    }
+
+    fn register_range_select_item_model_property(
+        &self,
+        _cx: &RegistrationContext,
+        event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>,
+    ) {
+        event.properties.push("goudatry:limb_age".into());
+    }
+
+    fn item_model_select_property(&self, _host: &dyn ClientHost, event: &mut ItemModelSelectPropertyEvent<'_>) {
+        if event.property == "goudatry:limb_kind" {
+            *event.value = injury::limbs::limb_data(event.stack).map(|(r, slim, _)| injury::limbs::limb_kind(r, slim).to_string());
+        }
+    }
+
+    fn item_model_range_property(&self, host: &dyn ClientHost, event: &mut ItemModelRangePropertyEvent<'_>) {
+        if event.property == "goudatry:limb_age" {
+            let now = host
+                .local_player()
+                .and_then(|p| p.entity().level(host))
+                .and_then(|l| l.game_time(host))
+                .unwrap_or(0);
+            event.value = injury::limbs::limb_data(event.stack).map_or(0.0, |(_, _, at)| (now - at).max(0) as f32);
+        }
     }
 
     fn health_hud(&self, _host: &mut dyn ClientHost, event: &mut HealthHudEvent<'_>) -> Option<Vec<GuiDraw>> {

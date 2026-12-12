@@ -59,5 +59,31 @@
         "attenuation_distance": 12
       }
     ]
+  },
+  "injury.sever": {
+    "subtitle": "subtitles.goudatry.injury.sever",
+    "sounds": [
+      {
+        "name": "goudatry:injury/sever_1",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "goudatry:injury/sever_2",
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "injury.crush": {
+    "subtitle": "subtitles.goudatry.injury.crush",
+    "sounds": [
+      {
+        "name": "goudatry:injury/crush_1",
+        "attenuation_distance": 20
+      },
+      {
+        "name": "goudatry:injury/crush_2",
+        "attenuation_distance": 20
+      }
+    ]
   }
 }

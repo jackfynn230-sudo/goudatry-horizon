@@ -9,9 +9,12 @@
 //! own damage hooks.
 
 use super::anatomy::{Frame, Posture, posture_of};
-use super::body::{Body, Impairment, Region};
+use super::body::{Body, Impairment, REGIONS, Region};
 use super::codec::BODY;
+use super::limbs::{self, SeverFx};
+use super::net::{self, Appearance, AppearanceSync};
 use super::rules::{self, Profile, WeaponKind};
+use super::sever;
 use crate::math::*;
 use mod_api::{
     ActiveEffect, AttributeModifier, AttributeOperation, EntityRef, EquipmentSlot, GameMode, Hand, Holder, Identifier,
@@ -84,6 +87,11 @@ pub struct Server {
     pub dirty: HashSet<u128>,
     applied: HashMap<u128, Impairment>,
     fx: Vec<Fx>,
+    /// Cuts to make real in the world next tick.
+    pub severs: Vec<SeverFx>,
+    /// Players whose fatal blow took the head, by body epoch: the head drops if they die.
+    pub pending_behead: HashMap<u128, u64>,
+    last_appearance: HashMap<u32, Appearance>,
     rng: Option<Rng>,
     tick: u64,
 }
@@ -161,12 +169,16 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     let direct_living = direct != 0 && s.attackers.contains_key(&direct);
     let profile = rules::profile(dtype, direct_living);
     let incoming = s.incoming.remove(&id);
+    let source_pos = incoming.as_ref().and_then(|i| i.source_pos);
     let projectile = s.projectile_hits.remove(&id);
-    let feet = incoming.as_ref().map(|i| i.victim_feet).unwrap_or(pc.feet);
+    let mut feet = incoming.as_ref().map(|i| i.victim_feet).unwrap_or(pc.feet);
+    let (missing, drop) = s.bodies.get(&pc.uuid).map_or((0, 0.0), |b| (b.missing_mask(), b.stance_drop()));
+    // A legless or kneeling body sits lower than its box's feet.
+    feet[1] -= drop;
 
     let (contact, strategy) = if profile == Profile::Contact {
         let jitter = s.rng().range(-0.18, 0.18);
-        localize(&pc, feet, dtype, direct_living, attacker, projectile, incoming.and_then(|i| i.source_pos), jitter)
+        localize(&pc, feet, missing, dtype, direct_living, attacker, projectile, source_pos, jitter)
     } else {
         (None, "none")
     };
@@ -184,11 +196,55 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     };
 
     let max_hp = pc.max_hp;
+    let mut rng = s.rng().clone();
     let Some(body) = s.bodies.get_mut(&pc.uuid) else { return };
     let shares = rules::shares(profile, dtype, contact, body);
     let before = body.mirror(max_hp);
-    let tissue = body.route(accepted, &shares, max_hp);
+    let mut tissue = body.route(accepted, &shares, max_hp);
+    // The blow's force on each part: its requested share, or what overflowed into it.
+    let mut force = [0.0f32; 10];
+    for &(r, share) in &shares {
+        force[r.idx()] += accepted * share;
+    }
+    for r in REGIONS {
+        if body.missing(r) {
+            force[r.idx()] = 0.0;
+        } else {
+            force[r.idx()] = force[r.idx()].max(tissue[r.idx()]);
+        }
+    }
+    let fall = profile == Profile::LowerLegs;
+    let plan = sever::plan(body, max_hp, &tissue, &force, impact, struck, fall, &mut rng);
+    if fall && !plan.cuts.is_empty() {
+        sever::soak(&mut tissue, body, max_hp, &plan.cuts);
+    }
+    let head_contact = profile == Profile::Head || struck == Some(Region::Head);
+    let head = Region::Head;
+    let beheads = head_contact
+        && sever::behead_chance(head.capacity(max_hp), body.integrity(head), tissue[head.idx()], force[head.idx()], impact)
+            .is_some_and(|p| (rng.f() as f32) < p);
     let outcome = body.injure(&tissue, max_hp, impact, mark, struck, coverage);
+    let mut cuts = Vec::new();
+    for (i, &(root, crushed)) in plan.cuts.iter().enumerate() {
+        let token = rng.next_u64() | 1;
+        if !body.sever(root, token).is_empty() {
+            cuts.push(SeverFx {
+                uuid: pc.uuid,
+                root,
+                token,
+                epoch: body.epoch,
+                crushed,
+                primary: i == 0,
+                drop_item: true,
+                source: source_pos,
+                verb: if crushed { "crushed off" } else { "severed" },
+            });
+        }
+    }
+    if beheads {
+        body.behead();
+    }
+    let epoch = body.epoch;
     let vital = body.vital();
     let after = if vital <= 0.0 { 0.0 } else { body.mirror(max_hp) };
     let vanilla = (before - after).max(0.0).min((pc.health - 1.0).max(0.0));
@@ -204,6 +260,11 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     if vital <= 0.0 {
         s.pending_death.entry(pc.uuid).or_insert(DeathCause { damage_type: dtype.to_string(), direct, causing });
     }
+    if beheads {
+        s.pending_behead.insert(pc.uuid, epoch);
+    }
+    s.severs.extend(cuts);
+    s.rng = Some(rng);
     s.dirty.insert(pc.uuid);
     if outcome.bleeding {
         s.fx.push(Fx::Sound { uuid: pc.uuid, sound: "goudatry:injury.wet_hit", volume: 0.8, pitch: 1.0 });
@@ -224,6 +285,7 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
 fn localize(
     pc: &PlayerInfo,
     feet: V3,
+    missing: u16,
     dtype: &str,
     direct_living: bool,
     attacker: Option<Attacker>,
@@ -235,28 +297,28 @@ fn localize(
         return (None, "unsupported-pose");
     };
     if let Some((a, b)) = projectile {
-        return (frame.raycast(a, b), "projectile-impact");
+        return (frame.raycast(a, b, missing), "projectile-impact");
     }
     if rules::is_projectile(dtype) {
         // No captured impact: trace from where the projectile was toward the body's axis.
         if let Some(src) = source_pos {
             let aim = frame.axis_point((src[1] - feet[1]).clamp(0.1 * pc.size[1], 0.92 * pc.size[1]));
             let dir = norm(sub(aim, src));
-            return (frame.raycast(sub(src, scale(dir, 1.0)), add(aim, scale(dir, 1.0))), "projectile-trace");
+            return (frame.raycast(sub(src, scale(dir, 1.0)), add(aim, scale(dir, 1.0)), missing), "projectile-trace");
         }
         return (None, "projectile-no-trace");
     }
     if direct_living {
         if let Some(a) = attacker {
             if a.is_player {
-                return (frame.raycast(a.eye, add(a.eye, scale(norm(a.look), 8.0))), "player-look-ray");
+                return (frame.raycast(a.eye, add(a.eye, scale(norm(a.look), 8.0)), missing), "player-look-ray");
             }
             // Mob melee estimate: from the attacker's centre to the target's axis at the
             // attacker's height, with a little swing spread.
             let h = (a.centre[1] - feet[1] + jitter).clamp(0.1 * pc.size[1], 0.92 * pc.size[1]);
             let aim = frame.axis_point(h);
             let through = add(aim, sub(aim, a.centre));
-            return (frame.raycast(a.centre, through), "mob-melee-estimate");
+            return (frame.raycast(a.centre, through, missing), "mob-melee-estimate");
         }
     }
     (None, "no-contact")
@@ -284,6 +346,7 @@ struct Snapshot {
     player: PlayerRef,
     info: PlayerInfo,
     food: i32,
+    dimension: String,
 }
 
 fn snapshot(host: &dyn mod_api::Host, player: PlayerRef) -> Option<Snapshot> {
@@ -293,6 +356,7 @@ fn snapshot(host: &dyn mod_api::Host, player: PlayerRef) -> Option<Snapshot> {
     let mode = player.game_mode(host);
     Some(Snapshot {
         player,
+        dimension: player.dimension(host).map(|d| d.to_string()).unwrap_or_default(),
         food: player.food(host).map_or(20, |f| f.level),
         info: PlayerInfo {
             uuid: player.uuid(),
@@ -312,6 +376,9 @@ fn snapshot(host: &dyn mod_api::Host, player: PlayerRef) -> Option<Snapshot> {
 }
 
 pub fn load_body(host: &mut dyn ServerHost, uuid: u128) {
+    if let Some(p) = host.player(uuid) {
+        limbs::remember_skin(&*host, p);
+    }
     let stored = BODY.get_existing(host, Holder::Player(uuid)).ok().flatten();
     let mut s = server();
     let body = match stored {
@@ -333,6 +400,7 @@ pub fn unload_body(host: &mut dyn ServerHost, uuid: u128) {
         s.applied.remove(&uuid);
         s.dirty.remove(&uuid);
         s.pending_death.remove(&uuid);
+        s.pending_behead.remove(&uuid);
         s.bodies.remove(&uuid)
     };
     if let Some(b) = body {
@@ -347,6 +415,7 @@ pub fn fresh_body(uuid: u128) {
     s.dirty.insert(uuid);
     s.applied.remove(&uuid);
     s.pending_death.remove(&uuid);
+    s.pending_behead.remove(&uuid);
 }
 
 pub fn on_totem(uuid: u128) {
@@ -424,8 +493,18 @@ pub fn tick(host: &mut dyn ServerHost) {
             let _ = entity.hurt(host, "minecraft:generic_kill", 1.0e6, None, None);
         }
         let still = host.living(entity).and_then(|l| l.health(&*host)).unwrap_or(0.0);
+        let behead = server().pending_behead.remove(&uuid);
+        if let (Some(epoch), true) = (behead, still <= 0.0) {
+            limbs::drop_head(host, uuid, epoch);
+        }
         let mut s = server();
         s.lethal.remove(&id);
+        if still <= 0.0 && behead.is_some() {
+            if let Some(b) = s.bodies.get_mut(&uuid) {
+                b.beheaded = true;
+            }
+            s.dirty.insert(uuid);
+        }
         if still > 0.0 {
             // A totem (or another mod) kept them alive: the vitals take vanilla's health.
             let max_hp = sn.info.max_hp;
@@ -443,6 +522,9 @@ pub fn tick(host: &mut dyn ServerHost) {
     let mut no_sprint: Vec<EntityRef> = Vec::new();
     let mut syncs: Vec<(u128, Body)> = Vec::new();
     let fx: Vec<Fx>;
+    let severs: Vec<SeverFx>;
+    let mut epochs: HashMap<u128, u64> = HashMap::new();
+    let mut appearance: Option<Vec<(String, Appearance)>> = None;
     {
         let mut guard = server();
         let s = &mut *guard;
@@ -529,6 +611,38 @@ pub fn tick(host: &mut dyn ServerHost) {
             }
         }
         fx = std::mem::take(&mut s.fx);
+        severs = std::mem::take(&mut s.severs);
+        for (&uuid, b) in &s.bodies {
+            epochs.insert(uuid, b.epoch);
+        }
+        // What other clients draw of each player; sent on change and every two seconds.
+        let views: Vec<(String, Appearance)> = snaps
+            .iter()
+            .filter_map(|sn| {
+                let b = s.bodies.get(&sn.info.uuid)?;
+                let (hi, lo) = net::split_uuid(sn.info.uuid);
+                Some((
+                    sn.dimension.clone(),
+                    Appearance {
+                        entity: sn.player.entity().id() as i32,
+                        uuid_hi: hi,
+                        uuid_lo: lo,
+                        missing: b.missing_mask(),
+                        stumps: b.stump_mask(),
+                        open: b.open_stump_mask(),
+                        beheaded: b.beheaded,
+                        drop_milli: (b.stance_drop() * 1000.0).round() as u16,
+                        skin: limbs::skin(sn.info.uuid).hash,
+                    },
+                ))
+            })
+            .collect();
+        let changed = views.len() != s.last_appearance.len()
+            || views.iter().any(|(_, a)| s.last_appearance.get(&(a.entity as u32)) != Some(a));
+        if changed || tick % 40 == 0 {
+            s.last_appearance = views.iter().map(|(_, a)| (a.entity as u32, a.clone())).collect();
+            appearance = Some(views);
+        }
     }
 
     for (entity, hp) in health_writes {
@@ -553,6 +667,75 @@ pub fn tick(host: &mut dyn ServerHost) {
     for f in fx {
         run_fx(host, f);
     }
+    for cut in severs {
+        limbs::run_sever(host, cut);
+    }
+    if let (Some(views), Some(sync)) = (appearance, net::APPEARANCE.get()) {
+        for sn in &snaps {
+            let players: Vec<Appearance> =
+                views.iter().filter(|(d, _)| *d == sn.dimension).map(|(_, a)| a.clone()).collect();
+            let _ = sync.send(host, sn.player, &AppearanceSync { players });
+        }
+    }
+    limbs::tick(host, &epochs);
+}
+
+/// The box a legless or kneeling player has (`entity_size`): width, height, eye height.
+pub fn stance_size(entity: u32, size: [f32; 3]) -> Option<[f32; 3]> {
+    let s = server();
+    let uuid = s.players.get(&entity)?.uuid;
+    let drop = s.bodies.get(&uuid)?.stance_drop();
+    stance_box(drop, size)
+}
+
+/// Shared with the client: the box for a body `drop` blocks below standing.
+pub fn stance_box(drop: f64, size: [f32; 3]) -> Option<[f32; 3]> {
+    if drop <= 0.0 || size[1] < 1.2 {
+        return None;
+    }
+    if drop >= 0.75 {
+        return Some([0.6, 1.0, 0.85]);
+    }
+    let d = drop as f32;
+    Some([size[0], (1.8 - d).min(size[1]), 1.62 - d])
+}
+
+/// Cut `root` off now, without dropping a limb (`/injury sever`).
+pub fn command_sever(uuid: u128, root: Region) -> Result<(), String> {
+    let mut guard = server();
+    let s = &mut *guard;
+    let token = s.rng().next_u64() | 1;
+    let Some(body) = s.bodies.get_mut(&uuid) else { return Err("No body loaded for that player.".into()) };
+    if body.missing(root) {
+        return Err(format!("{} is already missing; use /injury reset to restore.", root.label()));
+    }
+    body.sever(root, token);
+    let epoch = body.epoch;
+    s.severs.push(SeverFx {
+        uuid,
+        root,
+        token,
+        epoch,
+        crushed: false,
+        primary: true,
+        drop_item: false,
+        source: None,
+        verb: "severed",
+    });
+    s.dirty.insert(uuid);
+    Ok(())
+}
+
+/// Take the head off now (`/injury behead`): fatal, through the normal death path.
+pub fn command_behead(uuid: u128) -> Result<(), String> {
+    let mut s = server();
+    let Some(body) = s.bodies.get_mut(&uuid) else { return Err("No body loaded for that player.".into()) };
+    body.behead();
+    let epoch = body.epoch;
+    s.pending_behead.insert(uuid, epoch);
+    s.pending_death.insert(uuid, DeathCause { damage_type: "minecraft:generic".into(), direct: 0, causing: 0 });
+    s.dirty.insert(uuid);
+    Ok(())
 }
 
 const MODIFIERS: [(&str, &str); 5] = [

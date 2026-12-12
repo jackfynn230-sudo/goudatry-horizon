@@ -8,5 +8,8 @@
   "subtitles.goudatry.injury.set_bone": "Bone is set",
   "death.attack.goudatry.bleeding": "%1$s bled out",
   "death.attack.goudatry.bleeding.player": "%1$s bled out while fighting %2$s",
-  "generator.goudatry.wild_overworld": "Wild Overworld"
+  "generator.goudatry.wild_overworld": "Wild Overworld",
+  "item.goudatry.severed_limb": "Severed Limb",
+  "subtitles.goudatry.injury.sever": "Limb is severed",
+  "subtitles.goudatry.injury.crush": "Limb is crushed off"
 }

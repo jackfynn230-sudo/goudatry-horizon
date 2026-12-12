@@ -4,7 +4,10 @@
 use super::body::{Body, FAINT, REGIONS, Region, WOOZY};
 use super::codec::BODY;
 use super::hud_rows::{fill, vanilla_rows};
-use mod_api::{ClientHost, GuiDraw, HealthHudEvent, Holder, Text};
+use super::net::{self, Appearance, CarrierView, Pickup};
+use crate::math::*;
+use mod_api::{AtlasRegion, ClientHost, GuiDraw, HealthHudEvent, Holder, ModelPart, Text};
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 #[derive(Default)]
@@ -13,6 +16,95 @@ pub struct Client {
     pub body: Option<Body>,
     /// The vial's smoothed level.
     shown_blood: Option<f32>,
+    pub local_entity: Option<u32>,
+    /// Every player's look in this dimension, by entity id, from the server.
+    pub appearances: HashMap<u32, Appearance>,
+    /// Severed limbs and heads lying near this player.
+    pub carriers: Vec<CarrierView>,
+    /// The carrier under the crosshair, and its label.
+    pub aimed: Option<(u32, String)>,
+    /// Which atlas sprite a player's skin turned out to be, keyed by the region it was checked at.
+    pub skin_cache: HashMap<u32, (AtlasRegion, String)>,
+    /// Stump pieces and vanilla player models, baked once.
+    pub pieces: HashMap<String, ModelPart>,
+    pub vanilla: HashMap<String, ModelPart>,
+}
+
+pub fn on_appearance(players: Vec<Appearance>) {
+    let mut c = client();
+    let before = std::mem::take(&mut c.appearances);
+    for a in players {
+        let id = a.entity as u32;
+        if let Some(old) = before.get(&id) {
+            if old.missing != a.missing || old.open != a.open {
+                super::blood::appearance_changed(id, old, &a);
+            }
+        }
+        c.appearances.insert(id, a);
+    }
+}
+
+pub fn on_carriers(carriers: Vec<CarrierView>) {
+    client().carriers = carriers;
+}
+
+/// The carrier the crosshair is on, within 4.5 blocks, boxes grown by 0.15.
+fn aimed_carrier(host: &dyn ClientHost) -> Option<(u32, String)> {
+    let carriers = client().carriers.clone();
+    if carriers.is_empty() {
+        return None;
+    }
+    let me = host.local_player()?.entity();
+    let eye = me.eye_position(host)?;
+    let [yaw, pitch] = me.rotation(host)?;
+    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+    let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+    let mut best: Option<(f64, u32, String)> = None;
+    for c in carriers {
+        let id = c.entity as u32;
+        let Some(bb) = host.entity(id).and_then(|e| e.bounding_box(host)) else { continue };
+        let centre = scale(add(bb[0], bb[1]), 0.5);
+        // The item entity's box is tiny; the limb lies across a 0.76 x 0.32 footprint.
+        let lo = [centre[0] - 0.53, bb[0][1] - 0.15, centre[2] - 0.53];
+        let hi = [centre[0] + 0.53, bb[0][1] + 0.47, centre[2] + 0.53];
+        if let Some(t) = ray_box(eye, dir, lo, hi) {
+            if t <= 4.5 && best.as_ref().is_none_or(|b| t < b.0) {
+                best = Some((t, id, c.label));
+            }
+        }
+    }
+    best.map(|(_, id, label)| (id, label))
+}
+
+fn ray_box(o: V3, d: V3, lo: V3, hi: V3) -> Option<f64> {
+    let (mut t0, mut t1) = (0.0f64, f64::MAX);
+    for k in 0..3 {
+        if d[k].abs() < 1e-9 {
+            if o[k] < lo[k] || o[k] > hi[k] {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((lo[k] - o[k]) / d[k], (hi[k] - o[k]) / d[k]);
+        t0 = t0.max(a.min(b));
+        t1 = t1.min(a.max(b));
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some(t0)
+}
+
+/// `key.use` on a severed limb picks it up instead of using the held item.
+pub fn use_key(host: &mut dyn ClientHost, pressed: bool) -> bool {
+    if !pressed {
+        return false;
+    }
+    let Some((id, _)) = aimed_carrier(&*host) else { return false };
+    if let Some(sender) = net::PICKUP.get() {
+        let _ = sender.send(host, &Pickup { entity: id as i32 });
+    }
+    true
 }
 
 pub fn client() -> MutexGuard<'static, Client> {
@@ -21,11 +113,21 @@ pub fn client() -> MutexGuard<'static, Client> {
 }
 
 pub fn tick(host: &mut dyn ClientHost) {
-    let body = match host.local_player() {
+    let local = host.local_player();
+    let body = match local {
         Some(p) => BODY.get_existing(host, Holder::Player(p.uuid())).ok().flatten(),
         None => None,
     };
-    client().body = body;
+    let aimed = aimed_carrier(&*host);
+    let mut c = client();
+    c.local_entity = local.map(|p| p.entity().id());
+    if local.is_none() {
+        c.appearances.clear();
+        c.carriers.clear();
+        c.skin_cache.clear();
+    }
+    c.body = body;
+    c.aimed = aimed;
 }
 
 // Panel layout in panel pixels; front-facing, so screen-left is the player's right.
@@ -77,9 +179,12 @@ fn silhouette(body: &Body, x0: i32, y0: i32, out: &mut Vec<GuiDraw>) {
         let (x, y) = (x0 + x, y0 + y);
         let rs = body.r(r);
         out.push(fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF10_151A));
-        out.push(fill(x, y, x + w, y + h, colour(rs.integrity)));
+        let missing = body.missing(r);
+        out.push(fill(x, y, x + w, y + h, if missing { 0xFF36_3B42 } else { colour(rs.integrity) }));
         let wd = &rs.wound;
-        let glyph = if wd.bleed_seconds > 0.0 && !wd.bandaged {
+        let glyph = if missing {
+            (body.open_stump_mask() & super::body::bit(r) != 0).then_some(("!", 0xFFE4_5660))
+        } else if wd.bleed_seconds > 0.0 && !wd.bandaged {
             Some(("!", 0xFF9D_0819))
         } else if wd.fractured || body.is_broken(r) {
             Some(("x", if wd.splinted { 0xFFBC_D3EE } else { 0xFFFF_FFFF }))
@@ -141,6 +246,10 @@ pub fn health_hud(event: &HealthHudEvent<'_>) -> Option<Vec<GuiDraw>> {
     let shown = *shown;
     if shown <= 0.995 || body.blood < 0.995 {
         vial(body.blood, shown, event.inputs.tick, w / 2 + 91 + 26, h - 3, &mut out);
+    }
+    if let Some((_, label)) = &c.aimed {
+        let hint = format!("Right click: pick up {label}");
+        text(&mut out, &hint, (w - width(&hint)) / 2, h / 2 + 10, 0xFFE8_D0C8);
     }
     Some(out)
 }

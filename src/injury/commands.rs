@@ -1,14 +1,30 @@
 //! `/injury diagnostics [player]` and `/injury reset [player]`.
 
-use super::body::{Body, REGIONS};
-use super::server::{fresh_body, server};
+use super::body::{Body, REGIONS, Region};
+use super::server::{command_behead, command_sever, fresh_body, server};
 use mod_api::{Command, CommandArgumentValue, CommandSource, PlayerRef, RunModCommandEvent, ServerHost, Text};
 
 pub fn register(commands: &mut Vec<Command>) {
     commands.push(Command::new("injury diagnostics"));
     commands.push(Command::op("injury diagnostics <player:player>", 2));
     commands.push(Command::op("injury reset [player:player]", 2));
+    for (name, _) in SEVER_PARTS {
+        commands.push(Command::op(&format!("injury sever {name}"), 2));
+    }
+    commands.push(Command::op("injury behead [player:player]", 2));
 }
+
+/// `/injury sever <part>`: the names the Java command takes, self only.
+const SEVER_PARTS: [(&str, Region); 8] = [
+    ("left_arm", Region::LeftUpperArm),
+    ("right_arm", Region::RightUpperArm),
+    ("left_hand", Region::LeftForearm),
+    ("right_hand", Region::RightForearm),
+    ("left_leg", Region::LeftThigh),
+    ("right_leg", Region::RightThigh),
+    ("left_foot", Region::LeftShin),
+    ("right_foot", Region::RightShin),
+];
 
 fn diagnostics(body: &Body, max_hp: f32) -> Vec<String> {
     let mut lines = vec![format!("SERVER body {:016x} rev {} | {}", body.epoch, body.revision, body.last_hit)];
@@ -36,6 +52,11 @@ fn diagnostics(body: &Body, max_hp: f32) -> Vec<String> {
             if w.bandaged { " bandaged" } else { "" },
             if w.concussed { " concussion" } else { "" },
         ));
+        if body.missing(r) {
+            if let Some(last) = lines.last_mut() {
+                last.push_str(&format!(" MISSING token={:016x}", body.severed[r.idx()]));
+            }
+        }
     }
     lines
 }
@@ -74,6 +95,34 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
                 l.set_health(host, max_hp);
             }
             vec!["Body health reset; vital health mirror restored.".into()]
+        }
+        Some("sever") => {
+            if source_player.map(|p| p.uuid()) != Some(uuid) {
+                vec!["Test amputation only works on yourself.".into()]
+            } else {
+                let part = lits.get(2).copied().unwrap_or("");
+                match SEVER_PARTS.iter().find(|(n, _)| *n == part) {
+                    Some(&(_, region)) => match command_sever(uuid, region) {
+                        Ok(()) => Vec::new(),
+                        Err(e) => vec![e],
+                    },
+                    None => vec![format!("Unknown part {part}.")],
+                }
+            }
+        }
+        Some("behead") => {
+            let alive = host.living(target.entity()).and_then(|l| l.health(&*host)).is_some_and(|h| h > 0.0);
+            let vulnerable = matches!(target.game_mode(&*host), Some(mod_api::GameMode::Survival | mod_api::GameMode::Adventure));
+            let msg = if !alive || !vulnerable {
+                "Beheading requires a living, vulnerable player.".to_string()
+            } else {
+                match command_behead(uuid) {
+                    Ok(()) => return true,
+                    Err(e) => e,
+                }
+            };
+            let _ = target.tell(host, Text::literal(msg));
+            return true;
         }
         _ => return false,
     };
