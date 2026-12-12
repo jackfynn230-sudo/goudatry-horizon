@@ -1,6 +1,6 @@
 # Play-test checklist: combat pass 2 (humanoids)
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-0f6813c28934`), in a **Survival** world
+Play **GTmod** in the Horizon launcher (`native-11cd443-e1153cce2c39`), in a **Survival** world
 with cheats on. Arcs and splashes never hit Creative players. Spawn mobs with eggs or `/summon`.
 If the game crashes, send these files:
 - the newest file in `%APPDATA%\horizon\instances\gtmod\crash-reports\`;
@@ -89,6 +89,9 @@ Nether).
 `/summon zombified_piglin`. Hit one to make it angry.
 - [ ] Up close it **slashes** or does a **three-hit combo**; from 2-2.5 blocks it **thrusts**.
 - [ ] Gold arc trails (piglin) or pink ones (zombified piglin) follow the sword.
+- [ ] A zombified piglin holding an **axe** (a brute that zombified): on the wide sideswing back
+  across, the axe **edge leads**. The hand turns the axe over just before it and back after.
+  The brute's reverse sweep does the same.
 - [ ] A zombified piglin sometimes **grabs** you (red flash and bell, pin, bite), like a zombie.
 - [ ] A piglin holding a **crossbow** runs from you instead (see 9).
 - [ ] Piglins stay put during a wind-up and don't keep walking mid-swing (they run on vanilla's

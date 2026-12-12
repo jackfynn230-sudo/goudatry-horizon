@@ -6,8 +6,8 @@ decisions" table. Pass 1 (stamina, roll, guard, poise, lock-on, the zombie famil
 built, the numbers it starts from, and what it leaves for later. The play-test steps are in
 [PLAYTEST_COMBAT2.md](PLAYTEST_COMBAT2.md).
 
-Build: GTmod `native-11cd443-0f6813c28934` (Dec 12). Source commits: `c843c4d` (pass 2),
-`5ac14c8` (grab fix), `8711229` (pass 2b). It compiles and its tests pass. **Nothing in pass 2
+Build: GTmod `native-11cd443-e1153cce2c39` (Dec 12). Source commits: `c843c4d` (pass 2),
+`5ac14c8` (grab fix), `8711229` (pass 2b), `4d1e29a` (backhand wrist turn). It compiles and its tests pass. **Nothing in pass 2
 or 2b has been play-tested yet.**
 
 ## What Jack picked, and what was built
@@ -111,6 +111,12 @@ default of 2); the server falls back to 3 if a mob has none.
 - All effects are world quads in `submit_custom_geometry`: no particles, no sprites, and they draw
   under shader packs. Everything is sent from the server, so it works on dedicated servers.
 
+- **Backhand wrist turn** (Dec 12, after Jack saw a zombified piglin's axe swing backwards on the
+  wide sideswing): `Move::backhand` marks the backhand windows. These are the sword combo's
+  second hit and the axe chop's and combo's reverse sweep. The held item turns 180 degrees about
+  its handle over the 3 ticks before each one and back over the 3 after, so an axe leads with its
+  edge. Forehands are untouched (`the_wrist_turns_over_only_for_backhands`).
+
 ## Known limits and unverified assumptions
 
 - **Strays' and bogged's clothing** uses the layer ids `minecraft:stray#outer` and
@@ -150,7 +156,7 @@ default of 2); the server falls back to 3 if a mob has none.
 
 ## Checks run
 
-- `cargo check` and `cargo test --lib` (toolchain 1.99.1, Dec 6 SDK): **129 passed**, 2 ignored
+- `cargo check` and `cargo test --lib` (toolchain 1.99.1, Dec 6 SDK): **130 passed**, 2 ignored
   (probe printers). Pass 2b added 10: each new family's choices (piglins, zombified piglins,
   vindicators, pillagers, vexes), borrowed movesets reaching their scaled ranges, a pillager
   running straight away, a dash striking what's in its path, a vex's orbit and cruise speed, and
