@@ -2,7 +2,7 @@
 
 This pass draws injuries on living players. The Java reference is
 [JAVA_VISUALS_SPEC.md](JAVA_VISUALS_SPEC.md), which covers the maths, colours and constants with
-file and line references. Built into GTmod as `native-11cd443-981d82b11f53` (Dec 12). Play-test steps are in [PLAYTEST_VISUALS.md](PLAYTEST_VISUALS.md).
+file and line references. Built into GTmod as `native-11cd443-9514d9abef14` (Dec 12). Play-test steps are in [PLAYTEST_VISUALS.md](PLAYTEST_VISUALS.md).
 
 ## Jack's decisions (Dec 11)
 
@@ -93,7 +93,7 @@ Stains wash off:
 - the overlay shell, and a stain shell. The stain shell sits over armour where armour is worn: grow 1.06, or 0.56 for leggings.
 
 **Wrecked limbs** (broken, under 25%, not splinted; the Java used 2%) get:
-- a dithered blood film;
+- a clumped blood film;
 - torn flesh cells;
 - three bone splinters.
 
@@ -138,7 +138,7 @@ Stains stay visible, drawn over the armour.
 | `site.rs` | Faces, sites, part and segment boxes, the Java noise and hashes, and a seeded stream. |
 | `marks.rs` | Mark, scar, generic-wound and dressing layout in 0.5-texel cells, the colour table and rises. |
 | `bodymesh.rs` | Polygon builders, cutting holes and bend lines into baked faces, rim walls, and bending. |
-| `paint.rs` | The overlay canvas: dithering, patches, pallor and the four kinds of blood patch. |
+| `paint.rs` | The overlay canvas: patches, the pale-face tint and eye hollows, and the four kinds of blood patch. |
 | `limp.rs` | The pendulum sim, support and wrecked rules, and quaternion slerp to ZYX angles. |
 | `visuals.rs` | The tick, choosing parts, building geometry (cached per body change), and drawing in third and first person. |
 | `stains.rs` | Server stain rules. |
