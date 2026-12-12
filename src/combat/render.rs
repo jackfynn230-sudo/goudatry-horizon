@@ -240,7 +240,9 @@ fn draw_body(host: &dyn ClientHost, m: &MobRender<'_>, parts: Option<&PosedParts
             let (polys, base) = &model.arms[i];
             let arm = if right { pose.right } else { pose.left };
             let mut polys = polys.clone();
-            bodymesh::bend(&mut polys, anim::ELBOW as f32, arm.elbow * w);
+            // An enderman's arms are long, straight poles: no elbow.
+            let bend = if family == Family::Enderman { 0.0 } else { arm.elbow * w };
+            bodymesh::bend(&mut polys, anim::ELBOW as f32, bend);
             let vp = vanilla(if right { HumanoidPart::RightArm } else { HumanoidPart::LeftArm });
             let pp = arm_pose(&pose, right, *base, vp, w);
             children.push((if right { "right_arm" } else { "left_arm" }.into(), ModelPart::new(polys, Vec::new(), pp)));
@@ -707,6 +709,22 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
                 mesh.ring(p, 0.2 + (r - 0.3) * k * 0.6, 0.08, argb(a * 0.7, 0xFF_E0A0));
                 mesh.cracks(p, r * (0.5 + 0.5 * k), 9, seed, argb(a, QUAKE));
                 mesh.burst(add(p, [0.0, 0.1, 0.0]), 0.6 + 0.5 * k, 14, seed ^ 0x77, argb(a, 0xFF_C890));
+            }
+            // Pass 4: an enderman blinking out or in: a purple flicker, tall as it is.
+            net::FLASH_BLINK => {
+                mesh.burst(p, 0.4 + 0.7 * k, 12, seed, argb(a, 0xC0_60FF));
+                mesh.burst(add(p, [0.0, -0.9, 0.0]), 0.3 + 0.5 * k, 8, seed ^ 0x21, argb(a * 0.8, 0xE0_A0FF));
+                mesh.diamond(p, 0.25 * (1.0 - k) + 0.05, 2.2, age, argb(a, 0xF0_D8FF));
+            }
+            // Pass 4: a shot charging at the muzzle (held there `shots::hold_for`): a glow that
+            // swells, rings closing in on it, and a bright core.
+            net::FLASH_CHARGE => {
+                let k = (age / 14.0).clamp(0.0, 1.0);
+                let a = if k < 0.9 { 1.0 } else { (1.0 - k) * 10.0 };
+                mesh.diamond(p, 0.15 + 0.35 * k, 1.0, age * 2.0, argb(a * 0.9, 0xFF_9A30));
+                mesh.diamond(p, 0.08 + 0.12 * k, 1.0, -age * 3.0, argb(a, 0xFF_F0C0));
+                mesh.ring(p, 0.9 - 0.6 * k, 0.05, argb(a * 0.8, 0xFF_C060));
+                mesh.ring(p, 0.7 - 0.45 * k, 0.04, argb(a * 0.6, 0xFF_E0A0));
             }
             _ => {}
         }

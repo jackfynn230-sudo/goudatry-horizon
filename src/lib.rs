@@ -317,6 +317,7 @@ impl Hooks for GoudaTry {
     fn client_resources_reloaded(&self, _host: &mut dyn ClientHost, _event: &mut ClientResourcesReloadedEvent) {
         injury::blood::resources_reloaded();
         combat::render::reload();
+        combat::beastdraw::reload();
         ragdoll::draw::reload();
     }
 
@@ -357,11 +358,14 @@ impl Hooks for GoudaTry {
         if combat::render::living_pre(host, event) {
             return Flow::Cancel;
         }
+        // Pass 4: a spider, creeper, hoglin or ravager mid-move has its bent parts redrawn.
+        combat::beastdraw::pre(host, event);
         injury::render::living_pre(host, event)
     }
 
     fn render_living_post(&self, host: &dyn ClientHost, event: &mut RenderLivingPostEvent<'_>) {
         combat::render::living_post(host, event);
+        combat::beastdraw::post(host, event);
     }
 
     fn render_player_pre(&self, host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) -> Flow {
