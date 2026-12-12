@@ -8,6 +8,13 @@ If the game crashes, send these files:
 The numbers are in [COMBAT_PASS3.md](COMBAT_PASS3.md), and all of them are tunable. Mining should
 feel exactly as before. Tell me anything about reach, speed, the step in, or how the arms look.
 
+## 00. Re-test after play-test 2
+- [ ] Fast swings (fists, sword) land every hit on one zombie; none are swallowed.
+- [ ] Look up at a mob on a ledge or down at one below: the swing tilts and hits it.
+- [ ] Sword thrust (third hit) goes straight out at shoulder height, not up over it.
+- [ ] Sword, axe, mace, pickaxe: nothing spins in the hand mid-swing.
+- [ ] Clicking at an ordinary pace walks through the full combo (sword: slash, backhand, thrust).
+
 ## 0. Re-test after play-test 1
 - [ ] With the crosshair **on** a zombie, tap and hold both swing (this failed before).
 - [ ] Sword thrusts (the third combo hit, the finisher) point **away** from you.

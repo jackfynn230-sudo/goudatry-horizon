@@ -126,6 +126,31 @@ keep the drowned's pitch.
 - Moving during the recovery ends the swing (`pswing::CANCEL`), so you're free.
 - With the guard up, or once out of a commitment, the drawn legs walk like vanilla's.
 
+## Play-test 2 fixes (Dec 12, `32ee56e`)
+- **No invulnerability frames on mobs.** After any combat blow, a mob is left with 0 hurt-cooldown
+  ticks, so a weapon's swing speed sets how often it hits. Players keep vanilla's frames; their
+  guard and poise already protect them.
+- **Swings follow your look up and down.**
+  - The whole swing tilts about the shoulders toward the view pitch: 0.9 of it, capped at 63°.
+    With a target, it tilts at the target's middle instead (`Frame::aim`, `pmoves::aim_at`).
+  - The tilt applies in the server's hit arcs, the ribbons, the third-person body and the
+    first-person arms.
+  - Soft aim now picks targets up to 3.5 blocks above or below, along the 3D look.
+  - Tested: a weapon's first hit reaches a zombie 1.5 blocks up or down; fists reach 1 block.
+- **Thrusts stay level.** The sword's thrust (combo 3, the finisher stab) uses its own level
+  poses instead of the wither skeleton's rising ones.
+- **Nothing spins in the hand.**
+  - The edge turn (`anim::edge_roll`) is set once per move, from the middle of its blow, and
+    eases in with the swing.
+  - A backhand's wrist turn (the axe's) holds for the whole move.
+  - The mace's backhand flip is gone, since its head is round.
+- **Combos carry on.**
+  - A tap queues the next hit any time after the swing starts.
+  - A tap within 14 ticks (`COMBO_GRACE`) of a light swing ending, or being walked out of,
+    continues the combo instead of restarting it.
+  - Chained hits go straight from one hit into the next (`MobMove::chain`) without easing back
+    through standing.
+
 ## Files
 - `src/combat/pmoves.rs`: the classes, the moves, the start rules and the tuning constants.
 - `src/combat/pswing.rs`: the server's swings, declared in `server.rs` as a child module. It
