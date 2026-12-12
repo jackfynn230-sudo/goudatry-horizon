@@ -323,6 +323,10 @@ pub fn tick(host: &mut dyn ServerHost) {
             ready: d.down.escape.ready,
             mob: d.player.is_none(),
             gear: host.entity(id).map(|e| gear::read(&*host, e)).unwrap_or_default(),
+            variant: match (d.player, host.entity(id)) {
+                (None, Some(e)) => e.kind(&*host).map(|k| variant(&*host, e, &k.id(&*host))).unwrap_or_default(),
+                _ => String::new(),
+            },
         };
         if resend || d.sent.as_ref() != Some(&msg) {
             if let Some(dd) = state().downed.get_mut(&id) {
@@ -377,13 +381,15 @@ pub struct CorpseTag {
     pub yaw: f32,
     /// What it wore (`gear::encode`).
     pub gear: String,
+    /// Its variant (`variant`).
+    pub variant: String,
 }
 
 impl CorpseTag {
     pub fn name(&self) -> String {
         format!(
-            "{CORPSE_PREFIX}{}|{}|{}|{:.3}|{:.3}|{:.3}|{}|{:.1}|{}",
-            self.kind, self.entity, self.died, self.kick[0], self.kick[1], self.kick[2], self.seed, self.yaw, self.gear
+            "{CORPSE_PREFIX}{}|{}|{}|{:.3}|{:.3}|{:.3}|{}|{:.1}|{}|{}",
+            self.kind, self.entity, self.died, self.kick[0], self.kick[1], self.kick[2], self.seed, self.yaw, self.gear, self.variant
         )
     }
     pub fn parse(name: &str) -> Option<CorpseTag> {
@@ -395,8 +401,45 @@ impl CorpseTag {
         let seed = it.next()?.parse().ok()?;
         let yaw = it.next()?.parse().ok()?;
         let gear = it.next().unwrap_or("").to_string();
-        Some(CorpseTag { kind, entity, died, kick, seed, yaw, gear })
+        let variant = it.next().unwrap_or("").to_string();
+        Some(CorpseTag { kind, entity, died, kick, seed, yaw, gear, variant })
     }
+}
+
+/// A mob's variant, as best the server can tell: no API reads it, so it is guessed from the
+/// biome it lies in, as vanilla picks it where the mob spawns (`*_variant` spawn conditions).
+/// Farm animals are "cold" or "warm" (else temperate), wolves their coat (else pale). Wrong for
+/// one that was bred elsewhere or wandered.
+pub fn variant(host: &dyn Host, e: EntityRef, kind: &str) -> String {
+    let farm = matches!(kind, "minecraft:cow" | "minecraft:pig" | "minecraft:chicken");
+    if !farm && kind != "minecraft:wolf" {
+        return String::new();
+    }
+    let (Some(level), Some(p)) = (e.level(host), e.position(host)) else { return String::new() };
+    let Some(biome) = level.biome_at(host, [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32]) else { return String::new() };
+    let tagged = |tag: &str| level.biome_in_tag(host, &biome, tag) == Some(true);
+    let v = if farm {
+        if tagged("minecraft:spawns_cold_variant_farm_animals") {
+            "cold"
+        } else if tagged("minecraft:spawns_warm_variant_farm_animals") {
+            "warm"
+        } else {
+            ""
+        }
+    } else {
+        match biome.as_str() {
+            "minecraft:snowy_taiga" => "ashen",
+            "minecraft:old_growth_pine_taiga" => "black",
+            "minecraft:old_growth_spruce_taiga" => "chestnut",
+            "minecraft:grove" => "snowy",
+            "minecraft:forest" => "woods",
+            _ if tagged("minecraft:is_jungle") => "rusty",
+            _ if tagged("minecraft:is_savanna") => "spotted",
+            _ if tagged("minecraft:is_badlands") => "striped",
+            _ => "",
+        }
+    };
+    v.to_string()
 }
 
 /// Step the server's ragdoll of each downed player (not while it gets up).
@@ -405,6 +448,8 @@ fn rigs(host: &mut dyn ServerHost) {
         state().downed.iter().filter(|(_, d)| d.player.is_some()).map(|(id, d)| (*id, d.clone())).collect();
     let mut s = state();
     s.rigs.retain(|id, _| bodies.iter().any(|(b, d)| b == id && d.down.rising.is_none()));
+    // Bodies down and corpses push nobody as boxes (as on the clients).
+    let skip: std::collections::HashSet<u32> = s.downed.keys().chain(s.corpses.keys()).copied().collect();
     drop(s);
     for (id, d) in bodies {
         if d.down.rising.is_some() {
@@ -427,6 +472,8 @@ fn rigs(host: &mut dyn ServerHost) {
             let look = super::draw::Look::Player { size: f64::from(crate::injury::render::PLAYER_SCALE) };
             s.rigs.insert(id, client::new_rag(look, feet, yaw, &msg));
         } else if let Some(r) = s.rigs.get_mut(&id) {
+            let pushers = super::push::pushers(&*host, level, r.body.centre(), id, &skip);
+            super::push::push(&mut r.body, &pushers);
             client::follow(r, feet, &world);
         }
     }
@@ -457,7 +504,8 @@ fn corpses(host: &mut dyn ServerHost, now: i64) {
             let mut s = state();
             s.rng.get_or_insert_with(|| Rng::new(now as u64 ^ 0xC0_4F5E)).next_u64() as u32
         };
-        let tag = CorpseTag { kind, entity: id, died: now, kick, seed, yaw, gear: worn };
+        let variant = variant(&*host, e, &kind);
+        let tag = CorpseTag { kind, entity: id, died: now, kick, seed, yaw, gear: worn, variant };
         let mut nbt = Compound::new();
         nbt.insert("CustomName".into(), Tag::String(tag.name().as_str().into()));
         nbt.insert("CustomNameVisible".into(), Tag::Byte(0));
@@ -541,7 +589,7 @@ mod tests {
 
     #[test]
     fn corpse_tags_round_trip() {
-        let t = CorpseTag { kind: "minecraft:zombie".into(), entity: 4711, died: 123_456, kick: [0.25, -0.125, 1.5], seed: 99, yaw: -37.5, gear: "minecraft:iron_helmet,1,-1;,0,-1".into() };
+        let t = CorpseTag { kind: "minecraft:zombie".into(), entity: 4711, died: 123_456, kick: [0.25, -0.125, 1.5], seed: 99, yaw: -37.5, gear: "minecraft:iron_helmet,1,-1;,0,-1".into(), variant: "cold".into() };
         assert_eq!(CorpseTag::parse(&t.name()), Some(t));
         assert_eq!(CorpseTag::parse("goudatry_limb|x"), None);
     }

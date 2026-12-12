@@ -27,15 +27,72 @@ pub enum Look {
     Player { size: f64 },
     /// A humanoid mob: its baked layer, split at its joints.
     Humanoid { layer: &'static str, texture: &'static str, size: f64 },
-    /// Any other mob: its whole model, turned as a rigid box `w` wide and `h` tall.
-    Rigid { layer: &'static str, texture: &'static str, w: f64, h: f64 },
+    /// Any other mob: its whole model, turned as a rigid box `w` wide and `h` tall, with an
+    /// outer layer over it (a sheep's wool).
+    Rigid { layer: &'static str, texture: &'static str, w: f64, h: f64, over: Option<(&'static str, &'static str)> },
+}
+
+/// Every kind with a look (players aside): what goes down and leaves a corpse.
+pub const KINDS: &[&str] = &[
+    "minecraft:zombie",
+    "minecraft:husk",
+    "minecraft:drowned",
+    "minecraft:zombie_villager",
+    "minecraft:skeleton",
+    "minecraft:stray",
+    "minecraft:bogged",
+    "minecraft:wither_skeleton",
+    "minecraft:villager",
+    "minecraft:wandering_trader",
+    "minecraft:pillager",
+    "minecraft:vindicator",
+    "minecraft:evoker",
+    "minecraft:witch",
+    "minecraft:piglin",
+    "minecraft:piglin_brute",
+    "minecraft:zombified_piglin",
+    "minecraft:creeper",
+    "minecraft:spider",
+    "minecraft:cave_spider",
+    "minecraft:enderman",
+    "minecraft:iron_golem",
+    "minecraft:cow",
+    "minecraft:pig",
+    "minecraft:sheep",
+    "minecraft:chicken",
+    "minecraft:wolf",
+];
+
+/// The look of a kind in a variant (`server::variant`: "cold", "warm", a wolf's coat): the
+/// cold and warm farm animals have their own models, the wolves their own coats.
+pub fn look_variant(kind: &str, variant: &str) -> Option<Look> {
+    let base = look(kind)?;
+    let Look::Rigid { w, h, over, .. } = base else { return Some(base) };
+    let r = |layer, texture| Some(Look::Rigid { layer, texture, w, h, over });
+    match (kind, variant) {
+        ("minecraft:cow", "cold") => r("minecraft:cold_cow#main", "entity/cow/cow_cold"),
+        ("minecraft:cow", "warm") => r("minecraft:warm_cow#main", "entity/cow/cow_warm"),
+        ("minecraft:pig", "cold") => r("minecraft:cold_pig#main", "entity/pig/pig_cold"),
+        ("minecraft:pig", "warm") => r("minecraft:pig#main", "entity/pig/pig_warm"),
+        ("minecraft:chicken", "cold") => r("minecraft:cold_chicken#main", "entity/chicken/chicken_cold"),
+        ("minecraft:chicken", "warm") => r("minecraft:chicken#main", "entity/chicken/chicken_warm"),
+        ("minecraft:wolf", "ashen") => r("minecraft:wolf#main", "entity/wolf/wolf_ashen"),
+        ("minecraft:wolf", "black") => r("minecraft:wolf#main", "entity/wolf/wolf_black"),
+        ("minecraft:wolf", "chestnut") => r("minecraft:wolf#main", "entity/wolf/wolf_chestnut"),
+        ("minecraft:wolf", "rusty") => r("minecraft:wolf#main", "entity/wolf/wolf_rusty"),
+        ("minecraft:wolf", "snowy") => r("minecraft:wolf#main", "entity/wolf/wolf_snowy"),
+        ("minecraft:wolf", "spotted") => r("minecraft:wolf#main", "entity/wolf/wolf_spotted"),
+        ("minecraft:wolf", "striped") => r("minecraft:wolf#main", "entity/wolf/wolf_striped"),
+        ("minecraft:wolf", "woods") => r("minecraft:wolf#main", "entity/wolf/wolf_woods"),
+        _ => Some(base),
+    }
 }
 
 /// The look of an entity kind, if it has one.
 pub fn look(kind: &str) -> Option<Look> {
     use Look::*;
     let h = |layer, texture, size| Some(Humanoid { layer, texture, size });
-    let r = |layer, texture, w, h| Some(Rigid { layer, texture, w, h });
+    let r = |layer, texture, w, h| Some(Rigid { layer, texture, w, h, over: None });
     if kind == "minecraft:player" {
         return Some(Player { size: f64::from(injury::render::PLAYER_SCALE) });
     }
@@ -48,11 +105,11 @@ pub fn look(kind: &str) -> Option<Look> {
         "minecraft:bogged" => h("minecraft:bogged#main", "entity/skeleton/bogged", 1.0),
         "minecraft:wither_skeleton" => h("minecraft:wither_skeleton#main", "entity/skeleton/wither_skeleton", 1.2),
         "minecraft:villager" => h("minecraft:villager#main", "entity/villager/villager", 0.9375),
-        "minecraft:wandering_trader" => h("minecraft:wandering_trader#main", "entity/wandering_trader", 0.9375),
+        "minecraft:wandering_trader" => h("minecraft:wandering_trader#main", "entity/wandering_trader/wandering_trader", 0.9375),
         "minecraft:pillager" => h("minecraft:pillager#main", "entity/illager/pillager", 0.9375),
         "minecraft:vindicator" => h("minecraft:vindicator#main", "entity/illager/vindicator", 0.9375),
         "minecraft:evoker" => h("minecraft:evoker#main", "entity/illager/evoker", 0.9375),
-        "minecraft:witch" => h("minecraft:witch#main", "entity/witch", 0.9375),
+        "minecraft:witch" => h("minecraft:witch#main", "entity/witch/witch", 0.9375),
         "minecraft:piglin" => h("minecraft:piglin#main", "entity/piglin/piglin", 1.0),
         "minecraft:piglin_brute" => h("minecraft:piglin_brute#main", "entity/piglin/piglin_brute", 1.0),
         "minecraft:zombified_piglin" => h("minecraft:zombified_piglin#main", "entity/piglin/zombified_piglin", 1.0),
@@ -61,10 +118,17 @@ pub fn look(kind: &str) -> Option<Look> {
         "minecraft:cave_spider" => r("minecraft:cave_spider#main", "entity/spider/cave_spider", 0.7, 0.5),
         "minecraft:enderman" => r("minecraft:enderman#main", "entity/enderman/enderman", 0.6, 2.9),
         "minecraft:iron_golem" => r("minecraft:iron_golem#main", "entity/iron_golem/iron_golem", 1.4, 2.7),
-        "minecraft:cow" => r("minecraft:cow#main", "entity/cow/temperate_cow", 0.9, 1.4),
-        "minecraft:pig" => r("minecraft:pig#main", "entity/pig/temperate_pig", 0.9, 0.9),
-        "minecraft:sheep" => r("minecraft:sheep#main", "entity/sheep/sheep", 0.9, 1.3),
-        "minecraft:chicken" => r("minecraft:chicken#main", "entity/chicken/temperate_chicken", 0.4, 0.7),
+        "minecraft:cow" => r("minecraft:cow#main", "entity/cow/cow_temperate", 0.9, 1.4),
+        "minecraft:pig" => r("minecraft:pig#main", "entity/pig/pig_temperate", 0.9, 0.9),
+        "minecraft:sheep" => Some(Rigid {
+            layer: "minecraft:sheep#main",
+            texture: "entity/sheep/sheep",
+            w: 0.9,
+            h: 1.3,
+            // White, and never shorn: a client can't read either.
+            over: Some(("minecraft:sheep#wool", "entity/sheep/sheep_wool")),
+        }),
+        "minecraft:chicken" => r("minecraft:chicken#main", "entity/chicken/chicken_temperate", 0.4, 0.7),
         "minecraft:wolf" => r("minecraft:wolf#main", "entity/wolf/wolf", 0.6, 0.85),
         _ => None,
     }
@@ -333,13 +397,7 @@ pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
             }
             ok
         }
-        Look::Rigid { layer, texture, .. } => {
-            with_baked(host, layer, true, |b| match b {
-                Baked::Whole(root) => draw_box(draw, root, &rel, texture, tint),
-                Baked::Split(_) => false,
-            })
-            .unwrap_or(false)
-        }
+        Look::Rigid { layer, texture, over, .. } => draw_rigid(host, draw, layer, texture, over, &rel, tint),
     };
     draw.pop();
     if !ok && !matches!(rag.look, Look::Player { .. }) {
@@ -378,11 +436,7 @@ fn draw_corpse(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>, tag: &su
             }
             ok
         }
-        Look::Rigid { layer, texture, .. } => with_baked(host, layer, true, |b| match b {
-            Baked::Whole(root) => draw_box(draw, root, &rel, texture, WHITE),
-            Baked::Split(_) => false,
-        })
-        .unwrap_or(false),
+        Look::Rigid { layer, texture, over, .. } => draw_rigid(host, draw, layer, texture, over, &rel, WHITE),
         Look::Player { .. } => false,
     };
     draw.pop();
@@ -603,6 +657,23 @@ fn draw_rig(draw: &mut dyn BlockEntityDrawContext, s: &Split, j: &[V3], size: f6
     ok
 }
 
+/// A rigid body and its outer layer, if it has one.
+fn draw_rigid(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, layer: &str, texture: &str, over: Option<(&str, &str)>, j: &[V3], tint: u32) -> bool {
+    let ok = with_baked(host, layer, true, |b| match b {
+        Baked::Whole(root) => draw_box(draw, root, j, texture, tint),
+        Baked::Split(_) => false,
+    })
+    .unwrap_or(false);
+    if let (true, Some((layer, texture))) = (ok, over) {
+        with_baked(host, layer, true, |b| {
+            if let Baked::Whole(root) = b {
+                draw_box(draw, root, j, texture, tint);
+            }
+        });
+    }
+    ok
+}
+
 /// A rigid box's model: the whole vanilla model, standing in the box as it stood in its hit box.
 fn draw_box(draw: &mut dyn BlockEntityDrawContext, root: &ModelPart, j: &[V3], texture: &str, tint: u32) -> bool {
     if j.len() < 8 {
@@ -677,5 +748,20 @@ mod tests {
         }
         assert!(matches!(look("minecraft:creeper"), Some(Look::Rigid { .. })));
         assert!(look("minecraft:ender_dragon").is_none());
+        for k in KINDS {
+            assert!(look(k).is_some(), "{k}");
+        }
+    }
+
+    #[test]
+    fn variants_pick_their_own_model_and_coat() {
+        let tex = |k, v| match look_variant(k, v) {
+            Some(Look::Rigid { layer, texture, .. }) => (layer, texture),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(tex("minecraft:cow", "cold"), ("minecraft:cold_cow#main", "entity/cow/cow_cold"));
+        assert_eq!(tex("minecraft:cow", ""), ("minecraft:cow#main", "entity/cow/cow_temperate"));
+        assert_eq!(tex("minecraft:wolf", "black").1, "entity/wolf/wolf_black");
+        assert_eq!(tex("minecraft:wolf", "pale").1, "entity/wolf/wolf");
     }
 }

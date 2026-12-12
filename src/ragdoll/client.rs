@@ -4,6 +4,7 @@
 //! the first-person camera on the ragdoll's head.
 
 use super::draw::{self, Look};
+use super::push;
 use super::knock::GET_UP;
 use super::net::{self, EscapeKey, KnockState};
 use super::rig;
@@ -208,6 +209,16 @@ pub fn tick(host: &mut dyn ClientHost) {
         }
     }
     c.recent.retain(|_, (_, at)| tick - *at < 40);
+    // Who pushes whom: other ragdolls ease apart limb by limb, so their entities (and corpse
+    // shells) don't push as boxes.
+    let skip: HashSet<u32> = ids.iter().copied().chain(c.corpses.keys().copied()).collect();
+    let limbs: Vec<(u32, Vec<(V3, f64)>)> = c
+        .rags
+        .iter()
+        .map(|(id, r)| (*id, r.body.points.iter().map(|p| (p.pos, p.radius)).collect()))
+        .chain(c.corpses.iter().map(|(id, (r, _))| (*id, r.body.points.iter().map(|p| (p.pos, p.radius)).collect())))
+        .collect();
+    let others_of = |me: u32| -> Vec<(V3, f64)> { limbs.iter().filter(|(o, _)| *o != me).flat_map(|(_, ps)| ps.iter().copied()).collect() };
     for id in ids {
         let Some(e) = host.entity(id) else { continue };
         let Some(feet) = e.position(host) else { continue };
@@ -227,19 +238,27 @@ pub fn tick(host: &mut dyn ClientHost) {
             Some(r) => len(sub(feet, r.feet.1)) > 8.0,
         };
         if fresh {
-            let Some(look) = draw::look(&kind) else { continue };
+            let Some(look) = draw::look_variant(&kind, &state.variant) else { continue };
             c.rags.insert(id, new_rag(look, feet, yaw, &state));
             continue;
         }
+        let others = others_of(id);
         let Some(rag) = c.rags.get_mut(&id) else { continue };
+        let pushers = push::pushers(host, world.level, rag.body.centre(), id, &skip);
+        push::push(&mut rag.body, &pushers);
+        push::separate(&mut rag.body, &others);
         follow(rag, feet, &world);
     }
 
     // Death ragdolls: loose, falling where they will, until their shell goes.
     c.corpses.retain(|id, _| host.entity(*id).is_some());
-    for (rag, _) in c.corpses.values_mut() {
+    for (shell, (rag, _)) in c.corpses.iter_mut() {
         rag.prev = rag.body.points.iter().map(|p| p.pos).collect();
         rag.body.anchor = None;
+        // A corpse is kicked about by whoever walks through it.
+        let pushers = push::pushers(host, world.level, rag.body.centre(), *shell, &skip);
+        push::push(&mut rag.body, &pushers);
+        push::separate(&mut rag.body, &others_of(*shell));
         rag.body.step(&world);
     }
 }
@@ -281,7 +300,7 @@ pub fn corpse(shell: u32, tag: &CorpseTag, feet: V3) -> Option<Rag> {
             r
         }
         None => {
-            let look = draw::look(&tag.kind)?;
+            let look = draw::look_variant(&tag.kind, &tag.variant)?;
             let s = KnockState {
                 kick_x: tag.kick[0] as f32,
                 kick_y: tag.kick[1] as f32,

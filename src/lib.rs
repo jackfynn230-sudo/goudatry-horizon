@@ -62,6 +62,12 @@ impl Hooks for GoudaTry {
                 r.entity_part(kind, combat::goal::StaggerGoals);
             }
         }
+        // Everything else that can be knocked down lies still while it is (injury Phase 3).
+        for kind in ragdoll::draw::KINDS {
+            if combat::moves::Family::of(kind).is_none() && !combat::server::HOSTILES.contains(kind) {
+                r.entity_part(kind, combat::goal::DownedGoals);
+            }
+        }
         terrain::register(r);
     }
 

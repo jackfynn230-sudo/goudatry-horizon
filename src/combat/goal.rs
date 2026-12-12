@@ -35,6 +35,16 @@ impl EntityPart for StaggerGoals {
     }
 }
 
+/// Mobs with no fight of ours (a villager, a cow) still lie still when knocked down.
+pub struct DownedGoals;
+
+#[mod_api::horizon_part]
+impl EntityPart for DownedGoals {
+    fn register_goals(&self, goals: &mut GoalRegistrar<'_>) {
+        goals.add_goal(PRIORITY, Downed);
+    }
+}
+
 /// Knocked flat (injury Phase 3): holds every lock, so the mob neither walks, looks, jumps nor
 /// attacks until it gets up.
 pub struct Downed;

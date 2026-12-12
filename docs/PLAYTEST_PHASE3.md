@@ -129,3 +129,18 @@ Knock yourself down, then press F5; or knock down mobs and watch.
   as they swing.
 - [ ] If armour still doesn't show on a ragdoll, run `/injury diagnostics` while down and send
   the **Ragdoll gear** line.
+
+## 10. Pass 3: pushing, variants, lying still
+
+- [ ] **Walk into a ragdoll** (a downed zombie, or a friend who's down): its arms and legs get
+  shoved aside as you walk through, harder the faster you go. It doesn't explode or fly off.
+- [ ] Two bodies knocked down on top of each other ease apart instead of sinking into each other.
+- [ ] Walk through a **corpse**: it gets kicked about.
+- [ ] **Cows, pigs and chickens** now ragdoll (they used to fall over the vanilla way). In a snowy
+  biome they're the cold variant, in a desert or savanna the warm one.
+- [ ] **Wolves** show their biome's coat (black in old pine taiga, spotted in savanna, and so on).
+- [ ] **Sheep** tumble with their wool on.
+- [ ] **Villagers, wandering traders and witches** ragdoll in their own textures (two of these
+  were missing before).
+- [ ] A knocked-down **villager or cow** stays put until it gets up (no sliding off along its
+  path).

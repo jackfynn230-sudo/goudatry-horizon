@@ -27,6 +27,8 @@ pub struct KnockState {
     pub mob: bool,
     /// What it wears and holds (`gear::SLOTS` slots, or none).
     pub gear: Vec<super::gear::Gear>,
+    /// Its variant as best the server can tell (`server::variant`), "" for the default.
+    pub variant: String,
 }
 
 pub const UP: u8 = 0;
