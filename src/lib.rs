@@ -2,6 +2,7 @@
 //! `src/<feature>/`; this file wires the features into Horizon's hooks.
 
 mod combat;
+mod ragdoll;
 mod injury;
 mod math;
 mod terrain;
