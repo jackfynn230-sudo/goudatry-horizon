@@ -1,6 +1,6 @@
 id = "goudatry"
 name = "GoudaTry"
-version = "0.2.0"
+version = "0.3.0"
 description = "GoudaTry for Horizon. Phase 1: the injury body core (regions, routing, fractures, bleeding, body HUD)."
 authors = ["GoudaTry"]
 api = "0.2"
