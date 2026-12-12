@@ -1,6 +1,6 @@
 # Play-test: combat pass 5 (every fighter)
 
-Build: GTmod `native-11cd443-edd916451452`.
+Build: GTmod `native-11cd443-5c895904ceea`.
 
 ## 0. Combat mode (R) is now the on switch
 - [ ] With combat mode **off**, left click is vanilla's: it mines, hits with vanilla's swing and
