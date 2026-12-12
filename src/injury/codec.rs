@@ -1,10 +1,19 @@
 //! The body attachment: saved with the player and synced to everyone who sees them, so other
 //! clients can show their state too. Floats travel as their bit patterns in int arrays.
 
-use super::body::{Body, Mark, MarkKind, RegionState, Wound};
+use super::body::{Body, Mark, MarkKind, REGIONS, RegionState, Scar, Splat, SplatKind, Wound};
+use super::site::{Face, Site};
 use mod_api::{AttachmentCodec, AttachmentError, AttachmentType, Compound, Tag};
 
-const VERSION: i32 = 1;
+/// 2 (Dec 11): marks' sites, seeds and peaks, scars, blood stains (the body visuals pass).
+const VERSION: i32 = 2;
+
+fn site_bits(s: Site) -> i32 {
+    (s.face as i32) << 16 | i32::from(s.u) << 8 | i32::from(s.v)
+}
+fn site_from(v: i32) -> Site {
+    Site { face: Face::from_u8(((v >> 16) & 0xFF) as u8), u: ((v >> 8) & 0xFF) as u8, v: (v & 0xFF) as u8 }
+}
 
 pub static BODY: AttachmentType<Body> = AttachmentType {
     namespace: "goudatry",
@@ -40,8 +49,39 @@ fn encode(b: &Body) -> Result<Compound, AttachmentError> {
             wounds.push(fbits(m.severity));
         }
     }
+    // Version 2's additions, kept apart so version 1 readers' arrays stay as they were.
+    let mut marks2 = Vec::new();
+    let mut scars = Vec::new();
+    let mut vseed = Vec::with_capacity(10);
+    for r in &b.regions {
+        vseed.push(r.wound.visual_seed);
+        for m in &r.wound.marks {
+            marks2.extend([site_bits(m.site), m.seed, fbits(m.peak)]);
+        }
+        scars.push(r.scars.len() as i32);
+        for sc in &r.scars {
+            scars.extend([sc.kind as i32 | site_bits(sc.site) << 4, fbits(sc.severity), fbits(sc.peak), sc.seed]);
+        }
+    }
+    let mut splats = Vec::new();
+    let mut born = Vec::new();
+    for sp in &b.stains.splats {
+        splats.extend([
+            sp.region.idx() as i32 | (sp.kind as i32) << 4 | i32::from(sp.size) << 8,
+            site_bits(sp.site),
+            sp.seed,
+            sp.rgb as i32,
+        ]);
+        born.push(sp.born);
+    }
     let mut c = Compound::new();
     c.insert("v".into(), Tag::Int(VERSION));
+    c.insert("marks2".into(), Tag::IntArray(marks2));
+    c.insert("vseed".into(), Tag::IntArray(vseed));
+    c.insert("scars".into(), Tag::IntArray(scars));
+    c.insert("stain".into(), Tag::IntArray(b.stains.levels.iter().map(|&l| i32::from(l)).collect()));
+    c.insert("splats".into(), Tag::IntArray(splats));
+    c.insert("splat_born".into(), Tag::LongArray(born));
     c.insert("epoch".into(), Tag::Long(b.epoch as i64));
     c.insert("rev".into(), Tag::Int(b.revision as i32));
     c.insert("blood".into(), Tag::Int(fbits(b.blood)));
@@ -105,6 +145,7 @@ fn decode(c: &Compound) -> Result<Body, AttachmentError> {
         };
         let mut wound = Wound {
             severity: ffrom(sev),
+            visual_seed: 0,
             bleed_seconds: ffrom(bleed),
             recovery_seconds: ffrom(rec),
             fractured: flags & 1 != 0,
@@ -116,9 +157,83 @@ fn decode(c: &Compound) -> Result<Body, AttachmentError> {
         };
         for _ in 0..n.clamp(0, 5) {
             let (Some(k), Some(s)) = (next(), next()) else { break };
-            wound.marks.push(Mark { kind: MarkKind::from_u8((k & 0xFF) as u8), bleeding: k & 0x100 != 0, severity: ffrom(s) });
+            let severity = ffrom(s);
+            wound.marks.push(Mark {
+                kind: MarkKind::from_u8((k & 0xFF) as u8),
+                bleeding: k & 0x100 != 0,
+                severity,
+                site: Site::default(),
+                seed: 0,
+                peak: severity,
+            });
         }
-        *r = RegionState { integrity: r.integrity, wound };
+        *r = RegionState { integrity: r.integrity, wound, scars: Vec::new() };
+    }
+    // Version 2. A version 1 body keeps its marks at a seeded spot on the front.
+    let marks2 = arr("marks2").unwrap_or_default();
+    let mut k = 0usize;
+    for (i, r) in b.regions.iter_mut().enumerate() {
+        for (j, m) in r.wound.marks.iter_mut().enumerate() {
+            match (marks2.get(k), marks2.get(k + 1), marks2.get(k + 2)) {
+                (Some(&site), Some(&seed), Some(&peak)) => {
+                    m.site = site_from(site);
+                    m.seed = seed;
+                    m.peak = ffrom(peak).max(m.severity);
+                }
+                _ => {
+                    m.seed = super::site::mark_seed((i * 977 + j * 131) as i32, REGIONS[i]);
+                    m.site = Site::exposed(Face::Front, m.seed);
+                }
+            }
+            k += 3;
+        }
+    }
+    if let Some(vs) = arr("vseed") {
+        for (r, v) in b.regions.iter_mut().zip(vs) {
+            r.wound.visual_seed = v;
+        }
+    }
+    let scars = arr("scars").unwrap_or_default();
+    let mut at = 0usize;
+    for r in b.regions.iter_mut() {
+        let Some(&n) = scars.get(at) else { break };
+        at += 1;
+        for _ in 0..n.clamp(0, 3) {
+            let (Some(&ks), Some(&sev), Some(&peak), Some(&seed)) = (scars.get(at), scars.get(at + 1), scars.get(at + 2), scars.get(at + 3))
+            else {
+                break;
+            };
+            at += 4;
+            r.scars.push(Scar {
+                kind: MarkKind::from_u8((ks & 0xF) as u8),
+                site: site_from(ks >> 4),
+                severity: ffrom(sev),
+                peak: ffrom(peak),
+                seed,
+            });
+        }
+    }
+    if let Some(levels) = arr("stain") {
+        for (l, v) in b.stains.levels.iter_mut().zip(levels) {
+            *l = v.clamp(0, 15) as u8;
+        }
+    }
+    let splats = arr("splats").unwrap_or_default();
+    let born = match c.get(&"splat_born".into()) {
+        Some(Tag::LongArray(v)) => v.clone(),
+        _ => Vec::new(),
+    };
+    for (n, chunk) in splats.chunks_exact(4).enumerate() {
+        let region = REGIONS[(chunk[0] & 0xF).clamp(0, 9) as usize];
+        b.stains.splats.push(Splat {
+            region,
+            kind: SplatKind::from_u8(((chunk[0] >> 4) & 0xF) as u8),
+            size: ((chunk[0] >> 8) & 0xFF).max(1) as u8,
+            site: site_from(chunk[1]),
+            seed: chunk[2],
+            rgb: chunk[3] as u32 & 0xFF_FFFF,
+            born: born.get(n).copied().unwrap_or(0),
+        });
     }
     Ok(b)
 }

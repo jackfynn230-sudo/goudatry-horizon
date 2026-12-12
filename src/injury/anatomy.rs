@@ -5,6 +5,7 @@
 //! 32-pixel model fills a 1.8-block player.
 
 use super::body::Region;
+use super::site::{self, Site};
 use crate::math::*;
 
 struct Vol {
@@ -125,21 +126,34 @@ impl Frame {
     /// The nearest region the segment `a`..`b` crosses; `missing` (a region bitmask) can't be
     /// hit and doesn't block.
     pub fn raycast(&self, a: V3, b: V3, missing: u16) -> Option<Region> {
+        self.raycast_site(a, b, missing).map(|(r, _)| r)
+    }
+
+    /// The same, with where on the region's segment it landed, as a wound site.
+    pub fn raycast_site(&self, a: V3, b: V3, missing: u16) -> Option<(Region, Site)> {
         let o = self.to_local(a);
         let d = sub(self.to_local(b), o);
-        let mut best: Option<(f64, Region)> = None;
+        let mut best: Option<(f64, Region, V3)> = None;
         for vol in &NEUTRAL {
             if missing & (1 << vol.region.idx()) != 0 {
                 continue;
             }
             let (lo, hi) = self.local_box(vol);
             if let Some(t) = ray_box(o, d, lo, hi) {
-                if best.is_none_or(|(bt, _)| t < bt) {
-                    best = Some((t, vol.region));
+                if best.is_none_or(|(bt, _, _)| t < bt) {
+                    let p = add(o, scale(d, t));
+                    let frac = [0, 1, 2].map(|k| ((p[k] - lo[k]) / (hi[k] - lo[k]).max(1e-9)).clamp(0.0, 1.0));
+                    best = Some((t, vol.region, frac));
                 }
             }
         }
-        best.map(|(_, r)| r)
+        best.map(|(_, r, frac)| {
+            // Local x runs to the body's right, y up and z forward; a model part's x runs to its
+            // own left, y down and its front is -z: every axis flips.
+            let (lo, hi) = site::segment_box(r, false);
+            let at = [0, 1, 2].map(|k| hi[k] - frac[k] as f32 * (hi[k] - lo[k]));
+            (r, Site::at((lo, hi), at))
+        })
     }
 }
 

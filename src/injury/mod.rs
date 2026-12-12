@@ -2,6 +2,7 @@
 
 pub mod anatomy;
 pub mod blood;
+pub mod bodymesh;
 pub mod body;
 pub mod client;
 pub mod codec;
@@ -9,11 +10,17 @@ pub mod commands;
 pub mod hud_rows;
 pub mod items;
 pub mod limbs;
+pub mod limp;
+pub mod marks;
 pub mod net;
+pub mod paint;
 pub mod render;
 pub mod rules;
 pub mod server;
 pub mod sever;
+pub mod site;
+pub mod stains;
+pub mod visuals;
 
 use body::Body;
 use mod_api::{Hand, HostSide};

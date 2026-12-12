@@ -104,6 +104,7 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
                 "Limb shells: {shelled}/{limbs} shelled | made {} frogs, {} failed, {} old cleared | drawn {draws} frames here",
                 st.made, st.failed, st.cleared
             ));
+            lines.push(super::visuals::stats());
             lines
         }
         Some("reset") => {

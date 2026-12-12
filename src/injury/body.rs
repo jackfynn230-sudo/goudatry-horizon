@@ -2,6 +2,8 @@
 //! volume, healing and impairment. Pure Rust, no game calls; numbers follow the Java
 //! `BodyState`/`WoundState`/`InjuryDamageRouting`/`BloodService` (see docs/JAVA_PHASE1_SPEC.md).
 
+use super::site::{self, Site};
+
 /// Region order is the save and sync order: never reorder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Region {
@@ -168,6 +170,62 @@ pub struct Mark {
     pub kind: MarkKind,
     pub severity: f32,
     pub bleeding: bool,
+    /// Where on its region's segment it sits.
+    pub site: Site,
+    /// Shapes it, the same on every client.
+    pub seed: i32,
+    /// Its severity when it was last struck; `1 - severity / peak` is how far it has healed.
+    pub peak: f32,
+}
+
+impl Mark {
+    pub fn new(kind: MarkKind, severity: f32, bleeding: bool, site: Site, seed: i32) -> Mark {
+        Mark { kind, severity, bleeding, site, seed, peak: severity }
+    }
+    /// 1..12, as clients see it (`InjuryTrauma.level`); 0 for nothing.
+    pub fn level(&self) -> u8 {
+        quantize(self.severity)
+    }
+    pub fn peak_level(&self) -> u8 {
+        quantize(self.peak).max(self.level())
+    }
+    /// 0 fresh .. 1 healed, on the quantized values.
+    pub fn healed(&self) -> f32 {
+        let (l, p) = (f32::from(self.level()), f32::from(self.peak_level()));
+        if p <= 0.0 { 1.0 } else { (1.0 - l / p).clamp(0.0, 1.0) }
+    }
+}
+
+/// Twelve visible steps (`InjuryTrauma.level`).
+pub fn quantize(severity: f32) -> u8 {
+    if severity <= 0.0 { 0 } else { ((severity * 12.0 - 1e-6).ceil() as i32).clamp(1, 12) as u8 }
+}
+
+/// A healed wound's scar, fading over 20 minutes (`InjuryScars`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Scar {
+    pub kind: MarkKind,
+    pub site: Site,
+    pub severity: f32,
+    pub peak: f32,
+    pub seed: i32,
+}
+
+pub const MAX_SCARS: usize = 3;
+/// Seconds a scar takes to fade away.
+pub const SCAR_SECONDS: f32 = 1200.0;
+
+impl Scar {
+    /// A mark big enough to scar once healed: cuts and punctures from level 5, blasts 6, burns 7.
+    pub fn from_mark(m: &Mark) -> Option<Scar> {
+        let min = match m.kind {
+            MarkKind::Bruise => return None,
+            MarkKind::Slash | MarkKind::Puncture => 5,
+            MarkKind::Blast => 6,
+            MarkKind::Burn => 7,
+        };
+        (m.peak_level() >= min).then(|| Scar { kind: m.kind, site: m.site, severity: m.peak, peak: m.peak, seed: m.seed })
+    }
 }
 
 pub const MAX_MARKS: usize = 5;
@@ -175,6 +233,8 @@ pub const MAX_MARKS: usize = 5;
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Wound {
     pub severity: f32,
+    /// Shapes an open wound with no typed marks (the generic wound); 0 = none yet.
+    pub visual_seed: i32,
     pub bleed_seconds: f32,
     pub fractured: bool,
     pub concussed: bool,
@@ -210,16 +270,25 @@ impl Wound {
                 || (self.severity > 0.0
                     && (self.open || self.marks.is_empty() || self.marks.iter().any(|m| m.kind == MarkKind::Burn))))
     }
+    /// Add a mark (`InjuryTrauma.add`): struck again near a mark of the same kind on the same
+    /// face, that mark grows and is fresh again; else a new mark, the weakest giving way at five.
     fn add_mark(&mut self, mark: Mark) {
-        if let Some(m) = self.marks.iter_mut().find(|m| m.kind == mark.kind) {
-            m.severity = m.severity.max(mark.severity);
+        let near = |m: &Mark| {
+            m.kind == mark.kind
+                && m.site.face == mark.site.face
+                && (i32::from(m.site.u) - i32::from(mark.site.u)).abs() <= 72
+                && (i32::from(m.site.v) - i32::from(mark.site.v)).abs() <= 72
+        };
+        if let Some(m) = self.marks.iter_mut().find(|m| near(m)) {
+            m.severity = (m.severity + mark.severity).min(1.0);
+            m.peak = m.severity;
             m.bleeding |= mark.bleeding;
             return;
         }
         if self.marks.len() < MAX_MARKS {
             self.marks.push(mark);
         } else if let Some(weakest) = self.marks.iter_mut().min_by(|a, b| a.severity.total_cmp(&b.severity)) {
-            if weakest.severity < mark.severity {
+            if mark.severity >= weakest.severity {
                 *weakest = mark;
             }
         }
@@ -231,11 +300,39 @@ pub struct RegionState {
     /// 0..1 of the region's capacity.
     pub integrity: f32,
     pub wound: Wound,
+    /// Healed wounds' scars, fading (at most three).
+    pub scars: Vec<Scar>,
 }
 
 impl Default for RegionState {
     fn default() -> Self {
-        RegionState { integrity: 1.0, wound: Wound::default() }
+        RegionState { integrity: 1.0, wound: Wound::default(), scars: Vec::new() }
+    }
+}
+
+impl RegionState {
+    /// The marks are going away healed: the big ones leave scars, at most three, largest kept.
+    fn scar_marks(&mut self) {
+        for m in &self.wound.marks {
+            let Some(scar) = Scar::from_mark(m) else { continue };
+            self.scars.retain(|s| !(s.kind == scar.kind && s.site == scar.site));
+            self.scars.push(scar);
+        }
+        if self.scars.len() > MAX_SCARS {
+            self.scars.sort_by(|a, b| b.severity.total_cmp(&a.severity));
+            self.scars.truncate(MAX_SCARS);
+        }
+    }
+    /// One second of scar fading; true if any changed.
+    fn fade_scars(&mut self) -> bool {
+        if self.scars.is_empty() {
+            return false;
+        }
+        for s in &mut self.scars {
+            s.severity -= s.peak / SCAR_SECONDS;
+        }
+        self.scars.retain(|s| s.severity > 1e-6);
+        true
     }
 }
 
@@ -264,6 +361,94 @@ pub struct Body {
     pub severed: [u64; 10],
     /// Beheaded this life (the corpse shows no head). Never true while alive.
     pub beheaded: bool,
+    /// Blood on the skin and clothes (`StainState`).
+    pub stains: Stains,
+}
+
+/// A blood patch's shape (`BloodSplat.Kind`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SplatKind {
+    Splash = 0,
+    Run = 1,
+    Spray = 2,
+    Smear = 3,
+}
+
+impl SplatKind {
+    pub fn from_u8(v: u8) -> SplatKind {
+        match v {
+            1 => SplatKind::Run,
+            2 => SplatKind::Spray,
+            3 => SplatKind::Smear,
+            _ => SplatKind::Splash,
+        }
+    }
+}
+
+/// One patch of blood (`BloodSplat`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Splat {
+    pub region: Region,
+    pub site: Site,
+    pub kind: SplatKind,
+    /// 1..255.
+    pub size: u8,
+    pub seed: i32,
+    /// 0xRRGGBB.
+    pub rgb: u32,
+    /// Game time it landed (it dries over two minutes).
+    pub born: i64,
+}
+
+pub const MAX_SPLATS: usize = 40;
+pub const MAX_SPLATS_PER_REGION: usize = 9;
+pub const RED_BLOOD: u32 = 0x9E_0B0B;
+
+/// Blood on a body: how bloody each region is (0..15) and the patches drawn there.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Stains {
+    pub levels: [u8; 10],
+    pub splats: Vec<Splat>,
+}
+
+impl Stains {
+    pub fn add(&mut self, region: Region, amount: u8) {
+        let l = &mut self.levels[region.idx()];
+        *l = (*l + amount).min(15);
+    }
+    pub fn splat(&mut self, splat: Splat) {
+        let r = splat.region;
+        if self.splats.iter().filter(|s| s.region == r).count() >= MAX_SPLATS_PER_REGION {
+            if let Some(k) = self.splats.iter().position(|s| s.region == r) {
+                self.splats.remove(k);
+            }
+        }
+        if self.splats.len() >= MAX_SPLATS {
+            self.splats.remove(0);
+        }
+        self.splats.push(splat);
+    }
+    /// Wash or dry every region by `amount`; a clean region loses its patches. True if any changed.
+    pub fn fade(&mut self, amount: u8) -> bool {
+        let mut changed = false;
+        for (i, l) in self.levels.iter_mut().enumerate() {
+            if *l > 0 {
+                *l = l.saturating_sub(amount);
+                changed = true;
+                if *l == 0 {
+                    self.splats.retain(|s| s.region.idx() != i);
+                }
+            }
+        }
+        changed
+    }
+    pub fn clear_region(&mut self, r: Region) {
+        self.levels[r.idx()] = 0;
+        self.splats.retain(|s| s.region != r);
+    }
+    pub fn any(&self) -> bool {
+        self.levels.iter().any(|&l| l > 0)
+    }
 }
 
 impl Default for Body {
@@ -272,9 +457,19 @@ impl Default for Body {
     }
 }
 
+/// Where a hit landed, for its marks: the contact site on the struck region (if a ray found one)
+/// and the hit's seed, from which each mark's seed and fallback site come.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct HitPlace {
+    pub site: Option<Site>,
+    pub seed: i32,
+}
+
 /// What one hit did, for sounds, messages and the diagnostics line.
 #[derive(Default, Debug)]
 pub struct HitOutcome {
+    /// A sharp hit's cut: where it landed, for the blood it splashes.
+    pub cut_site: Option<(Region, Site, i32)>,
     pub new_fracture: Option<Region>,
     pub new_concussion: bool,
     pub bleeding: bool,
@@ -314,6 +509,7 @@ impl Body {
             last_hit: String::new(),
             severed: [0; 10],
             beheaded: false,
+            stains: Stains::default(),
         }
     }
 
@@ -355,8 +551,10 @@ impl Body {
             }
             self.severed[r.idx()] = token;
             self.broken &= !bit(r);
+            self.stains.clear_region(r);
             let rs = self.rm(r);
             rs.integrity = 0.0;
+            rs.scars.clear();
             rs.wound = Wound { severity: 1.0, bleed_seconds: 120.0, open: true, ..Wound::default() };
             self.blood = (self.blood - r.blood_dump()).max(0.0);
             lost.push(r);
@@ -372,7 +570,7 @@ impl Body {
         for i in 0..10 {
             if token != 0 && self.severed[i] == token {
                 self.severed[i] = 0;
-                self.regions[i] = RegionState { integrity: 0.35, wound: Wound::default() };
+                self.regions[i] = RegionState { integrity: 0.35, ..RegionState::default() };
                 any = true;
             }
         }
@@ -549,6 +747,7 @@ impl Body {
         mark: Option<MarkKind>,
         struck: Option<Region>,
         coverage: f32,
+        hit: HitPlace,
     ) -> HitOutcome {
         let mut out = HitOutcome::default();
         let sharp = impact == Impact::Sharp;
@@ -583,8 +782,19 @@ impl Body {
 
             let w = &mut self.rm(r).wound;
             w.severity = (w.severity + (f * if cut { 0.8 } else { 0.45 }).min(0.55)).min(1.0);
+            let seed = site::mark_seed(hit.seed, r);
             if let (Some(kind), true) = (mark, marked_here) {
-                w.add_mark(Mark { kind, severity: mark_sev, bleeding });
+                let place = match hit.site {
+                    Some(at) if struck == Some(r) => at,
+                    _ => site::fallback_site(kind, r, seed),
+                };
+                w.add_mark(Mark::new(kind, mark_sev, bleeding, place, seed));
+                if sharp && struck == Some(r) {
+                    out.cut_site = Some((r, place, seed));
+                }
+            }
+            if cut && w.visual_seed == 0 {
+                w.visual_seed = seed.max(1);
             }
             if let Some(max_mark) = w.marks.iter().map(|m| m.severity).reduce(f32::max) {
                 w.severity = w.severity.max(max_mark);
@@ -655,6 +865,7 @@ impl Body {
         rs.integrity = after;
         if after >= 0.9999 {
             rs.integrity = 1.0;
+            rs.scar_marks();
             let concussed = rs.wound.concussed;
             let recovery = rs.wound.recovery_seconds;
             rs.wound = Wound::default();
@@ -731,9 +942,11 @@ impl Body {
                     m.bleeding = false;
                 }
             }
-            if w.severity <= 0.0 {
-                w.marks.clear();
+            if w.severity <= 0.0 && !w.marks.is_empty() {
+                self.regions[i].scar_marks();
+                self.regions[i].wound.marks.clear();
             }
+            self.regions[i].fade_scars();
         }
         if repair && self.vital() >= 1.0 {
             for r in REGIONS {

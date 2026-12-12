@@ -164,6 +164,7 @@ impl Hooks for GoudaTry {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         injury::client::tick(host);
+        injury::visuals::tick(host);
         injury::blood::tick(&*host);
     }
 
@@ -190,13 +191,15 @@ impl Hooks for GoudaTry {
         injury::render::living_pre(host, event)
     }
 
-    fn render_player_pre(&self, _host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) -> Flow {
+    fn render_player_pre(&self, host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) -> Flow {
         injury::render::player_pre(event);
+        injury::visuals::player_pre(host, event);
         Flow::Continue
     }
 
     fn render_player_post(&self, host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
         injury::render::player_post(host, event);
+        injury::visuals::player_post(host, event);
     }
 
     fn render_worn_equipment(&self, _host: &dyn ClientHost, event: &mut RenderWornEquipmentEvent<'_>) {
@@ -204,7 +207,10 @@ impl Hooks for GoudaTry {
     }
 
     fn render_arm(&self, host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> Flow {
-        injury::render::arm(host, event)
+        if matches!(injury::render::arm(host, event), Flow::Cancel) {
+            return Flow::Cancel;
+        }
+        if injury::visuals::arm(host, event) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {

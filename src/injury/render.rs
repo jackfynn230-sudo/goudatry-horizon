@@ -53,7 +53,7 @@ impl Look {
 }
 
 /// The local player's own body is newer than the last appearance packet: prefer it.
-fn look_of(entity: u32) -> Option<Look> {
+pub fn look_of(entity: u32) -> Option<Look> {
     let c = client();
     if c.local_entity == Some(entity) {
         if let Some(b) = &c.body {
@@ -153,7 +153,7 @@ pub fn worn_equipment(event: &mut RenderWornEquipmentEvent<'_>) {
 const DEFAULT_SKINS: [&str; 9] = ["steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri"];
 
 /// The atlas name of the skin this client draws for `entity`, and whether its arms are slim.
-fn skin_sprite(host: &dyn ClientHost, entity: u32, local: bool, hash: &str) -> (String, bool) {
+pub fn skin_sprite(host: &dyn ClientHost, entity: u32, local: bool, hash: &str) -> (String, bool) {
     if local {
         if let Some((sprite, slim)) = host.local_player_arm_skin() {
             return (sprite.to_string(), slim);
@@ -381,7 +381,7 @@ pub fn player_post(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>)
     draw.translate([0.0, -1.501 + look.drop, 0.0]);
 
     if look.lowered() {
-        draw_lowered(host, draw, parts, &look, &sprite, slim);
+        draw_lowered(host, id, draw, parts, &look, &sprite, slim);
     }
     let limbs = [
         (Region::RightUpperArm, Region::RightForearm, HumanoidPart::RightArm),
@@ -442,8 +442,10 @@ fn held_in_hands(host: &dyn ClientHost, event: &mut RenderPlayerPostEvent<'_>) {
 }
 
 /// The whole player drawn lower (legless sit, kneel), from vanilla's own model in their skin.
+#[allow(clippy::too_many_arguments)]
 fn draw_lowered(
     host: &dyn ClientHost,
+    entity: u32,
     draw: &mut dyn BlockEntityDrawContext,
     parts: &PosedParts,
     look: &Look,
@@ -483,7 +485,8 @@ fn draw_lowered(
         };
         if let Some(t) = target {
             t.load_pose(posed.pose);
-            t.visible = shown(p);
+            // A part showing injuries is drawn by `visuals.rs` instead.
+            t.visible = shown(p) && !super::visuals::owns(entity, p);
         }
     }
     if !draw.model_part(model, sprite, WHITE) {

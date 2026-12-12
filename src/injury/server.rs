@@ -9,7 +9,9 @@
 //! own damage hooks.
 
 use super::anatomy::{Frame, Posture, posture_of};
-use super::body::{Body, Impairment, REGIONS, Region};
+use super::body::{Body, HitPlace, Impairment, REGIONS, Region};
+use super::site::Site;
+use super::stains;
 use super::codec::BODY;
 use super::limbs::{self, SeverFx};
 use super::net::{self, Appearance, AppearanceSync};
@@ -98,6 +100,8 @@ pub struct Server {
     bumped: Vec<EntityRef>,
     rng: Option<Rng>,
     tick: u64,
+    /// The level's game time this tick (stains are dated by it; clients age them by it).
+    pub game_time: i64,
 }
 
 pub fn server() -> MutexGuard<'static, Server> {
@@ -149,6 +153,8 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     if s.lethal.contains(&id) {
         return;
     }
+    let now = s.game_time;
+    stain_attacker(s, event, now);
     let Some(pc) = s.players.get(&id).cloned() else { return };
     if !pc.alive || pc.invulnerable || !s.bodies.contains_key(&pc.uuid) {
         return;
@@ -180,12 +186,14 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     // A legless or kneeling body sits lower than its box's feet.
     feet[1] -= drop;
 
-    let (contact, strategy) = if profile == Profile::Contact {
+    let (hit_at, strategy) = if profile == Profile::Contact {
         let jitter = s.rng().range(-0.18, 0.18);
         localize(&pc, feet, missing, dtype, direct_living, attacker, projectile, source_pos, jitter)
     } else {
         (None, "none")
     };
+    let contact = hit_at.map(|(r, _)| r);
+    let place = HitPlace { site: hit_at.map(|(_, site)| site), seed: (s.rng().next_u64() >> 33) as i32 };
     let struck = match profile {
         Profile::Contact | Profile::Torso => Some(contact.unwrap_or(Region::Torso)),
         Profile::Head => Some(Region::Head),
@@ -227,7 +235,10 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     let beheads = head_contact
         && sever::behead_chance(head.capacity(max_hp), body.integrity(head), tissue[head.idx()], force[head.idx()], impact)
             .is_some_and(|p| (rng.f() as f32) < p);
-    let outcome = body.injure(&tissue, max_hp, impact, mark, struck, coverage);
+    let outcome = body.injure(&tissue, max_hp, impact, mark, struck, coverage, place);
+    if let Some((r, at, _)) = outcome.cut_site {
+        stains::own_cut(body, r, at, accepted, &mut rng, now);
+    }
     let mut cuts = Vec::new();
     for (i, &(root, crushed)) in plan.cuts.iter().enumerate() {
         let token = rng.next_u64() | 1;
@@ -284,6 +295,30 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     }
 }
 
+/// A player's melee hit on something that bleeds bloodies their fists or arms.
+fn stain_attacker(s: &mut Server, event: &LivingDamagePreEvent<'_>, now: i64) {
+    let (direct, causing) = (event.source.direct, event.source.causing);
+    if direct <= 0 || direct != causing || event.source.damage_type != "minecraft:player_attack" {
+        return;
+    }
+    let force = event.container.new_damage();
+    let Some(rgb) = stains::blood_of(event.kind) else { return };
+    if !(force > 0.0) {
+        return;
+    }
+    let Some(attacker) = s.players.get(&(direct as u32)).cloned() else { return };
+    let striker = match s.attackers.get(&(direct as u32)).map(|a| a.weapon) {
+        Some(WeaponKind::None) | None => stains::Striker::Fists,
+        _ => stains::Striker::Weapon,
+    };
+    let mut rng = s.rng().clone();
+    if let Some(b) = s.bodies.get_mut(&attacker.uuid) {
+        stains::struck_bleeder(b, striker, force, rgb, &mut rng, now);
+        s.dirty.insert(attacker.uuid);
+    }
+    s.rng = Some(rng);
+}
+
 /// Which region a located hit lands on (`InjuryHitScope`).
 #[allow(clippy::too_many_arguments)]
 fn localize(
@@ -296,33 +331,33 @@ fn localize(
     projectile: Option<(V3, V3)>,
     source_pos: Option<V3>,
     jitter: f64,
-) -> (Option<Region>, &'static str) {
+) -> (Option<(Region, Site)>, &'static str) {
     let Some(frame) = Frame::new(feet, pc.yaw, pc.look, pc.size, pc.posture) else {
         return (None, "unsupported-pose");
     };
     if let Some((a, b)) = projectile {
-        return (frame.raycast(a, b, missing), "projectile-impact");
+        return (frame.raycast_site(a, b, missing), "projectile-impact");
     }
     if rules::is_projectile(dtype) {
         // No captured impact: trace from where the projectile was toward the body's axis.
         if let Some(src) = source_pos {
             let aim = frame.axis_point((src[1] - feet[1]).clamp(0.1 * pc.size[1], 0.92 * pc.size[1]));
             let dir = norm(sub(aim, src));
-            return (frame.raycast(sub(src, scale(dir, 1.0)), add(aim, scale(dir, 1.0)), missing), "projectile-trace");
+            return (frame.raycast_site(sub(src, scale(dir, 1.0)), add(aim, scale(dir, 1.0)), missing), "projectile-trace");
         }
         return (None, "projectile-no-trace");
     }
     if direct_living {
         if let Some(a) = attacker {
             if a.is_player {
-                return (frame.raycast(a.eye, add(a.eye, scale(norm(a.look), 8.0)), missing), "player-look-ray");
+                return (frame.raycast_site(a.eye, add(a.eye, scale(norm(a.look), 8.0)), missing), "player-look-ray");
             }
             // Mob melee estimate: from the attacker's centre to the target's axis at the
             // attacker's height, with a little swing spread.
             let h = (a.centre[1] - feet[1] + jitter).clamp(0.1 * pc.size[1], 0.92 * pc.size[1]);
             let aim = frame.axis_point(h);
             let through = add(aim, sub(aim, a.centre));
-            return (frame.raycast(a.centre, through, missing), "mob-melee-estimate");
+            return (frame.raycast_site(a.centre, through, missing), "mob-melee-estimate");
         }
     }
     (None, "no-contact")
@@ -351,6 +386,9 @@ struct Snapshot {
     info: PlayerInfo,
     food: i32,
     dimension: String,
+    in_water: bool,
+    in_rain: bool,
+    game_time: i64,
 }
 
 fn snapshot(host: &dyn mod_api::Host, player: PlayerRef) -> Option<Snapshot> {
@@ -358,10 +396,16 @@ fn snapshot(host: &dyn mod_api::Host, player: PlayerRef) -> Option<Snapshot> {
     let living = host.living(entity)?;
     let bbox = entity.bounding_box(host)?;
     let mode = player.game_mode(host);
+    let level = entity.level(host);
+    let feet = entity.position(host)?;
+    let block = [feet[0].floor() as i32, (feet[1] + 1.0).floor() as i32, feet[2].floor() as i32];
     Some(Snapshot {
         player,
         dimension: player.dimension(host).map(|d| d.to_string()).unwrap_or_default(),
         food: player.food(host).map_or(20, |f| f.level),
+        in_water: entity.is_in_water(host).unwrap_or(false),
+        in_rain: level.and_then(|l| l.is_raining_at(host, block)).unwrap_or(false),
+        game_time: level.and_then(|l| l.game_time(host)).unwrap_or(0),
         info: PlayerInfo {
             uuid: player.uuid(),
             max_hp: living.max_health(host)?.max(1.0),
@@ -538,6 +582,9 @@ pub fn tick(host: &mut dyn ServerHost) {
         s.tick += 1;
         let tick = s.tick;
         let second = tick % 20 == 0;
+        if let Some(t) = snaps.iter().map(|sn| sn.game_time).max() {
+            s.game_time = t;
+        }
         s.attackers = attackers;
         s.incoming.clear();
         s.projectile_hits.clear();
@@ -570,6 +617,9 @@ pub fn tick(host: &mut dyn ServerHost) {
                     }
                 }
                 if second {
+                    let mut rng = s.rng.clone().unwrap_or_else(|| Rng::new(tick));
+                    changed |= stains::bleeding_second(body, &mut rng, sn.game_time);
+                    s.rng = Some(rng);
                     let med = body.medical_second(max_hp, sn.food >= 18, false);
                     let blood = body.blood_second(max_hp, sn.food, tick as i64, false);
                     changed |= med.changed || blood.changed;
@@ -597,6 +647,9 @@ pub fn tick(host: &mut dyn ServerHost) {
                 }
             } else if info.invulnerable && second {
                 changed |= body.blood_second(max_hp, sn.food, tick as i64, true).changed;
+            }
+            if second && stains::wash_second(body, sn.in_water, sn.in_rain, tick / 20) {
+                changed = true;
             }
             if changed {
                 s.dirty.insert(uuid);
