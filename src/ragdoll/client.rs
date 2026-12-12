@@ -72,7 +72,8 @@ pub struct Client {
     /// The escape: physical keys held (no repeats), the step we predict, the last flash.
     held: [bool; 4],
     predicted: Option<u8>,
-    flash: Option<(bool, i64)>,
+    /// Right or wrong, when, and which key (0 W, 1 A, 2 S, 3 D).
+    flash: Option<(bool, i64, u8)>,
     /// The key names forward/left/back/right are bound to, refreshed now and then.
     labels: [String; 4],
     labels_at: i64,
@@ -385,10 +386,10 @@ pub fn key(host: &mut dyn ClientHost, mapping: &str, pressed: bool) -> bool {
     let step = c.predicted.unwrap_or(state.step);
     let tick = c.tick;
     if state.keys.get(usize::from(step)).copied() == Some(k) {
-        c.flash = Some((true, tick));
+        c.flash = Some((true, tick, k));
         c.predicted = Some(step + 1);
     } else {
-        c.flash = Some((false, tick));
+        c.flash = Some((false, tick, k));
         c.predicted = Some(0);
     }
     drop(c);
@@ -499,35 +500,64 @@ pub fn hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     let step = usize::from(c.predicted.unwrap_or(state.step)).min(state.keys.len());
     let locked = now < state.ready;
     let next = state.keys.get(step).copied().unwrap_or(0);
-    let flash = c.flash.filter(|(_, at)| c.tick - at < FLASH);
+    let flash = c.flash.filter(|(_, at, _)| c.tick - at < FLASH);
     let (cx, cy) = (w * 0.5, h * 0.64);
-    let (pw, ph) = (96.0f32, 58.0f32);
+    let (pw, ph) = (96.0f32, 72.0f32);
     let (x0, y0) = (cx - pw / 2.0, cy - ph / 2.0);
     // The border: green for a right key, red for a wrong one, fading.
     let fade = |at: i64| 1.0 - (c.tick - at) as f64 / FLASH as f64;
     let border = match flash {
-        Some((right, at)) => argb(0.5 + 0.5 * fade(at), if right { 0x4C_D964 } else { 0xE5_484D }),
+        Some((right, at, _)) => argb(0.5 + 0.5 * fade(at), if right { 0x4C_D964 } else { 0xE5_484D }),
         None => 0xFF3A_4048,
     };
     draw.fill([x0 - 1.0, y0 - 1.0, pw + 2.0, ph + 2.0], border);
     draw.fill([x0, y0, pw, ph], 0xD010_1418);
-    if let Some((right, at)) = flash {
-        draw.fill([x0, y0, pw, ph], argb(0.25 * fade(at), if right { 0x4C_D964 } else { 0xE5_484D }));
+    if let Some((right, at, _)) = flash {
+        draw.fill([x0, y0, pw, ph], argb(0.15 * fade(at), if right { 0x4C_D964 } else { 0xE5_484D }));
     }
     let title = if state.kind == net::MEDICAL { "WAKE UP" } else { "GET UP" };
     let tw = draw.text_width(title);
     draw.text(title, [cx - tw / 2.0, y0 + 4.0], 0xFFE8_E4D8, true);
-    // The keycap: lit while it counts, dim through a wrong key's lock.
-    let cap = 22.0f32;
-    let (kx, ky) = (cx - cap / 2.0, y0 + 15.0);
+    // The four keys as they sit on a keyboard: W above, A S D below. The one to press is lit
+    // (dim through a wrong key's lock); the one just pressed flashes green or red.
+    let cap = 18.0f32;
+    let pitch = cap + 3.0;
+    let ky = y0 + 15.0;
     let pulse = 0.5 + 0.5 * (t * 0.35).sin();
-    draw.fill([kx, ky + 2.0, cap, cap], 0xFF2A_2E34);
-    let face = if locked { 0xFF6A_6E74 } else { argb(1.0, lerp_rgb(0xD8_D8D0, 0xFF_FFFF, pulse)) };
-    draw.fill([kx, ky, cap, cap - 1.0], face);
-    draw.fill([kx + 2.0, ky + 1.0, cap - 4.0, 2.0], 0x60FF_FFFF);
-    let label = c.labels.get(usize::from(next)).cloned().unwrap_or_default();
-    let lw = draw.text_width(&label);
-    draw.text(&label, [cx - lw / 2.0, ky + 7.0], if locked { 0xFF30_3030 } else { 0xFF10_1010 }, false);
+    // Key index (0 W, 1 A, 2 S, 3 D) to its place: column -1..1, row 0 or 1.
+    let place = |k: u8| -> (f32, f32) {
+        match k {
+            0 => (0.0, 0.0),
+            1 => (-1.0, 1.0),
+            2 => (0.0, 1.0),
+            _ => (1.0, 1.0),
+        }
+    };
+    for k in 0..4u8 {
+        let (col, row) = place(k);
+        let (kx, y) = (cx - cap / 2.0 + col * pitch, ky + row * pitch);
+        let lit = k == next;
+        let pressed = flash.filter(|f| f.2 == k);
+        let face = match pressed {
+            Some((right, at, _)) => argb(1.0, lerp_rgb(if right { 0x4C_D964 } else { 0xE5_484D }, 0x5A_6068, 1.0 - fade(at))),
+            None if lit && locked => 0xFF6A_6E74,
+            None if lit => argb(1.0, lerp_rgb(0xD8_D8D0, 0xFF_FFFF, pulse)),
+            None => 0xFF3C_4248,
+        };
+        // Its side (a little depth), its face, a highlight along the top.
+        let pushed = if pressed.is_some() { 1.0 } else { 0.0 };
+        draw.fill([kx, y + 2.0, cap, cap - 1.0], 0xFF1C_2024);
+        draw.fill([kx, y + pushed, cap, cap - 2.0], face);
+        draw.fill([kx + 2.0, y + pushed + 1.0, cap - 4.0, 1.0], if lit { 0x80FF_FFFF } else { 0x30FF_FFFF });
+        let label = c.labels.get(usize::from(k)).cloned().unwrap_or_default();
+        let lw = draw.text_width(&label);
+        let ink = if lit && pressed.is_none() {
+            if locked { 0xFF30_3030 } else { 0xFF10_1010 }
+        } else {
+            0xFFB8_BCC0
+        };
+        draw.text(&label, [kx + (cap - lw) / 2.0, y + pushed + 5.0], ink, false);
+    }
     // Progress pips.
     let n = state.keys.len();
     let gap = 10.0f32;

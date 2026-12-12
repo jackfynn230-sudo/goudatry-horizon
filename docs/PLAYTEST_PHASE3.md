@@ -32,15 +32,17 @@ below 40% blood (several `/injury wound left_thigh slash 8`, then wait).
 ## 2. The escape (W/A/S/D)
 
 - [ ] While you're down, a panel near the bottom middle says **WAKE UP** (blackout) or **GET UP**
-  (knockdown), with one big lit keycap (W, A, S or D) and **4 pips** under it.
-- [ ] Press the lit key: the panel flashes **green**, a pip turns green, and the next key lights.
+  (knockdown), with the four keys laid out as on a keyboard (**W** above, **A S D** below) and
+  **4 pips** under them. The key to press is lit and pulses; the others are dark.
+- [ ] Press the lit key: it flashes **green** and dips as if pressed, the panel's border flashes
+  green, a pip turns green, and the next key lights.
   The same key is never asked twice in a row.
-- [ ] Press a wrong key: the panel flashes **red**, the pips reset, and the keycap goes grey for a
+- [ ] Press a wrong key: that key flashes **red**, the pips reset, and the lit key goes grey for a
   moment (a short lock) before a new sequence starts.
 - [ ] Holding a key down counts once (no repeats).
 - [ ] All four right: you wake **at once** and stand (or the eyelids open, after a blackout).
 - [ ] The keys never walk you while you're down.
-- [ ] If you've rebound W/A/S/D, the keycap shows your keys.
+- [ ] If you've rebound W/A/S/D, the keycaps show your keys.
 
 ## 3. Combat knockdown (no blackout)
 
