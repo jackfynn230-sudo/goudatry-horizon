@@ -125,6 +125,23 @@ afterwards: see "Pass 2b decisions" above.
 Pass 2 is built (awaiting play-test); see [COMBAT_PASS2.md](COMBAT_PASS2.md) for what it does and the
 numbers it starts from.
 
+## Pass 3 decisions (Jack, Dec 12)
+
+Pass 2 and 2b are play-tested, so pass 3 (player movesets) is next. Already decided above: a
+light click combo; a heavy attack on held left-click; movesets per weapon type (sword, axe, spear
+or trident, mace, fists); real swing arcs; sweep and cooldown from the movesets, not vanilla's.
+
+| Question | Answer |
+| --- | --- |
+| What a swing hits | **Everything its arc passes through.** Your own pets, villagers and golems are spared unless you aim right at them; other players only if the server allows PvP. |
+| Heavy attack | **Charge, release to swing, no auto-release.** Hold to wind up (the weapon draws back and glows); a longer charge (up to about 1 s) means more damage and poise break. A full charge can be held while stamina lasts. |
+| Extra attacks | **All four:** a running attack (lunge while sprinting), a jump or plunge attack (overhead strike in the air, harder from a height), a roll attack (quick counter out of a roll or backstep), and a **critical finisher** (attacking a staggered mob plays a finisher with both locked in the animation, replacing today's plain 2.5x). |
+| Animation | **Both views.** Third person: the whole body swings with bent elbows and knees, rolls, and raises its guard. First person: the arms and weapon play the same swings, rolls tilt the camera, and guard raises the weapon in view. |
+| Tools and other items | **Tools are weapons too.** Mining is unchanged; against mobs a pickaxe swings like a light axe, a shovel like a mace, a hoe like a spear. Other items swing like fists. |
+| Roll | **A full combat roll:** a tuck and roll over the shoulder in the dodge's direction, up onto your feet; the first-person camera dips and tumbles briefly. |
+| GoudaTry's own weapons | **Left alone** (the Storm Hammer, relics): they keep vanilla's attack until their own pass. |
+| Attacking with no stamina | **Weak swings allowed:** with the bar empty you can still swing, but slowly and for half damage. |
+
 ## Pass 2b decisions (Jack, Dec 12)
 
 Jack's answers to the questions pass 2 left open:
