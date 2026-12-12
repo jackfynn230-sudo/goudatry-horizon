@@ -117,7 +117,7 @@ No blackout.
 
 ## Build status (Dec 12)
 
-Built into GTmod as `native-11cd443-601666338146` (Dec 12). Compiles, and the full
+Built into GTmod as `native-11cd443-84a1904e435a` (Dec 12). Compiles, and the full
 `cargo test --lib` passes (81 tests). **Nothing here is play-tested yet:** the checklist is
 [PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md).
 
