@@ -350,7 +350,7 @@ fn patches(body: &Body, r: Region, slim: bool) -> (Vec<Patch>, bool) {
     (v, false)
 }
 
-fn has_content(body: &Body, part: Part, covered: u16, sim: Option<&Sim>, overlay: bool, partial: f32) -> bool {
+fn has_content(body: &Body, part: Part, covered: u16, sim: Option<&Sim>, partial: f32) -> bool {
     for &r in part.regions() {
         if body.missing(r) {
             continue;
@@ -368,7 +368,7 @@ fn has_content(body: &Body, part: Part, covered: u16, sim: Option<&Sim>, overlay
             return true;
         }
     }
-    if part == Part::Head && overlay && paint::pallor_alpha(body.blood) > 0 && covered & bit(Region::Head) == 0 {
+    if part == Part::Head && paint::pallor_alpha(body.blood) > 0 && covered & bit(Region::Head) == 0 {
         return true;
     }
     if let (Some(l), Some(s)) = (part.limb(), sim) {
@@ -699,14 +699,13 @@ pub fn player_pre(host: &dyn ClientHost, event: &mut RenderPlayerPreEvent<'_>) {
         return;
     };
     let body = body.clone();
-    let overlay = v.overlays.get(&id).is_some_and(|o| !o.empty);
     let sim = v.sims.get(&id).cloned();
     let mut parts = Vec::new();
     for part in PARTS {
         if amputation_owns(&body, part) {
             continue;
         }
-        if has_content(&body, part, cov, sim.as_ref(), overlay, 1.0) {
+        if has_content(&body, part, cov, sim.as_ref(), 1.0) {
             parts.push(part);
         }
     }
@@ -812,8 +811,10 @@ fn draw_part(
         }
         ModelPart::new(polys, Vec::new(), pose)
     };
-    if !draw.model_part(&finish(geo.skin.clone()), sprite, WHITE) {
-        draw.model_part(&finish(geo.skin.clone()), "goudatry:entity/injury/skin_fallback", WHITE);
+    // Blood loss turns the bare face cold and grey.
+    let skin_tint = if part == Part::Head && !worn[0] { paint::pallor_tint(body.blood) } else { WHITE };
+    if !draw.model_part(&finish(geo.skin.clone()), sprite, skin_tint) {
+        draw.model_part(&finish(geo.skin.clone()), "goudatry:entity/injury/skin_fallback", skin_tint);
     }
     for g in &geo.groups {
         draw.model_part(&finish(g.polys.clone()), g.sprite, g.tint);
@@ -848,8 +849,7 @@ pub fn arm(host: &dyn ClientHost, event: &mut RenderArmEvent<'_>) -> bool {
         if amputation_owns(body, part) {
             return false;
         }
-        let overlay = v.overlays.get(&id).is_some_and(|o| !o.empty);
-        has_content(body, part, cov, v.sims.get(&id), overlay, 1.0)
+        has_content(body, part, cov, v.sims.get(&id), 1.0)
     };
     if !show {
         return false;

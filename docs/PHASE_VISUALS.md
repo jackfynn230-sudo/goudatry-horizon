@@ -30,6 +30,15 @@ file and line references. Built into GTmod as `native-11cd443-981d82b11f53` (Dec
   vanished at once. Now the wreck shows while a broken, unsplinted limb is under 25%
   (`limp::WRECK_CLEARS`), and it hangs limp at the same time.
 
+## Jack's second play-test (Dec 12) and what changed
+
+- **The torso and the wrecked arm line up now.** The 15/16 scale fix worked.
+- **"Not a fan of the grid pattern from the blood."** The overlay faked see-through paint with a
+  4x4 dot dither, which reads as a grid at skin resolution. Changes:
+  - **No dithering anywhere.** Paint fainter than alpha 64 (`paint::SOLID_FROM`) is left clear. The rest is written with its own colour, shading and alpha: blended if the entity draw blends, solid if it cuts out, never a grid.
+  - **Pale face.** It's now a cold grey-blue tint multiplied into the head's own skin (`paint::pallor_tint`), not a dotted sheet over the face. The overlay only adds the dark eye hollows and pale lips once the pallor is strong.
+  - **Wrecked-limb blood film.** It's now clumped wet blotches with lighter and darker patches, from smooth noise in `tools/gen_visual_assets.py`, replacing the even dot pattern.
+
 ## How it works
 
 ### Server (`body.rs`, `stains.rs`, `server.rs`, `codec.rs`)
@@ -67,7 +76,7 @@ Stains wash off:
 **The overlay** is a 128x256 dynamic texture per player.
 - Top half: bruises, burns, scabs, mending skin, scars and the pale face, at twice skin resolution.
 - Bottom half: blood stains.
-- Partial alpha is ordered-dithered to fully opaque or clear, so it looks the same whatever blending the entity pass and shader packs use.
+- Paint fainter than alpha 64 is left clear, and the rest keeps its own alpha (blended or solid depending on the entity draw, never dithered).
 - Images are freed 10 s after a player leaves view.
 
 **`visuals::player_pre`** picks the parts with something to show and hides them from the vanilla model. A part qualifies if it has a visible mark or scar, a dressing, a wreck, a stain, a pale face (head only) or a loose limb. Phase 2 still owns stumps and missing parts.

@@ -5,7 +5,9 @@
 //! shells over the skin's outer layer (Jack's pick: marks show over clothing), and stains over
 //! armour where it's worn.
 //!
-//! Pixels are fully opaque or clear: partly see-through colours are dithered, so the overlay looks
+//! Pixels faint enough to look like a dot pattern under cut-out drawing are left clear, and the
+//! rest are painted solid with their own shading and alpha: blended where the entity draw blends,
+//! solid where it cuts out, never a grid (Jack's play-test, Dec 12: the dithered blood read as one).
 //! the same whatever blending the game's entity draw uses, with shader packs too.
 
 use super::body::{Body, MarkKind, REGIONS, Region, Splat, SplatKind};
@@ -86,12 +88,12 @@ fn face_map(faces: &Faces, r: Region, f: Face) -> Option<FaceMap> {
     faces.get(&r)?.iter().find(|m| m.face == f).copied()
 }
 
-const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+/// The faintest paint drawn at all (of 255).
+pub const SOLID_FROM: f32 = 64.0;
 
 /// Whether a texel of coverage `alpha` (0..255) is drawn.
-fn dither(alpha: f32, x: i32, y: i32) -> bool {
-    let t = (f32::from(BAYER[(y & 3) as usize][(x & 3) as usize]) + 0.5) / 16.0;
-    alpha / 255.0 > t
+fn kept(alpha: f32) -> bool {
+    alpha >= SOLID_FROM
 }
 
 pub struct Canvas {
@@ -102,7 +104,7 @@ impl Canvas {
     pub fn new() -> Canvas {
         Canvas { px: vec![0; W * H * 4] }
     }
-    /// Paint one texel of `argb`, dithered by its alpha. `half` 1 is the stain half.
+    /// Paint one texel of `argb` (nothing if it's too faint). `half` 1 is the stain half.
     fn put(&mut self, x: i32, y: i32, argb: u32, half: i32, clip: [i32; 4]) {
         if x < clip[0] || x >= clip[2] || y < clip[1] || y >= clip[3] {
             return;
@@ -111,14 +113,14 @@ impl Canvas {
             return;
         }
         let a = (argb >> 24) as f32;
-        if !dither(a, x, y) {
+        if !kept(a) {
             return;
         }
         let k = (((y + half * W as i32) as usize) * W + x as usize) * 4;
         self.px[k] = (argb >> 16) as u8;
         self.px[k + 1] = (argb >> 8) as u8;
         self.px[k + 2] = argb as u8;
-        self.px[k + 3] = 255;
+        self.px[k + 3] = a as u8;
     }
     pub fn is_empty(&self) -> bool {
         self.px.chunks_exact(4).all(|p| p[3] == 0)
@@ -164,26 +166,35 @@ pub fn pallor_alpha(blood: f32) -> u8 {
     (p * p * 150.0 + p * 40.0).round().min(255.0) as u8
 }
 
+/// The face's skin tint for blood loss: cold and grey-blue, multiplied into the head's own skin.
+pub fn pallor_tint(blood: f32) -> u32 {
+    let p = f32::from(pallor_alpha(blood)) / 190.0;
+    let mix = |to: f32| ((1.0 - (1.0 - to) * p) * 255.0).round() as u32;
+    mix(0.74) << 16 | mix(0.80) << 8 | mix(0.92)
+}
+
+/// Dark hollows under the eyes and pale lips once blood loss is serious.
 pub fn paint_pallor(c: &mut Canvas, alpha: u8) {
-    if alpha == 0 {
+    if alpha < 110 {
         return;
     }
-    let a = u32::from(alpha) << 24;
+    let a = 255u32 << 24;
     let all = [0, 0, W as i32, W as i32];
-    // The head's skin net: 32x16 skin pixels at (0,0), less its two unused corners.
-    for y in 0..32 {
-        for x in 0..64 {
-            if y < 16 && (x < 16 || x >= 48) {
-                continue;
-            }
+    // The head's front is skin (8,8)-(16,16): eyes on row 12, lips on row 14.
+    for y in 16..32 {
+        for x in 16..32 {
             let (sx, sy) = (x / 2, y / 2);
             let rgb = if sy == 12 && matches!(sx, 9 | 10 | 13 | 14) {
-                0x96_8CAF
+                0x6E_6482
             } else if sy == 14 && (10..=13).contains(&sx) {
                 0xB9_B4C8
             } else {
-                0xDC_E0EA
+                continue;
             };
+            if sy == 12 && y % 2 == 0 {
+                // Only the lower half of the eye row: the hollow under the eye, not over it.
+                continue;
+            }
             c.put(x, y, a | rgb, 0, all);
         }
     }
@@ -431,11 +442,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dithering_keeps_about_the_alpha() {
-        let kept = (0..16).filter(|k| dither(128.0, k % 4, k / 4)).count();
-        assert_eq!(kept, 8);
-        assert_eq!((0..16).filter(|k| dither(255.0, k % 4, k / 4)).count(), 16);
-        assert_eq!((0..16).filter(|k| dither(0.0, k % 4, k / 4)).count(), 0);
+    fn faint_paint_is_left_clear_and_the_rest_is_solid() {
+        let mut c = Canvas::new();
+        let all = [0, 0, W as i32, W as i32];
+        c.put(0, 0, 0x20_FF0000, 0, all);
+        c.put(1, 0, 0xC0_FF0000, 0, all);
+        assert_eq!(c.px[3], 0);
+        assert_eq!(&c.px[4..8], &[255, 0, 0, 0xC0]);
+    }
+
+    #[test]
+    fn pallor_cools_the_skin() {
+        assert_eq!(pallor_tint(1.0), 0xFF_FFFF);
+        let t = pallor_tint(0.1);
+        assert!((t >> 16) & 0xFF < t & 0xFF, "redder than blue: {t:06x}");
     }
 
     #[test]
