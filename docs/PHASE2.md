@@ -1,10 +1,44 @@
 # Injuries, Phase 2: amputation
 
-Status: second round of play-test fixes (commit `08badf2`) built into GTmod
-(`native-11cd443-f6ea021bf13b`, Dec 6 SDK). It compiles cleanly and the unit tests pass. The fixes
+Status: third round of play-test fixes (commit `b4eaf48`) built into GTmod
+(`native-11cd443-32f06974b965`, Dec 6 SDK). It compiles cleanly and the unit tests pass. The fixes
 themselves are **not play-tested yet**. The
 checklist is [PLAYTEST_PHASE2.md](PLAYTEST_PHASE2.md). The Java rules this ports are in
 [JAVA_PHASE2_SPEC.md](JAVA_PHASE2_SPEC.md).
+
+## Jack's third play-test (Dec 11) and what changed
+
+Jack's report: limbs are still invisible on the ground, the head drops as a default Steve head,
+and a held shin has no skin and is too small. The save showed a mannequin shell (with the right
+name and skin hash) next to each limb, so the shells existed but were never drawn:
+`render_living_pre` isn't asked for mannequins or for invisible entities in this Horizon build.
+
+1. **Frog shells.** The shell is now a vanilla mob, which `render_living_pre` is documented to
+   cover: a `minecraft:frog` (nothing hunts frogs).
+   - **Its NBT:** `NoAI`, `Invulnerable`, `Silent`, `NoGravity`, `PersistenceRequired`, and the
+     same custom name, which now also carries the arm width.
+   - **Not invisible.** If the hook still isn't asked, a frog shows where the limb lies, which
+     tells us so at once.
+   - **Cleanup.** Old mannequin and armour-stand shells are cleared.
+   - **Diagnostics line:** `Limb shells: shelled/total | made N frogs, N failed, N old cleared |
+     drawn N frames here`.
+2. **Held limbs in the owner's skin, at real size.** The limb item model is empty in hands, as on
+   the ground, and the mod draws the limb itself (`draw_severed`):
+   - first person in `render_hand`, at vanilla's held-item spot, pointing out along the view;
+   - third person in `render_player_post`, at the posed arm (`translateAndRotate`), held
+     forwards in the fist.
+
+   In the inventory and item frames it keeps the generic blocky icon.
+3. **Heads in the owner's skin.** A beheading drops `goudatry:severed_head`, which carries the
+   owner, `region: HEAD`, `severed_at`, slim and the profile.
+   - It is shelled and drawn like a limb: the 8×8×8 head and its hat layer, with a neck stump
+     (flesh, spine, bloody rim). It sits upright on the ground and is held in hand.
+   - In the inventory it uses vanilla's player-head model with the stored profile, which
+     Horizon may still show as Steve.
+   - Heads dropped as `minecraft:player_head` before this build stay as they are.
+4. **Where the skin comes from** (`owner_skin`): the local player's own skin, then the owner's as
+   drawn on them if they're in view, then the downloaded skin named by its hash, then the plain
+   fallback.
 
 ## Jack's second play-test (Dec 11) and what changed
 
@@ -228,9 +262,8 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
   ground limbs are **invisible**:
   1. `summon("minecraft:mannequin")` works (otherwise the armour stand fallback). Check with
      `/injury diagnostics`.
-  2. `render_living_pre` is asked for mannequins (or armour stands), including invisible ones.
-     "drawn 0 frames" with shells made means it isn't. Then drop the Invisibility effect: you'd
-     see a whole lying body, which proves the shell exists.
+  2. Superseded: mannequins were made but never drawn. Shells are frogs now (see the third
+     play-test). If frogs show on the ground, the hook isn't asked for them either.
   3. The draw is posed only by the body's turn, not the sleeping pose. If it is, limbs show
      standing upright or sideways; drop `pose: sleeping`.
   4. The mannequin NBT field names (`profile`, `pose`, `hide_description`, `immovable`) are the
@@ -238,10 +271,12 @@ This file is the handoff for the injury port: Phase 1 is in [PHASE1.md](PHASE1.m
 
   If a limb shows the plain skin tone instead of a skin, the sprite lookup failed, as with remote
   stumps.
-- **Limbs in hand and in the inventory** are a generic blocky limb, not the owner's skin. Items
-  draw only pack models; runtime sprites are static PNGs registered at resource load, and a
-  special model renderer also answers with pack models. Drawing them skinned would mean drawing
-  the held limb ourselves in `render_player_post` and `render_hand`, which is left for later.
+- **Limbs and heads in the inventory** are a generic icon, not the owner's skin. Items draw only
+  pack models; runtime sprites are static PNGs registered at resource load, and a special model
+  renderer also answers with pack models. In hands the mod draws them itself.
+- **Held-part placement is a guess.** The third-person grip assumes the draw's `rotate_about`
+  matches vanilla's `rotationZYX` handedness. If a held limb points the wrong way or floats off
+  the hand, look there.
 - **Main hand.** It is always the right arm (left-handed players aren't handled), as in Phase 1.
 - **Beheading by command** uses `minecraft:generic` damage, so the death message is generic.
 - **Not ported yet:** the ledger (the body's token prevents a double reattach), surgery and

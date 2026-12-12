@@ -1,6 +1,6 @@
 # Play-test checklist: injury Phase 2 (amputation)
 
-Play **GTmod** in the Horizon launcher (`native-11cd443-f6ea021bf13b`) in a **Survival** world with cheats on.
+Play **GTmod** in the Horizon launcher (`native-11cd443-32f06974b965`) in a **Survival** world with cheats on.
 Creative works too now: missing limbs slow you there as well, but bleeding and pain don't
 happen in Creative. If it crashes, send the newest file in
 `%APPDATA%\horizon\instances\gtmod\crash-reports\` and `logs\latest.log`.
@@ -49,8 +49,10 @@ happen in Creative. If it crashes, send the newest file in
   - [ ] the limb lies there and walking over it does **not** pick it up;
   - [ ] looking at it shows "Right click: pick up …" under the crosshair, and right-click puts it
         in your inventory.
-- [ ] **In hand and in the inventory** it's a plain blocky limb in a generic skin tone (no hand or
-      foot shapes). It can't be in the owner's skin there yet.
+- [ ] **In hand** (first person and F5) it's drawn in the owner's skin at real size: a shin is half
+      a leg, a whole leg is the full 12 pixels. **If you see a frog on the ground instead of the
+      limb, tell me.**
+- [ ] **In the inventory** it's a plain blocky icon in a generic skin tone.
 - [ ] **Decay.** On the ground and in the inventory it starts fresh, then over about 12 minutes
       goes pale, grey and then dead. Right-click with it does nothing yet.
 - [ ] **Persistence.** Leave a limb on the ground, walk far away and come back: it's still there.
@@ -58,8 +60,9 @@ happen in Creative. If it crashes, send the newest file in
 
 ## 3. Beheading
 
-- [ ] `/injury behead`. You die with your head gone; the body on the ground is headless with a
-      neck stump; a player head in your skin named "<you>'s severed head" drops.
+- [ ] `/injury behead`. You die with your head gone and the body on the ground is headless with a
+      neck stump. A "<you>'s severed head" drops and sits on the ground **in your skin** with a
+      bloody neck. Held, it shows in your skin too.
 - [ ] Hold a **Totem of Undying** and run `/injury behead` again: the totem saves you and your
       head stays.
 
