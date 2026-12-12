@@ -1,15 +1,18 @@
-//! The mob goals. The zombie family's `Attack` runs the move the server picked and holds the
+//! The mob goals. A moveset family's `Attack` (the zombie family, and pass 2's skeletons, wither
+//! skeletons, piglin brutes and witches) runs the move the server picked and holds the
 //! MOVE and LOOK locks through wind-up, strike and recovery (and through a stagger), above
 //! vanilla's melee goal. Other hostiles get `Staggered`, which only holds them still while their
 //! poise is broken. The goals decide; `server::tick` sweeps the arcs and writes to the world.
 
-use super::moves::{Family, MoveId};
+use super::moves::{self, Family, MoveId};
 use super::server;
 use crate::math::*;
 use mod_api::{EntityPart, Goal, GoalContext, GoalFlags, GoalRegistrar};
 
 /// Above every vanilla goal of these mobs (a drowned's go-to-water goal is 1).
 const PRIORITY: i32 = 0;
+/// How fast a witch backs off after a throw (the navigation's speed multiplier).
+const RETREAT_SPEED: f64 = 1.25;
 
 pub struct ZombieGoals;
 
@@ -119,13 +122,22 @@ impl Goal for Attack {
     fn tick(&mut self, cx: &mut GoalContext<'_>) {
         let id = cx.mob().entity().id();
         let now = game_time(cx);
-        let Some((mv, _t, facing, aim)) = server::goal_view(id, &self.kind, now).active else { return };
+        let Some(g) = server::goal_view(id, &self.kind, now).active else { return };
         let host = cx.host();
         let Some(pos) = cx.mob().entity().position(host) else { return };
-        if let (Some(aim), false) = (aim, matches!(mv, MoveId::Stagger | MoveId::Hold)) {
-            // Still tracking: close in to striking distance, eyes on the target.
+        let y = f64::from(g.facing).to_radians();
+        let ahead = [pos[0] - y.sin() * 3.0, pos[1] + 1.5, pos[2] + y.cos() * 3.0];
+        // Backing off after a throw, still facing the way it threw.
+        if let Some(to) = g.retreat {
+            cx.move_to(to, RETREAT_SPEED);
+            cx.look_at(ahead);
+            return;
+        }
+        if let (Some(aim), false) = (g.aim, matches!(g.mv, MoveId::Stagger | MoveId::Hold)) {
+            // Still tracking: close in to striking distance (unless it throws from where it
+            // stands), eyes on the target.
             let dist = ((aim[0] - pos[0]).powi(2) + (aim[2] - pos[2]).powi(2)).sqrt();
-            if dist > 0.9 {
+            if dist > 0.9 && !moves::get(g.mv).stand {
                 cx.move_to(aim, 1.0);
             } else {
                 cx.stop_navigation();
@@ -134,8 +146,7 @@ impl Goal for Attack {
             return;
         }
         cx.stop_navigation();
-        let y = f64::from(facing).to_radians();
-        cx.look_at([pos[0] - y.sin() * 3.0, pos[1] + 1.5, pos[2] + y.cos() * 3.0]);
+        cx.look_at(ahead);
     }
 }
 
@@ -159,7 +170,7 @@ impl Goal for Staggered {
     fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
         let id = cx.mob().entity().id();
         let now = game_time(cx);
-        matches!(server::goal_view(id, &self.kind, now).active, Some((MoveId::Stagger, _, _, _)))
+        server::goal_view(id, &self.kind, now).active.is_some_and(|g| g.mv == MoveId::Stagger)
     }
     fn start(&mut self, cx: &mut GoalContext<'_>) {
         cx.stop_navigation();

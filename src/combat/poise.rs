@@ -24,7 +24,11 @@ pub fn mob_max(kind: &str, baby: bool, armor: f64) -> f32 {
         "minecraft:zombie" | "minecraft:drowned" => 35.0,
         "minecraft:zombie_villager" => 30.0,
         "minecraft:spider" | "minecraft:cave_spider" | "minecraft:silverfish" | "minecraft:endermite" => 20.0,
-        "minecraft:piglin_brute" | "minecraft:vindicator" | "minecraft:zombified_piglin" => 45.0,
+        // Combat pass 2: the brute is a mini-boss; skeletons and witches are light.
+        "minecraft:piglin_brute" => 70.0,
+        "minecraft:wither_skeleton" => 48.0,
+        "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged" | "minecraft:witch" => 26.0,
+        "minecraft:vindicator" | "minecraft:zombified_piglin" => 45.0,
         "minecraft:ravager" | "minecraft:iron_golem" | "minecraft:warden" | "minecraft:hoglin" | "minecraft:zoglin" => 120.0,
         _ => 35.0,
     };

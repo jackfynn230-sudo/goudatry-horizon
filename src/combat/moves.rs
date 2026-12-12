@@ -79,6 +79,27 @@ pub enum MoveId {
     Stagger = 8,
     /// A foot stomped down on a body lying on the ground (injury Phase 3).
     Stomp = 9,
+    // ---- combat pass 2: humanoids ----
+    /// A skeleton's bow swung into you up close: it shoves you back, then it hops away.
+    BowBash = 10,
+    /// A skeleton's push kick: the same shove and hop, from the foot.
+    Kick = 11,
+    /// A wither skeleton's diagonal sword slash.
+    SwordSlash = 12,
+    /// A wither skeleton's three-hit sword combo: slash, backslash, overhead chop.
+    SwordCombo = 13,
+    /// A wither skeleton's lunging sword thrust, from range.
+    SwordThrust = 14,
+    /// A piglin brute's two-hit axe combo: a diagonal chop and a reverse sweep.
+    AxeChop = 15,
+    /// A piglin brute's three-hit axe combo: chop, sweep and an overhead chop.
+    AxeCombo = 16,
+    /// A piglin brute's two-handed overhead slam: red flash, unblockable, a shockwave.
+    AxeSlam = 17,
+    /// A witch's harming potion thrown straight down at your feet.
+    SplashHarm = 18,
+    /// A witch's slowness potion thrown straight down at your feet.
+    SplashSlow = 19,
 }
 
 impl MoveId {
@@ -94,6 +115,16 @@ impl MoveId {
             7 => Flail,
             8 => Stagger,
             9 => Stomp,
+            10 => BowBash,
+            11 => Kick,
+            12 => SwordSlash,
+            13 => SwordCombo,
+            14 => SwordThrust,
+            15 => AxeChop,
+            16 => AxeCombo,
+            17 => AxeSlam,
+            18 => SplashHarm,
+            19 => SplashSlow,
             _ => return None,
         })
     }
@@ -120,7 +151,45 @@ pub struct Move {
     pub lunge: f64,
     /// The held item's extra pitch for this move (a thrust points the trident forward).
     pub item_pitch: f32,
+    /// A player it hits is shoved straight back this hard, blocks per tick (a skeleton's bash).
+    pub shove: f64,
+    /// The mob hops back from its target this hard as the recovery starts, blocks per tick.
+    pub hop: f64,
+    /// A shockwave this wide (blocks) where the weapon meets the ground at the last window's
+    /// end; it hurts whoever stands on the ground in it (the brute's slam).
+    pub quake: f64,
+    /// A thrown potion (a witch): (release, landing) in timeline ticks. It lands on the mark
+    /// where the target stood when the throw committed.
+    pub throw: Option<(f32, f32)>,
+    /// It keeps its feet through the wind-up instead of walking in (a witch).
+    pub stand: bool,
+    /// The share of `arm_drop` its arms take: 1 for a strike aimed along the arm (a zombie's
+    /// swipe), less for a weapon's arc designed to come down through the chest anyway.
+    pub aim: f32,
 }
+
+/// The defaults the moves fill in from.
+const BASE: Move = Move {
+    id: MoveId::Stagger,
+    keys: &[],
+    windows: &[],
+    damage: 0.0,
+    poise: 0.0,
+    guard_cost: 1.0,
+    fast: false,
+    unblockable: false,
+    grab: false,
+    kind: StrikeKind::Blunt,
+    range: (0.0, 0.0),
+    lunge: 0.0,
+    item_pitch: 0.0,
+    shove: 0.0,
+    hop: 0.0,
+    quake: 0.0,
+    throw: None,
+    stand: false,
+    aim: 1.0,
+};
 
 impl Move {
     pub fn length(&self) -> f32 {
@@ -132,6 +201,14 @@ impl Move {
     }
     pub fn recovery_from(&self) -> f32 {
         self.windows.last().map_or(0.0, |w| w.to)
+    }
+    /// Until when (timeline ticks) it keeps turning to its target: a strike commits 3 ticks
+    /// before it lands, a throw 6 ticks before the release (the mark stops following).
+    pub fn commit_at(&self) -> f32 {
+        match self.throw {
+            Some((release, _)) => release - 6.0,
+            None => self.strike_at() - 3.0,
+        }
     }
     /// The pose `t` ticks in, eased between keyframes.
     pub fn pose_at(&self, t: f32) -> Pose {
@@ -298,6 +375,7 @@ pub static SWIPE: Move = Move {
     range: (0.0, 1.4),
     lunge: 0.25,
     item_pitch: 0.0,
+    ..BASE
 };
 pub static SWIPE_BACK: Move = Move {
     id: MoveId::SwipeBack,
@@ -313,6 +391,7 @@ pub static SWIPE_BACK: Move = Move {
     range: (0.0, 1.3),
     lunge: 0.2,
     item_pitch: 0.0,
+    ..BASE
 };
 pub static SLAM: Move = Move {
     id: MoveId::Slam,
@@ -328,6 +407,7 @@ pub static SLAM: Move = Move {
     range: (0.0, 1.5),
     lunge: 0.2,
     item_pitch: 0.0,
+    ..BASE
 };
 pub static GRAB: Move = Move {
     id: MoveId::Grab,
@@ -343,6 +423,7 @@ pub static GRAB: Move = Move {
     range: (1.3, 2.6),
     lunge: 0.8,
     item_pitch: 0.0,
+    ..BASE
 };
 pub static HOLD: Move = Move {
     id: MoveId::Hold,
@@ -358,6 +439,7 @@ pub static HOLD: Move = Move {
     range: (0.0, 0.0),
     lunge: 0.0,
     item_pitch: 0.0,
+    ..BASE
 };
 pub static THRUST: Move = Move {
     id: MoveId::Thrust,
@@ -373,6 +455,7 @@ pub static THRUST: Move = Move {
     range: (1.0, 2.3),
     lunge: 0.25,
     item_pitch: -1.57,
+    ..BASE
 };
 pub static FLAIL: Move = Move {
     id: MoveId::Flail,
@@ -388,6 +471,7 @@ pub static FLAIL: Move = Move {
     range: (0.0, 1.4),
     lunge: 0.2,
     item_pitch: 0.0,
+    ..BASE
 };
 pub static STAGGER: Move = Move {
     id: MoveId::Stagger,
@@ -403,6 +487,7 @@ pub static STAGGER: Move = Move {
     range: (0.0, 0.0),
     lunge: 0.0,
     item_pitch: 0.0,
+    ..BASE
 };
 
 pub static STOMP: Move = Move {
@@ -419,7 +504,268 @@ pub static STOMP: Move = Move {
     range: (0.0, 1.2),
     lunge: 0.2,
     item_pitch: 0.0,
+    ..BASE
 };
+
+// ---- combat pass 2: skeletons up close -------------------------------------------------------------
+//
+// Jack (Dec 12): a bow-bash or a kick that shoves you back, then they hop away to shoot again.
+// Strays and bogged the same.
+
+/// A skeleton's ready pose: the bow arm forward, the other hand by the string.
+const SKEL_REST: Pose = pose(arm(-1.4, -0.1, 0.0, -0.15), arm(-1.35, 0.45, 0.0, -0.35), 0.0, 0.0, leg(0.0, 0.0), leg(0.0, 0.0));
+
+// Bow-bash: the bow drawn back past its right shoulder, then hooked across into you. Quick:
+// wind-up 10, strike 10..13, recovery to 24.
+const BASH_COCK: Pose = pose(arm(-1.3, 1.15, 0.15, -1.35), arm(-1.1, -0.3, 0.0, -0.4), 0.5, -0.05, STANCE.0, STANCE.1);
+const BASH_HOLD: Pose = pose(arm(-1.35, 1.3, 0.2, -1.45), arm(-1.05, -0.35, 0.0, -0.45), 0.55, -0.05, STANCE.0, STANCE.1);
+const BASH_END: Pose = pose(arm(-1.55, -0.8, 0.0, -0.25), arm(-1.25, -0.1, 0.0, -0.2), -0.4, 0.12, leg(-0.4, 0.45), leg(0.35, 0.2));
+const BASH_FOLLOW: Pose = pose(arm(-1.4, -1.0, 0.0, -0.4), arm(-1.3, 0.0, 0.0, -0.15), -0.3, 0.06, STANCE.0, STANCE.1);
+static BASH_KEYS: [(f32, Pose); 6] = [(0.0, SKEL_REST), (7.0, BASH_COCK), (10.0, BASH_HOLD), (13.0, BASH_END), (16.0, BASH_FOLLOW), (24.0, SKEL_REST)];
+
+// Kick: the right knee chambered high, leaning back with the arms out, then the foot driven
+// straight out into your middle. Wind-up 11, strike 11..15, recovery to 28.
+const KICK_CHAMBER: Pose = pose(arm(-1.0, 0.45, 0.25, -0.5), arm(-0.95, -0.55, -0.25, -0.5), 0.05, -0.15, leg(-1.45, 1.85), leg(0.1, 0.2));
+const KICK_HOLD: Pose = pose(arm(-1.05, 0.5, 0.3, -0.55), arm(-1.0, -0.6, -0.3, -0.55), 0.08, -0.2, leg(-1.6, 1.95), leg(0.12, 0.25));
+const KICK_OUT: Pose = pose(arm(-0.8, 0.55, 0.35, -0.3), arm(-0.75, -0.65, -0.35, -0.3), 0.0, -0.3, leg(-1.65, 0.05), leg(0.18, 0.3));
+static KICK_KEYS: [(f32, Pose); 6] = [(0.0, SKEL_REST), (8.0, KICK_CHAMBER), (11.0, KICK_HOLD), (14.0, KICK_OUT), (18.0, KICK_OUT), (28.0, SKEL_REST)];
+
+pub static BOW_BASH: Move = Move {
+    id: MoveId::BowBash,
+    keys: &BASH_KEYS,
+    windows: &[w(10.0, 13.0, Side::Right)],
+    damage: 0.75,
+    poise: 12.0,
+    range: (0.0, 1.5),
+    lunge: 0.25,
+    shove: 0.75,
+    hop: 0.55,
+    ..BASE
+};
+pub static KICK: Move = Move {
+    id: MoveId::Kick,
+    keys: &KICK_KEYS,
+    windows: &[w(11.0, 15.0, Side::RightFoot)],
+    damage: 1.0,
+    poise: 16.0,
+    range: (0.0, 1.3),
+    lunge: 0.3,
+    shove: 1.0,
+    hop: 0.55,
+    ..BASE
+};
+
+// ---- combat pass 2: wither skeletons' sword combos ------------------------------------------------
+//
+// Weapon arcs aim with part of `arm_drop` (`Move::aim`): the blade stands out across the grip, so
+// a forward arm already holds it up through the chest. The numbers were tuned against a standing
+// player (see `anim::tests`): blows land on the shoulders and upper chest.
+
+/// The sword held low and ready.
+const W_REST: Pose = pose(arm(-0.7, 0.1, 0.0, -0.35), arm(-0.35, -0.1, 0.0, -0.2), 0.0, 0.0, leg(0.0, 0.0), leg(0.0, 0.0));
+// Slash: raised beside the head over the right shoulder, then down across to the left hip.
+const W_COCK: Pose = pose(arm(-1.2, 0.5, -0.4, -0.9), arm(-1.0, -0.35, 0.0, -0.4), 0.4, -0.08, STANCE.0, STANCE.1);
+const W_COCK_HOLD: Pose = pose(arm(-1.3, 0.6, -0.5, -1.0), arm(-0.95, -0.4, 0.0, -0.45), 0.5, -0.1, STANCE.0, STANCE.1);
+const W_SLASH_END: Pose = pose(arm(-0.6, -0.3, 0.0, -0.2), arm(-0.9, -0.1, 0.0, -0.2), -0.35, 0.15, leg(-0.4, 0.45), leg(0.35, 0.2));
+const W_FOLLOW: Pose = pose(arm(-0.45, -0.45, 0.0, -0.3), arm(-0.7, 0.0, 0.0, -0.2), -0.3, 0.08, STANCE.0, STANCE.1);
+static W_SLASH_KEYS: [(f32, Pose); 6] = [(0.0, W_REST), (8.0, W_COCK), (12.0, W_COCK_HOLD), (16.0, W_SLASH_END), (21.0, W_FOLLOW), (30.0, W_REST)];
+// Combo: the slash, a backslash from the left hip out to the right, then (delayed) the slash
+// again from the top.
+const W_BACK_COCK: Pose = pose(arm(-0.9, -1.05, -0.2, -0.3), arm(-0.85, 0.0, 0.0, -0.2), -0.5, 0.1, STANCE.0, STANCE.1);
+const W_BACK_END: Pose = pose(arm(-1.0, 0.9, 0.15, -0.3), arm(-1.0, -0.3, 0.0, -0.3), 0.5, 0.05, leg(-0.35, 0.4), leg(0.3, 0.25));
+static W_COMBO_KEYS: [(f32, Pose); 11] = [
+    (0.0, W_REST),
+    (8.0, W_COCK),
+    (12.0, W_COCK_HOLD),
+    (16.0, W_SLASH_END),
+    (19.0, W_BACK_COCK),
+    (23.0, W_BACK_END),
+    (30.0, W_COCK),
+    (34.0, W_COCK_HOLD),
+    (38.0, W_SLASH_END),
+    (46.0, W_FOLLOW),
+    (56.0, W_REST),
+];
+// Thrust: drawn back, then a lunge with the blade straight out, angled down at the chest.
+const W_TH_BACK: Pose = pose(arm(-1.0, 0.05, 0.1, -1.5), arm(-1.1, -0.3, 0.0, -0.4), 0.2, -0.05, STANCE.0, STANCE.1);
+const W_TH_OUT: Pose = pose(arm(-2.1, -0.05, 0.0, 0.0), arm(-0.9, -0.35, 0.0, -0.5), -0.25, 0.2, leg(-0.5, 0.5), leg(0.4, 0.2));
+static W_THRUST_KEYS: [(f32, Pose); 6] = [(0.0, W_REST), (10.0, W_TH_BACK), (14.0, W_TH_BACK), (17.0, W_TH_OUT), (23.0, W_TH_OUT), (34.0, W_REST)];
+
+pub static SWORD_SLASH: Move = Move {
+    id: MoveId::SwordSlash,
+    keys: &W_SLASH_KEYS,
+    windows: &[w(12.0, 16.0, Side::Right)],
+    damage: 1.0,
+    poise: 14.0,
+    kind: StrikeKind::Cut,
+    range: (0.0, 1.9),
+    lunge: 0.25,
+    ..BASE
+};
+pub static SWORD_COMBO: Move = Move {
+    id: MoveId::SwordCombo,
+    keys: &W_COMBO_KEYS,
+    windows: &[w(12.0, 16.0, Side::Right), w(19.0, 23.0, Side::Right), w(34.0, 38.0, Side::Right)],
+    damage: 0.8,
+    poise: 11.0,
+    kind: StrikeKind::Cut,
+    range: (0.0, 1.9),
+    lunge: 0.25,
+    ..BASE
+};
+pub static SWORD_THRUST: Move = Move {
+    id: MoveId::SwordThrust,
+    keys: &W_THRUST_KEYS,
+    windows: &[w(14.0, 18.0, Side::Right)],
+    damage: 1.25,
+    poise: 18.0,
+    guard_cost: 1.2,
+    kind: StrikeKind::Stab,
+    range: (1.4, 3.0),
+    lunge: 0.55,
+    item_pitch: -1.57,
+    ..BASE
+};
+
+// ---- combat pass 2: the piglin brute's axe ----------------------------------------------------------
+//
+// Jack (Dec 12): slow wind-ups, 2-3 hit axe combos, and a red-flash overhead slam that must be
+// dodged: a mini-boss.
+
+/// The axe held low, shoulders forward.
+const B_REST: Pose = pose(arm(-0.8, 0.15, 0.0, -0.4), arm(-0.55, -0.2, 0.0, -0.35), 0.0, 0.05, leg(-0.1, 0.15), leg(0.1, 0.15));
+// The chop: the axe raised beside the head over the right shoulder, then down across to the
+// left hip.
+const B_COCK: Pose = pose(arm(-1.35, 0.5, -0.3, -0.9), arm(-1.05, -0.4, 0.0, -0.5), 0.4, -0.1, STANCE.0, STANCE.1);
+const B_COCK_HOLD: Pose = pose(arm(-1.5, 0.6, -0.4, -1.0), arm(-1.0, -0.45, 0.0, -0.55), 0.5, -0.12, STANCE.0, STANCE.1);
+const B_CHOP_END: Pose = pose(arm(-0.6, -0.3, 0.0, -0.2), arm(-0.9, -0.1, 0.0, -0.3), -0.35, 0.2, leg(-0.45, 0.5), leg(0.4, 0.25));
+const B_CHOP_LOW: Pose = pose(arm(-0.45, -0.45, 0.0, -0.3), arm(-0.8, -0.1, 0.0, -0.3), -0.3, 0.15, leg(-0.4, 0.45), leg(0.35, 0.25));
+// The reverse sweep: from the left hip out to the right, waist high.
+const B_SWEEP_COCK: Pose = pose(arm(-0.9, -1.05, -0.2, -0.3), arm(-0.85, 0.05, 0.0, -0.25), -0.55, 0.12, STANCE.0, STANCE.1);
+const B_SWEEP_END: Pose = pose(arm(-1.0, 0.9, 0.15, -0.3), arm(-1.0, -0.35, 0.0, -0.35), 0.55, 0.05, leg(-0.35, 0.4), leg(0.35, 0.25));
+const B_SWEEP_FOLLOW: Pose = pose(arm(-0.85, 1.05, 0.15, -0.4), arm(-0.9, -0.3, 0.0, -0.35), 0.45, 0.0, STANCE.0, STANCE.1);
+// Chop: wind-up 20, the chop 20..24, a 7-tick turn of the wrists, the reverse sweep 31..35,
+// recovery to 54.
+static B_CHOP_KEYS: [(f32, Pose); 8] = [
+    (0.0, B_REST),
+    (14.0, B_COCK),
+    (20.0, B_COCK_HOLD),
+    (24.0, B_CHOP_END),
+    (31.0, B_SWEEP_COCK),
+    (35.0, B_SWEEP_END),
+    (42.0, B_SWEEP_FOLLOW),
+    (54.0, B_REST),
+];
+// Combo: the same two, then the axe back up over the shoulder and a delayed third chop 48..52,
+// recovery to 74.
+static B_COMBO_KEYS: [(f32, Pose); 11] = [
+    (0.0, B_REST),
+    (14.0, B_COCK),
+    (20.0, B_COCK_HOLD),
+    (24.0, B_CHOP_END),
+    (31.0, B_SWEEP_COCK),
+    (35.0, B_SWEEP_END),
+    (43.0, B_COCK),
+    (48.0, B_COCK_HOLD),
+    (52.0, B_CHOP_END),
+    (62.0, B_CHOP_LOW),
+    (74.0, B_REST),
+];
+// Slam: both hands on the haft, high overhead through a long red wind-up (28), down 28..32 into
+// the ground in front, stuck there (the punish window), recovery to 64.
+const B_SLAM_UP: Pose = pose(arm(-2.6, 0.0, 0.25, -0.6), arm(-2.6, 0.0, -0.25, -0.6), 0.0, -0.18, leg(-0.15, 0.25), leg(0.15, 0.25));
+const B_SLAM_TOP: Pose = pose(arm(-2.8, 0.0, 0.3, -0.7), arm(-2.8, 0.0, -0.3, -0.7), 0.0, -0.22, leg(-0.2, 0.3), leg(0.2, 0.3));
+const B_SLAM_DOWN: Pose = pose(arm(-0.9, -0.1, -0.35, -0.05), arm(-0.9, 0.1, 0.35, -0.05), 0.0, 0.3, leg(-0.5, 0.7), leg(0.4, 0.55));
+const B_SLAM_STUCK: Pose = pose(arm(-0.8, -0.1, -0.35, -0.15), arm(-0.8, 0.1, 0.35, -0.15), 0.0, 0.28, leg(-0.45, 0.65), leg(0.35, 0.5));
+static B_SLAM_KEYS: [(f32, Pose); 6] = [(0.0, B_REST), (16.0, B_SLAM_UP), (28.0, B_SLAM_TOP), (32.0, B_SLAM_DOWN), (48.0, B_SLAM_STUCK), (64.0, B_REST)];
+
+pub static AXE_CHOP: Move = Move {
+    id: MoveId::AxeChop,
+    keys: &B_CHOP_KEYS,
+    windows: &[w(20.0, 24.0, Side::Right), w(31.0, 35.0, Side::Right)],
+    damage: 0.9,
+    poise: 22.0,
+    guard_cost: 1.5,
+    kind: StrikeKind::Cut,
+    range: (0.0, 1.6),
+    lunge: 0.25,
+    ..BASE
+};
+pub static AXE_COMBO: Move = Move {
+    id: MoveId::AxeCombo,
+    keys: &B_COMBO_KEYS,
+    windows: &[w(20.0, 24.0, Side::Right), w(31.0, 35.0, Side::Right), w(48.0, 52.0, Side::Right)],
+    damage: 0.85,
+    poise: 20.0,
+    guard_cost: 1.4,
+    kind: StrikeKind::Cut,
+    range: (0.0, 1.6),
+    lunge: 0.25,
+    ..BASE
+};
+pub static AXE_SLAM: Move = Move {
+    id: MoveId::AxeSlam,
+    keys: &B_SLAM_KEYS,
+    windows: &[w(28.0, 32.0, Side::Both)],
+    damage: 1.6,
+    poise: 45.0,
+    guard_cost: 0.0,
+    unblockable: true,
+    kind: StrikeKind::Cut,
+    range: (0.0, 1.9),
+    lunge: 0.3,
+    quake: 1.8,
+    ..BASE
+};
+
+// ---- combat pass 2: witches up close ----------------------------------------------------------------
+//
+// Jack (Dec 12): in melee range a witch throws a harming or slowness potion straight down at your
+// feet, telegraphed, then backs off. No melee. The witch isn't redrawn (its arms are one folded
+// part); the telegraph is the glowing flask raised over its head and the ring on the ground.
+
+static SPLASH_KEYS: [(f32, Pose); 2] = [(0.0, REST), (50.0, REST)];
+/// How far a splash reaches from its mark (blocks, horizontally).
+pub const SPLASH_RADIUS: f64 = 1.75;
+
+pub static SPLASH_HARM: Move = Move {
+    id: MoveId::SplashHarm,
+    keys: &SPLASH_KEYS,
+    range: (0.0, 3.2),
+    throw: Some((18.0, 23.0)),
+    stand: true,
+    ..BASE
+};
+pub static SPLASH_SLOW: Move = Move {
+    id: MoveId::SplashSlow,
+    keys: &SPLASH_KEYS,
+    range: (0.0, 3.2),
+    throw: Some((18.0, 23.0)),
+    stand: true,
+    ..BASE
+};
+
+/// Where a witch's flask is `t` ticks into a throw: raised from its hand (`hand`) over its head
+/// through the wind-up, then arcing down onto `mark` between the release and the landing.
+pub fn flask_at(t: f32, throw: (f32, f32), hand: [f64; 3], mark: [f64; 3]) -> [f64; 3] {
+    let (release, land) = throw;
+    let top = [hand[0], hand[1] + 0.9, hand[2]];
+    if t < release {
+        let k = f64::from((t / release.max(1.0)).clamp(0.0, 1.0));
+        let e = k * k * (3.0 - 2.0 * k);
+        return [hand[0], hand[1] + (top[1] - hand[1]) * e, hand[2]];
+    }
+    let k = f64::from(((t - release) / (land - release).max(1.0)).clamp(0.0, 1.0));
+    let ground = [mark[0], mark[1] + 0.1, mark[2]];
+    let apex = 0.6 * 4.0 * k * (1.0 - k);
+    [top[0] + (ground[0] - top[0]) * k, top[1] + (ground[1] - top[1]) * k + apex, top[2] + (ground[2] - top[2]) * k]
+}
+
+/// How hard a splash lands on a body `d` blocks (horizontally) from its mark: 1 at the mark,
+/// one half at the edge, None outside.
+pub fn splash_share(d: f64) -> Option<f64> {
+    (d <= SPLASH_RADIUS).then(|| 1.0 - 0.5 * (d / SPLASH_RADIUS))
+}
 
 pub fn get(id: MoveId) -> &'static Move {
     match id {
@@ -432,26 +778,64 @@ pub fn get(id: MoveId) -> &'static Move {
         MoveId::Flail => &FLAIL,
         MoveId::Stagger => &STAGGER,
         MoveId::Stomp => &STOMP,
+        MoveId::BowBash => &BOW_BASH,
+        MoveId::Kick => &KICK,
+        MoveId::SwordSlash => &SWORD_SLASH,
+        MoveId::SwordCombo => &SWORD_COMBO,
+        MoveId::SwordThrust => &SWORD_THRUST,
+        MoveId::AxeChop => &AXE_CHOP,
+        MoveId::AxeCombo => &AXE_COMBO,
+        MoveId::AxeSlam => &AXE_SLAM,
+        MoveId::SplashHarm => &SPLASH_HARM,
+        MoveId::SplashSlow => &SPLASH_SLOW,
     }
 }
 
-// ---- the family ---------------------------------------------------------------------------------
+// ---- the families ---------------------------------------------------------------------------------
 
+/// A kind of mob that fights with our movesets: the zombie family (pass 1) and the humanoids
+/// of pass 2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     Zombie,
     Husk,
     Drowned,
     Villager,
+    Skeleton,
+    Stray,
+    Bogged,
+    WitherSkeleton,
+    Brute,
+    Witch,
 }
 
 impl Family {
+    /// Every kind with a moveset (the goal registration walks it).
+    pub const KINDS: [&'static str; 10] = [
+        "minecraft:zombie",
+        "minecraft:husk",
+        "minecraft:drowned",
+        "minecraft:zombie_villager",
+        "minecraft:skeleton",
+        "minecraft:stray",
+        "minecraft:bogged",
+        "minecraft:wither_skeleton",
+        "minecraft:piglin_brute",
+        "minecraft:witch",
+    ];
+
     pub fn of(kind: &str) -> Option<Family> {
         Some(match kind {
             "minecraft:zombie" => Family::Zombie,
             "minecraft:husk" => Family::Husk,
             "minecraft:drowned" => Family::Drowned,
             "minecraft:zombie_villager" => Family::Villager,
+            "minecraft:skeleton" => Family::Skeleton,
+            "minecraft:stray" => Family::Stray,
+            "minecraft:bogged" => Family::Bogged,
+            "minecraft:wither_skeleton" => Family::WitherSkeleton,
+            "minecraft:piglin_brute" => Family::Brute,
+            "minecraft:witch" => Family::Witch,
             _ => return None,
         })
     }
@@ -459,12 +843,23 @@ impl Family {
     pub fn slowness(self) -> f32 {
         if self == Family::Husk { 1.15 } else { 1.0 }
     }
-    /// How big vanilla draws it (`HuskRenderer` draws husks at 1.0625).
+    /// How big vanilla draws it (`HuskRenderer` draws husks at 1.0625, wither skeletons are 1.2,
+    /// a witch is a villager's 15/16).
     pub fn render_scale(self) -> f64 {
-        if self == Family::Husk { 1.0625 } else { 1.0 }
+        match self {
+            Family::Husk => 1.0625,
+            Family::WitherSkeleton => 1.2,
+            Family::Witch => 0.9375,
+            _ => 1.0,
+        }
     }
     pub fn damage(self) -> f32 {
         if self == Family::Husk { 1.15 } else { 1.0 }
+    }
+    /// Whether a move redraws its body with bent limbs (a witch's arms are one folded part, so
+    /// it keeps vanilla's body and its telegraph is the flask).
+    pub fn redrawn(self) -> bool {
+        self != Family::Witch
     }
     /// The model layer and texture we redraw it from.
     pub fn layer(self, baby: bool) -> &'static str {
@@ -477,6 +872,12 @@ impl Family {
             (Family::Drowned, true) => "minecraft:drowned_baby#main",
             (Family::Villager, false) => "minecraft:zombie_villager#main",
             (Family::Villager, true) => "minecraft:zombie_villager_baby#main",
+            (Family::Skeleton, _) => "minecraft:skeleton#main",
+            (Family::Stray, _) => "minecraft:stray#main",
+            (Family::Bogged, _) => "minecraft:bogged#main",
+            (Family::WitherSkeleton, _) => "minecraft:wither_skeleton#main",
+            (Family::Brute, _) => "minecraft:piglin_brute#main",
+            (Family::Witch, _) => "minecraft:witch#main",
         }
     }
     pub fn texture(self) -> &'static str {
@@ -485,6 +886,22 @@ impl Family {
             Family::Husk => "entity/zombie/husk",
             Family::Drowned => "entity/zombie/drowned",
             Family::Villager => "entity/zombie_villager/zombie_villager",
+            Family::Skeleton => "entity/skeleton/skeleton",
+            Family::Stray => "entity/skeleton/stray",
+            Family::Bogged => "entity/skeleton/bogged",
+            Family::WitherSkeleton => "entity/skeleton/wither_skeleton",
+            Family::Brute => "entity/piglin/piglin_brute",
+            Family::Witch => "entity/witch/witch",
+        }
+    }
+    /// The clothing layer vanilla draws over it with a model of its own (a stray's rags, a
+    /// bogged's moss): the layer and its texture. Vanilla would draw it in its own pose over
+    /// our bent limbs, so a move draws it on ours instead.
+    pub fn outer(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Family::Stray => Some(("minecraft:stray#outer", "entity/skeleton/stray_overlay")),
+            Family::Bogged => Some(("minecraft:bogged#outer", "entity/skeleton/bogged_overlay")),
+            _ => None,
         }
     }
     /// The trail's glow (0xRRGGBB).
@@ -494,6 +911,12 @@ impl Family {
             Family::Husk => 0xFFC66A,
             Family::Drowned => 0x6AE6FF,
             Family::Villager => 0xC8FF6A,
+            Family::Skeleton => 0xF2F0E4,
+            Family::Stray => 0x9FE3FF,
+            Family::Bogged => 0xB4E05A,
+            Family::WitherSkeleton => 0xC890FF,
+            Family::Brute => 0xFFC14D,
+            Family::Witch => 0xC070FF,
         }
     }
     pub fn growl(self) -> &'static str {
@@ -502,36 +925,120 @@ impl Family {
             Family::Husk => "minecraft:entity.husk.ambient",
             Family::Drowned => "minecraft:entity.drowned.ambient",
             Family::Villager => "minecraft:entity.zombie_villager.ambient",
+            Family::Skeleton => "minecraft:entity.skeleton.ambient",
+            Family::Stray => "minecraft:entity.stray.ambient",
+            Family::Bogged => "minecraft:entity.bogged.ambient",
+            Family::WitherSkeleton => "minecraft:entity.wither_skeleton.ambient",
+            Family::Brute => "minecraft:entity.piglin_brute.angry",
+            Family::Witch => "minecraft:entity.witch.celebrate",
         }
+    }
+    /// How far (horizontally, feet to feet) it looks for a move: its longest move's far end.
+    pub fn decide_range(self) -> f64 {
+        match self {
+            Family::Skeleton | Family::Stray | Family::Bogged => BOW_BASH.range.1,
+            Family::WitherSkeleton => SWORD_THRUST.range.1,
+            Family::Brute => AXE_SLAM.range.1,
+            Family::Witch => SPLASH_HARM.range.1,
+            _ => DECIDE_RANGE,
+        }
+    }
+    /// The pause after a move before the next (ticks: the least, and the most extra). A
+    /// skeleton waits long enough to shoot, a witch to back off.
+    pub fn pause(self) -> (i64, i64) {
+        match self {
+            Family::Skeleton | Family::Stray | Family::Bogged => (40, 30),
+            Family::Witch => (60, 40),
+            Family::Brute => (14, 18),
+            Family::WitherSkeleton => (10, 14),
+            _ => (8, 14),
+        }
+    }
+    /// An effect its hits leave (id, ticks, amplifier): a wither skeleton's withering, as
+    /// vanilla's melee gives it.
+    pub fn on_hit(self) -> Option<(&'static str, i32, i32)> {
+        (self == Family::WitherSkeleton).then_some(("minecraft:wither", 200, 0))
     }
 }
 
-/// What a family member picks at `dist` from its target: `roll` is a uniform draw 0..1,
-/// `grab_ready` whether its grab cooldown is over, `trident` whether it holds one.
-/// How far (horizontally, feet to feet) a family mob looks for a move: the grab's far end.
+/// How far (horizontally, feet to feet) a zombie-family mob looks for a move: the grab's far end.
 pub const DECIDE_RANGE: f64 = 2.6;
 
+/// What a family member picks at `dist` from its target: `roll` is a uniform draw 0..1,
+/// `special_ready` whether its special's cooldown is over (a zombie's grab, a brute's slam),
+/// `trident` whether it holds one.
 ///
 /// A target lying on the ground (injury Phase 3) is only ever stomped: from close enough, or
-/// nothing yet (it walks in).
-pub fn choose(family: Family, dist: f64, roll: f32, grab_ready: bool, trident: bool, target_down: bool) -> Option<MoveId> {
+/// nothing yet (it walks in). Skeletons leave a downed target to their bows; a witch splashes it.
+pub fn choose(family: Family, dist: f64, roll: f32, special_ready: bool, trident: bool, target_down: bool) -> Option<MoveId> {
     let in_range = |m: &Move| dist >= m.range.0 && dist <= m.range.1;
-    if target_down {
-        return in_range(&STOMP).then_some(MoveId::Stomp);
-    }
-    if family == Family::Drowned && trident && in_range(&THRUST) && roll < 0.55 {
-        return Some(MoveId::Thrust);
-    }
-    if dist > SWIPE.range.1 {
-        return (grab_ready && in_range(&GRAB) && roll < 0.35).then_some(MoveId::Grab);
-    }
-    let heavy = if family == Family::Villager { MoveId::Flail } else { MoveId::Slam };
-    if grab_ready && in_range(&GRAB) && roll < 0.15 {
-        Some(MoveId::Grab)
-    } else if roll < 0.6 {
-        Some(MoveId::Swipe)
-    } else {
-        Some(heavy)
+    match family {
+        Family::Skeleton | Family::Stray | Family::Bogged => {
+            if target_down {
+                None
+            } else if in_range(&KICK) && roll < 0.45 {
+                Some(MoveId::Kick)
+            } else {
+                in_range(&BOW_BASH).then_some(MoveId::BowBash)
+            }
+        }
+        Family::WitherSkeleton => {
+            if target_down {
+                return in_range(&STOMP).then_some(MoveId::Stomp);
+            }
+            let thrust = in_range(&SWORD_THRUST);
+            if dist > SWORD_SLASH.range.1 {
+                (thrust && roll < 0.7).then_some(MoveId::SwordThrust)
+            } else if roll < 0.4 {
+                Some(MoveId::SwordSlash)
+            } else if roll < 0.8 || !thrust {
+                Some(MoveId::SwordCombo)
+            } else {
+                Some(MoveId::SwordThrust)
+            }
+        }
+        Family::Brute => {
+            if target_down {
+                return in_range(&STOMP).then_some(MoveId::Stomp);
+            }
+            if special_ready && in_range(&AXE_SLAM) && roll < 0.3 {
+                Some(MoveId::AxeSlam)
+            } else if !in_range(&AXE_CHOP) {
+                None
+            } else if roll < 0.65 {
+                Some(MoveId::AxeChop)
+            } else {
+                Some(MoveId::AxeCombo)
+            }
+        }
+        Family::Witch => {
+            if !in_range(&SPLASH_HARM) {
+                None
+            } else if roll < 0.6 {
+                Some(MoveId::SplashHarm)
+            } else {
+                Some(MoveId::SplashSlow)
+            }
+        }
+        Family::Zombie | Family::Husk | Family::Drowned | Family::Villager => {
+            if target_down {
+                return in_range(&STOMP).then_some(MoveId::Stomp);
+            }
+            if family == Family::Drowned && trident && in_range(&THRUST) && roll < 0.55 {
+                return Some(MoveId::Thrust);
+            }
+            if dist > SWIPE.range.1 {
+                return (special_ready && in_range(&GRAB) && roll < 0.35).then_some(MoveId::Grab);
+            }
+            let heavy = if family == Family::Villager { MoveId::Flail } else { MoveId::Slam };
+            if special_ready && in_range(&GRAB) && roll < 0.15 {
+                Some(MoveId::Grab)
+            } else if roll < 0.6 {
+                Some(MoveId::Swipe)
+            } else {
+                Some(heavy)
+            }
+        }
     }
 }
 
@@ -539,7 +1046,7 @@ pub fn choose(family: Family, dist: f64, roll: f32, grab_ready: bool, trident: b
 mod tests {
     use super::*;
 
-    const ALL: [MoveId; 9] = [
+    pub(crate) const ALL: [MoveId; 19] = [
         MoveId::Swipe,
         MoveId::SwipeBack,
         MoveId::Slam,
@@ -549,6 +1056,16 @@ mod tests {
         MoveId::Flail,
         MoveId::Stagger,
         MoveId::Stomp,
+        MoveId::BowBash,
+        MoveId::Kick,
+        MoveId::SwordSlash,
+        MoveId::SwordCombo,
+        MoveId::SwordThrust,
+        MoveId::AxeChop,
+        MoveId::AxeCombo,
+        MoveId::AxeSlam,
+        MoveId::SplashHarm,
+        MoveId::SplashSlow,
     ];
 
     #[test]
@@ -598,6 +1115,116 @@ mod tests {
             assert_eq!(choose(Family::Zombie, 1.0, roll, true, false, true), Some(MoveId::Stomp));
             assert_eq!(choose(Family::Drowned, 1.1, roll, true, true, true), Some(MoveId::Stomp));
             assert_eq!(choose(Family::Zombie, 2.0, roll, true, false, true), None);
+        }
+    }
+
+    #[test]
+    fn every_id_maps_to_its_own_move() {
+        for id in ALL {
+            assert_eq!(get(id).id, id);
+        }
+        assert_eq!(MoveId::from_u8(0), None);
+        assert_eq!(MoveId::from_u8(20), None);
+    }
+
+    #[test]
+    fn every_family_kind_round_trips() {
+        for k in Family::KINDS {
+            let f = Family::of(k).expect(k);
+            assert!(f.decide_range() > 0.0);
+            assert!(f.layer(false).ends_with("#main"), "{k}");
+        }
+        assert_eq!(Family::of("minecraft:piglin"), None);
+        assert_eq!(Family::of("minecraft:vindicator"), None);
+        assert!(!Family::Witch.redrawn());
+        assert!(Family::Brute.redrawn());
+    }
+
+    #[test]
+    fn skeletons_bash_or_kick_only_up_close() {
+        for f in [Family::Skeleton, Family::Stray, Family::Bogged] {
+            assert_eq!(choose(f, 1.0, 0.2, true, false, false), Some(MoveId::Kick));
+            assert_eq!(choose(f, 1.0, 0.8, true, false, false), Some(MoveId::BowBash));
+            assert_eq!(choose(f, 1.45, 0.2, true, false, false), Some(MoveId::BowBash));
+            assert_eq!(choose(f, 2.5, 0.2, true, false, false), None, "farther, it shoots");
+            assert_eq!(choose(f, 1.0, 0.2, true, false, true), None, "a downed target is left to the bow");
+        }
+        // Both shove and hop away.
+        for m in [&BOW_BASH, &KICK] {
+            assert!(m.shove > 0.0 && m.hop > 0.0);
+        }
+    }
+
+    #[test]
+    fn wither_skeletons_combo_up_close_and_thrust_from_range() {
+        let f = Family::WitherSkeleton;
+        assert_eq!(choose(f, 1.0, 0.2, true, false, false), Some(MoveId::SwordSlash));
+        assert_eq!(choose(f, 1.0, 0.6, true, false, false), Some(MoveId::SwordCombo));
+        assert_eq!(choose(f, 1.6, 0.9, true, false, false), Some(MoveId::SwordThrust));
+        assert_eq!(choose(f, 2.5, 0.3, true, false, false), Some(MoveId::SwordThrust));
+        assert_eq!(choose(f, 2.5, 0.9, true, false, false), None);
+        assert_eq!(SWORD_COMBO.windows.len(), 3);
+        assert_eq!(Family::WitherSkeleton.on_hit(), Some(("minecraft:wither", 200, 0)));
+    }
+
+    #[test]
+    fn the_brute_combos_and_slams_with_a_red_flash() {
+        let f = Family::Brute;
+        assert_eq!(choose(f, 1.0, 0.1, true, false, false), Some(MoveId::AxeSlam));
+        assert_eq!(choose(f, 1.0, 0.1, false, false, false), Some(MoveId::AxeChop), "the slam waits out its cooldown");
+        assert_eq!(choose(f, 1.0, 0.9, true, false, false), Some(MoveId::AxeCombo));
+        assert_eq!(AXE_CHOP.windows.len(), 2);
+        assert_eq!(AXE_COMBO.windows.len(), 3);
+        // Slow wind-ups: a full second before the first chop, 1.4 s before the slam.
+        assert!(AXE_CHOP.strike_at() >= 20.0 && AXE_COMBO.strike_at() >= 20.0);
+        assert!(AXE_SLAM.strike_at() >= 28.0);
+        assert!(AXE_SLAM.unblockable && !AXE_SLAM.grab && AXE_SLAM.quake > 0.0);
+        assert!(!AXE_CHOP.unblockable && !AXE_COMBO.unblockable);
+    }
+
+    #[test]
+    fn witches_only_splash() {
+        let f = Family::Witch;
+        assert_eq!(choose(f, 1.0, 0.3, true, false, false), Some(MoveId::SplashHarm));
+        assert_eq!(choose(f, 1.0, 0.8, true, false, false), Some(MoveId::SplashSlow));
+        assert_eq!(choose(f, 4.0, 0.3, true, false, false), None);
+        for m in [&SPLASH_HARM, &SPLASH_SLOW] {
+            assert!(m.windows.is_empty(), "no melee");
+            assert!(m.stand);
+            let (release, land) = m.throw.unwrap();
+            // The mark stops following 6 ticks before the release: over half a second to step out.
+            assert!(land - m.commit_at() >= 10.0);
+            assert!(release < land && land < m.length());
+        }
+    }
+
+    #[test]
+    fn the_flask_rises_then_lands_on_the_mark() {
+        let hand = [0.0, 65.3, 0.0];
+        let mark = [2.0, 64.0, 1.0];
+        let throw = (18.0, 23.0);
+        assert_eq!(flask_at(0.0, throw, hand, mark), hand);
+        let top = flask_at(18.0, throw, hand, mark);
+        assert!((top[1] - 66.2).abs() < 1e-6);
+        let mid = flask_at(20.5, throw, hand, mark);
+        assert!(mid[1] > 65.0 && mid[0] > 0.5 && mid[0] < 1.5, "{mid:?}");
+        let end = flask_at(23.0, throw, hand, mark);
+        assert!((end[0] - 2.0).abs() < 1e-9 && (end[1] - 64.1).abs() < 1e-9 && (end[2] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_splash_is_strongest_at_its_mark() {
+        assert_eq!(splash_share(0.0), Some(1.0));
+        assert_eq!(splash_share(SPLASH_RADIUS), Some(0.5));
+        assert_eq!(splash_share(SPLASH_RADIUS + 0.01), None);
+    }
+
+    #[test]
+    fn the_new_moves_commit_before_they_strike() {
+        for id in [MoveId::BowBash, MoveId::Kick, MoveId::SwordSlash, MoveId::SwordCombo, MoveId::SwordThrust, MoveId::AxeChop, MoveId::AxeCombo, MoveId::AxeSlam] {
+            let m = get(id);
+            assert!(m.commit_at() < m.strike_at(), "{id:?}");
+            assert!(m.strike_at() >= 10.0, "{id:?}: a readable wind-up");
         }
     }
 }

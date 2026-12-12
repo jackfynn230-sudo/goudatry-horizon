@@ -1,8 +1,11 @@
-//! Drawing the fights: a zombie-family mob mid-move is redrawn from its baked model with its
-//! arms bent at the elbows and legs at the knees, its held weapon at the bent hand; a glowing 3D
-//! ribbon follows each strike's arc; hits flash as small 3D bursts; the lock-on target wears a
-//! turning diamond. Everything here is world geometry (no particles, no sprites), so it draws
-//! the same under shader packs. Arcs come from `anim`, the same maths the server hits with.
+//! Drawing the fights: a moveset mob mid-move (the zombie family, skeletons, wither skeletons,
+//! piglin brutes) is redrawn from its baked model with its arms bent at the elbows and legs at
+//! the knees, its held weapon at the bent hand; a glowing 3D ribbon follows each strike's arc;
+//! hits flash as small 3D bursts; the lock-on target wears a turning diamond. A witch's throw is
+//! a glowing flask over its head and a ring on the ground where it will land; evoker fangs are
+//! announced by glowing cracks racing along the ground. Everything here is world geometry (no
+//! particles, no sprites), so it draws the same under shader packs. Arcs come from `anim`, the
+//! same maths the server hits with.
 
 use super::anim::{self, Frame, Reach};
 use super::client::{self, Seen, wrap};
@@ -11,9 +14,9 @@ use super::net;
 use crate::injury::bodymesh;
 use crate::math::*;
 use mod_api::{
-    ClientHost, EquipmentRenderPart, EquipmentRenderSlot, HumanoidPart, Identifier, ItemDisplayContext, ItemStack, ModelPart, ModelPolygon,
-    PartPose, RenderLivingPostEvent, RenderLivingPreEvent, RenderWornEquipmentEvent, SubmitCustomGeometryEvent, WorldDepth,
-    WorldQuad,
+    BlockEntityDrawContext, ClientHost, EquipmentRenderPart, EquipmentRenderSlot, HumanoidPart, Identifier, ItemDisplayContext, ItemStack,
+    MobRender, ModelPart, ModelPolygon, PartPose, PosedParts, RenderLivingPostEvent, RenderLivingPreEvent, RenderWornEquipmentEvent,
+    SubmitCustomGeometryEvent, WorldDepth, WorldQuad,
 };
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -22,6 +25,14 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 const NEAR: f64 = 24.0;
 const WHITE: u32 = 0xFF_FFFF;
 const UNBLOCKABLE: u32 = 0xFF_3A2E;
+/// A harming potion's glow, a slowness potion's, the brute's shockwave's, and an evoker crack's.
+const HARM: u32 = 0xFF_2F6A;
+const SLOW: u32 = 0x8F_B4FF;
+const QUAKE: u32 = 0xFF_A040;
+const CRACK: u32 = 0xFF_B347;
+const CRACK_HOT: u32 = 0xFF_F2D0;
+/// How long before a fang bites its crack starts to show (ticks): Jack's half second.
+pub const CRACK_LEAD: f64 = 10.0;
 
 type Piece = (Vec<ModelPolygon>, PartPose);
 
@@ -52,12 +63,14 @@ fn baked(host: &dyn ClientHost, layer: &'static str) -> Option<Baked> {
             let root = host.bake_layer(layer)?;
             let piece = |name: &str, joint: Option<f32>| -> Option<Piece> {
                 let p = root.get_child(name)?;
+                // With its children (a piglin's sleeves, jacket and trousers).
+                let flat = crate::ragdoll::draw::flatten(p);
                 let polys = match joint {
                     Some(j) => {
                         let lines = bodymesh::bend_lines(j);
-                        bodymesh::cut(&p.polygons, &bodymesh::Cut { split_y: &lines, ..Default::default() })
+                        bodymesh::cut(&flat, &bodymesh::Cut { split_y: &lines, ..Default::default() })
                     }
-                    None => p.polygons.clone(),
+                    None => flat,
                 };
                 Some((polys, p.initial_pose()))
             };
@@ -71,10 +84,11 @@ fn baked(host: &dyn ClientHost, layer: &'static str) -> Option<Baked> {
         .clone()
 }
 
-/// Whether this mob is drawn by us this frame: a grown family member mid-move, near the camera.
+/// Whether this mob is drawn by us this frame: a grown moveset mob mid-move, near the camera
+/// (a witch keeps vanilla's body).
 fn drawn(host: &dyn ClientHost, id: u32, kind: &str, baby: bool) -> Option<(Family, Seen)> {
     let family = Family::of(kind)?;
-    if baby {
+    if baby || !family.redrawn() {
         return None;
     }
     let seen = client::client().moves.get(&id).cloned()?;
@@ -89,10 +103,14 @@ fn move_t(host: &dyn ClientHost, seen: &Seen, partial: f32) -> Option<(MoveId, f
     Some((id, ((now - seen.mv.started) as f32 + partial) / seen.mv.stretch.max(0.1)))
 }
 
-pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) {
+/// Before a mob is drawn: a moveset mob mid-move has its vanilla body hidden (we draw ours in
+/// `living_post`). A stray or bogged is drawn whole here instead, its clothing on our bent limbs,
+/// and vanilla's draw is cancelled (true): vanilla's clothing layer would stay in its own pose.
+pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bool {
     let m = e.entity;
-    if drawn(host, m.id, m.kind, m.baby).is_none() {
-        return;
+    let Some((family, seen)) = drawn(host, m.id, m.kind, m.baby) else { return false };
+    if family.outer().is_some_and(|(layer, _)| baked(host, layer).is_some()) && draw_body(host, m, None, &mut *e.draw, family, &seen) {
+        return true;
     }
     // The head too: redrawn on the leaning, turned body so it stays on the neck.
     for p in [
@@ -106,6 +124,7 @@ pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) {
     ] {
         e.hidden.hide(p);
     }
+    false
 }
 
 pub fn worn_equipment(host: &dyn ClientHost, e: &mut RenderWornEquipmentEvent<'_>) {
@@ -152,12 +171,19 @@ fn arm_pose(pose: &Pose, right: bool, base: PartPose, vanilla: Option<PartPose>,
 pub fn living_post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
     let m = e.entity;
     let Some((family, seen)) = drawn(host, m.id, m.kind, m.baby) else { return };
-    let Some((mv_id, t)) = move_t(host, &seen, m.partial) else { return };
-    let Some(model) = baked(host, family.layer(false)) else { return };
+    draw_body(host, m, e.parts, &mut *e.draw, family, &seen);
+}
+
+/// Draw a mob's body in its move's pose, blended from vanilla's (`parts`, when vanilla posed it
+/// this frame) by the move's fade, with its held item and any clothing layer. False when its
+/// model or move couldn't be had.
+fn draw_body(host: &dyn ClientHost, m: &MobRender<'_>, parts: Option<&PosedParts>, draw: &mut dyn BlockEntityDrawContext, family: Family, seen: &Seen) -> bool {
+    let Some((mv_id, t)) = move_t(host, seen, m.partial) else { return false };
+    let Some(model) = baked(host, family.layer(false)) else { return false };
+    let outer = family.outer().and_then(|(layer, texture)| baked(host, layer).map(|b| (b, texture)));
     let mv = moves::get(mv_id);
     let pose: Pose = mv.aimed_at(t, seen.mv.drop);
     let w = anim::blend_weight(t, mv.length());
-    let parts = e.parts;
     let vanilla = |p: HumanoidPart| parts.and_then(|ps| ps.parts.iter().flatten().find(|x| x.part == p).map(|x| x.pose));
 
     // A grab's wind-up flushes red; a hurt mob flushes as vanilla's overlay would.
@@ -171,7 +197,6 @@ pub fn living_post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
         tint = 0xFF_8080;
     }
 
-    let draw = &mut *e.draw;
     draw.push();
     // Turn from where the body faces to where the move faces.
     let facing = seen.prev_facing + wrap(seen.facing - seen.prev_facing) * m.partial;
@@ -183,45 +208,51 @@ pub fn living_post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
     draw.scale([size; 3]);
     draw.translate([0.0, -1.501, 0.0]);
 
-    let mut children: Vec<(String, ModelPart)> = Vec::new();
-    // The head on the neck: it leans with the body and, mid-move, looks where the move goes
-    // (the body is already turned there); its own look pitch is kept.
-    let mut head = model.head.clone();
-    let hv = vanilla(HumanoidPart::Head).unwrap_or(head.initial_pose());
-    let hb = head.initial_pose();
-    head.load_pose(PartPose::offset_and_rotation(
-        hb.x,
-        hb.y,
-        hb.z,
-        hv.x_rot + pose.lean * w,
-        lerp(hv.y_rot, pose.twist * 0.6, w),
-        lerp(hv.z_rot, 0.0, w),
-    ));
-    head.set_initial_pose(head.store_pose());
-    children.push(("head".into(), head));
-    let (bp, bpose) = &model.body;
-    let body = part_pose(*bpose, vanilla(HumanoidPart::Body), [pose.lean, pose.twist, 0.0], None, w);
-    children.push(("body".into(), ModelPart::new(bp.clone(), Vec::new(), body)));
-    for (i, right) in [true, false].into_iter().enumerate() {
-        let (polys, base) = &model.arms[i];
-        let arm = if right { pose.right } else { pose.left };
-        let mut polys = polys.clone();
-        bodymesh::bend(&mut polys, anim::ELBOW as f32, arm.elbow * w);
-        let vp = vanilla(if right { HumanoidPart::RightArm } else { HumanoidPart::LeftArm });
-        let pp = arm_pose(&pose, right, *base, vp, w);
-        children.push((if right { "right_arm" } else { "left_arm" }.into(), ModelPart::new(polys, Vec::new(), pp)));
+    let posed = |model: &Baked| -> ModelPart {
+        let mut children: Vec<(String, ModelPart)> = Vec::new();
+        // The head on the neck: it leans with the body and, mid-move, looks where the move goes
+        // (the body is already turned there); its own look pitch is kept.
+        let mut head = model.head.clone();
+        let hv = vanilla(HumanoidPart::Head).unwrap_or(head.initial_pose());
+        let hb = head.initial_pose();
+        head.load_pose(PartPose::offset_and_rotation(
+            hb.x,
+            hb.y,
+            hb.z,
+            hv.x_rot + pose.lean * w,
+            lerp(hv.y_rot, pose.twist * 0.6, w),
+            lerp(hv.z_rot, 0.0, w),
+        ));
+        head.set_initial_pose(head.store_pose());
+        children.push(("head".into(), head));
+        let (bp, bpose) = &model.body;
+        let body = part_pose(*bpose, vanilla(HumanoidPart::Body), [pose.lean, pose.twist, 0.0], None, w);
+        children.push(("body".into(), ModelPart::new(bp.clone(), Vec::new(), body)));
+        for (i, right) in [true, false].into_iter().enumerate() {
+            let (polys, base) = &model.arms[i];
+            let arm = if right { pose.right } else { pose.left };
+            let mut polys = polys.clone();
+            bodymesh::bend(&mut polys, anim::ELBOW as f32, arm.elbow * w);
+            let vp = vanilla(if right { HumanoidPart::RightArm } else { HumanoidPart::LeftArm });
+            let pp = arm_pose(&pose, right, *base, vp, w);
+            children.push((if right { "right_arm" } else { "left_arm" }.into(), ModelPart::new(polys, Vec::new(), pp)));
+        }
+        for (i, right) in [true, false].into_iter().enumerate() {
+            let (polys, base) = &model.legs[i];
+            let leg = if right { pose.right_leg } else { pose.left_leg };
+            let mut polys = polys.clone();
+            bodymesh::bend(&mut polys, 6.0, leg.knee * w);
+            let vp = vanilla(if right { HumanoidPart::RightLeg } else { HumanoidPart::LeftLeg });
+            let pp = part_pose(*base, vp, [leg.hip, 0.0, 0.0], None, w);
+            children.push((if right { "right_leg" } else { "left_leg" }.into(), ModelPart::new(polys, Vec::new(), pp)));
+        }
+        ModelPart::new(Vec::new(), children, PartPose::ZERO)
+    };
+    draw.model_part(&posed(&model), family.texture(), tint);
+    // A stray's or bogged's clothing, on the same bent limbs.
+    if let Some((outer, texture)) = &outer {
+        draw.model_part(&posed(outer), texture, tint);
     }
-    for (i, right) in [true, false].into_iter().enumerate() {
-        let (polys, base) = &model.legs[i];
-        let leg = if right { pose.right_leg } else { pose.left_leg };
-        let mut polys = polys.clone();
-        bodymesh::bend(&mut polys, 6.0, leg.knee * w);
-        let vp = vanilla(if right { HumanoidPart::RightLeg } else { HumanoidPart::LeftLeg });
-        let pp = part_pose(*base, vp, [leg.hip, 0.0, 0.0], None, w);
-        children.push((if right { "right_leg" } else { "left_leg" }.into(), ModelPart::new(polys, Vec::new(), pp)));
-    }
-    let root = ModelPart::new(Vec::new(), children, PartPose::ZERO);
-    draw.model_part(&root, family.texture(), tint);
 
     // The held item, at the bent right hand (as `ItemInHandLayer` holds it, plus the elbow).
     // From the move's packet: a client reads no other mob's hands.
@@ -250,6 +281,7 @@ pub fn living_post(host: &dyn ClientHost, e: &mut RenderLivingPostEvent<'_>) {
         draw.pop();
     }
     draw.pop();
+    true
 }
 
 // ---- world geometry -----------------------------------------------------------------------------
@@ -305,6 +337,128 @@ impl Mesh {
     }
 }
 
+impl Mesh {
+    /// A flat strip on the ground from `a` to `b`, `w` wide.
+    fn strip(&mut self, a: V3, b: V3, w: f64, color: u32) {
+        let d = sub(b, a);
+        let l = (d[0] * d[0] + d[2] * d[2]).sqrt();
+        if l < 1e-6 {
+            return;
+        }
+        let side = [-d[2] / l * w * 0.5, 0.0, d[0] / l * w * 0.5];
+        self.quad(add(a, side), add(b, side), sub(b, side), sub(a, side), color);
+    }
+    /// A low glowing fin standing on the ground from `a` to `b`, `h` tall.
+    fn fin(&mut self, a: V3, b: V3, h: f64, color: u32) {
+        self.quad(a, b, add(b, [0.0, h, 0.0]), add(a, [0.0, h, 0.0]), color);
+    }
+    /// Cracks running out over the ground from `at`, up to `r` long.
+    fn cracks(&mut self, at: V3, r: f64, n: usize, seed: u64, color: u32) {
+        let mut rng = Rng::new(seed);
+        let at = add(at, [0.0, 0.02, 0.0]);
+        for i in 0..n {
+            let mut ang = (i as f64 + rng.range(-0.3, 0.3)) / n as f64 * std::f64::consts::TAU;
+            let mut p = at;
+            let steps = 4;
+            for _ in 0..steps {
+                ang += rng.range(-0.45, 0.45);
+                let q = add(p, [ang.cos() * r / steps as f64, 0.0, ang.sin() * r / steps as f64]);
+                self.strip(p, q, 0.07, color);
+                p = q;
+            }
+        }
+    }
+}
+
+/// A witch's throw at timeline tick `t`: the glowing flask raised over its head then arcing onto
+/// the mark, and the ring on the ground where it will land, closing in as the landing nears.
+fn draw_throw(mesh: &mut Mesh, frame: &Frame, mv: MoveId, throw: (f32, f32), t: f32, mark: V3) {
+    let (release, land) = throw;
+    if t > land {
+        return;
+    }
+    let color = if mv == MoveId::SplashHarm { HARM } else { SLOW };
+    let k = f64::from((t / land).clamp(0.0, 1.0));
+    let ground = add(mark, [0.0, 0.03, 0.0]);
+    let r = moves::SPLASH_RADIUS;
+    // The ring where it lands, brightening, and a second one closing in to the landing.
+    let pulse = 0.75 + 0.25 * f64::from((t * (0.4 + 0.6 * k as f32)).sin());
+    mesh.ring(ground, r, 0.1, argb((0.3 + 0.6 * k) * pulse, color));
+    mesh.ring(ground, (r * (1.0 - k)).max(0.08), 0.07, argb(0.4 + 0.5 * k, color | 0x30_3030));
+    // The flask at the witch's folded hands, over its head, then thrown.
+    let hand = add(add(frame.feet, [0.0, 1.15 * frame.scale, 0.0]), scale(frame.forward(), 0.35 * frame.scale));
+    let at = moves::flask_at(t, throw, hand, mark);
+    let spin = f64::from(t) * 0.35;
+    mesh.diamond(at, 0.11, 1.35, spin, argb(0.95, color));
+    mesh.diamond(at, 0.055, 1.35, -spin, argb(1.0, 0xFF_F4F8));
+    mesh.diamond(add(at, [0.0, 0.17, 0.0]), 0.035, 1.6, spin, argb(0.9, 0xE6_E6EE));
+    // In flight, a short fading trail behind it.
+    if t > release {
+        for i in 1..=3 {
+            let back = (t - i as f32 * 0.6).max(release);
+            let p = moves::flask_at(back, throw, hand, mark);
+            mesh.diamond(p, 0.08 - 0.015 * f64::from(i), 1.2, spin, argb(0.55 - 0.15 * f64::from(i), color));
+        }
+    }
+}
+
+/// An evoker crack's look `until` ticks before its fang bites (negative after): how much of it
+/// has grown (0..1) and how bright it is (0..1), and whether it has flared (the bite). None
+/// before it shows and once it has faded.
+pub fn crack_phase(until: f64) -> Option<(f64, f64, bool)> {
+    if until > CRACK_LEAD {
+        return None;
+    }
+    if until >= 0.0 {
+        let grow = ((CRACK_LEAD - until) / 2.0).clamp(0.0, 1.0);
+        return Some((grow, 0.35 + 0.65 * (1.0 - until / CRACK_LEAD), false));
+    }
+    let fade = 1.0 + until / 8.0;
+    (fade > 0.0).then_some((1.0, fade, true))
+}
+
+/// One fang's crack: a jagged glowing line along the fang line (its yaw is the line's angle),
+/// meeting its neighbours' cracks end to end, with a couple of branches and a low fin of light.
+fn draw_fang_crack(mesh: &mut Mesh, at: V3, yaw_deg: f32, (grow, bright, flared): (f64, f64, bool)) {
+    let y = f64::from(yaw_deg).to_radians();
+    let dir = [y.cos(), 0.0, y.sin()];
+    let side = [-dir[2], 0.0, dir[0]];
+    let seed = at[0].to_bits() ^ at[2].to_bits().rotate_left(17);
+    let mut rng = Rng::new(seed);
+    let base = add(at, [0.0, 0.03, 0.0]);
+    let n = 5;
+    let pts: Vec<V3> = (0..=n)
+        .map(|i| {
+            let u = i as f64 / n as f64;
+            let off = if i == 0 || i == n { 0.0 } else { rng.range(-0.12, 0.12) };
+            add(add(base, scale(dir, -0.65 + 1.3 * u)), scale(side, off))
+        })
+        .collect();
+    let color = if flared { CRACK_HOT } else { CRACK };
+    let shown = grow * n as f64;
+    for i in 0..n {
+        let part = (shown - i as f64).clamp(0.0, 1.0);
+        if part <= 0.0 {
+            break;
+        }
+        let a = pts[i];
+        let b = add(a, scale(sub(pts[i + 1], a), part));
+        mesh.strip(a, b, 0.3, argb(0.22 * bright, color));
+        mesh.strip(a, b, 0.09, argb(0.95 * bright, color | 0x30_2010));
+        mesh.fin(a, b, 0.05 + 0.12 * bright, argb(0.45 * bright, color));
+    }
+    if grow >= 1.0 {
+        for _ in 0..2 {
+            let from = pts[1 + (rng.next_u64() % (n as u64 - 1)) as usize];
+            let ang = rng.range(0.5, 1.1) * if rng.f() < 0.5 { -1.0 } else { 1.0 };
+            let (s, c) = ang.sin_cos();
+            let d = [dir[0] * c - dir[2] * s, 0.0, dir[0] * s + dir[2] * c];
+            let to = add(from, scale(d, rng.range(0.2, 0.4)));
+            mesh.strip(from, to, 0.06, argb(0.8 * bright, color));
+        }
+    }
+}
+
 fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
@@ -316,11 +470,11 @@ fn argb(alpha: f64, rgb: u32) -> u32 {
 pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
     let partial = e.view.partial_tick;
     let cam = e.view.camera;
-    let (moves, pos, flashes, lock, tick) = {
+    let (moves, pos, flashes, lock, tick, fangs) = {
         let c = client::client();
-        (c.moves.clone(), c.pos.clone(), c.flashes.clone(), c.lock, c.tick)
+        (c.moves.clone(), c.pos.clone(), c.flashes.clone(), c.lock, c.tick, c.fangs.clone())
     };
-    if moves.is_empty() && flashes.is_empty() && lock.is_none() {
+    if moves.is_empty() && flashes.is_empty() && lock.is_none() && fangs.is_empty() {
         return;
     }
     let Some(now) = client::game_time(host) else { return };
@@ -347,6 +501,15 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
         let blade = f64::from(seen.mv.blade);
         let reach = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
         let glow = if mv.unblockable { UNBLOCKABLE } else { Family::of(&kind).map_or(0xFF_FFFF, |f| f.glow()) };
+
+        // A witch's throw: the flask and the ring where it lands, no arcs.
+        if let Some(throw) = mv.throw {
+            let mark = [seen.mv.mark_x, seen.mv.mark_y, seen.mv.mark_z];
+            if mark != [0.0; 3] {
+                draw_throw(&mut mesh, &frame, mv_id, throw, t, mark);
+            }
+            continue;
+        }
 
         // The unblockable warning: a red diamond over the head through the wind-up's end.
         let strike = mv.strike_at();
@@ -425,7 +588,38 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
                 mesh.burst(p, 0.3 + 0.3 * k, 8, seed ^ 0x55, argb(a, 0xFF_F0E8));
             }
             net::FLASH_BITE => mesh.burst(p, 0.25 + 0.15 * k, 7, seed, argb(a, 0x9D_0819)),
+            net::FLASH_SPLASH_HARM | net::FLASH_SPLASH_SLOW => {
+                let c = if f.flash.kind == net::FLASH_SPLASH_HARM { HARM } else { SLOW };
+                let k = (age / 12.0).clamp(0.0, 1.0);
+                let a = 1.0 - k;
+                // Glass and potion flung up and out, and the wave running out over the ground.
+                mesh.burst(add(p, [0.0, 0.15, 0.0]), 0.5 + 0.6 * k, 12, seed, argb(a, c));
+                mesh.burst(add(p, [0.0, 0.1, 0.0]), 0.25 + 0.2 * k, 6, seed ^ 0x33, argb(a, 0xF0_F4FF));
+                mesh.ring(p, 0.3 + (moves::SPLASH_RADIUS - 0.3) * k, 0.12, argb(a * 0.9, c));
+                mesh.ring(p, 0.2 + (moves::SPLASH_RADIUS - 0.5) * k * 0.7, 0.06, argb(a * 0.6, c | 0x40_4040));
+            }
+            net::FLASH_QUAKE => {
+                let k = (age / 12.0).clamp(0.0, 1.0);
+                let a = 1.0 - k;
+                let r = moves::AXE_SLAM.quake;
+                mesh.ring(p, 0.3 + (r - 0.3) * k, 0.14, argb(a, QUAKE));
+                mesh.ring(p, 0.2 + (r - 0.3) * k * 0.6, 0.08, argb(a * 0.7, 0xFF_E0A0));
+                mesh.cracks(p, r * (0.5 + 0.5 * k), 9, seed, argb(a, QUAKE));
+                mesh.burst(add(p, [0.0, 0.1, 0.0]), 0.6 + 0.5 * k, 14, seed ^ 0x77, argb(a, 0xFF_C890));
+            }
             _ => {}
+        }
+    }
+
+    // Evoker fangs: a line of glowing cracks racing along the ground ahead of the bites.
+    for f in &fangs {
+        let p = [f.x, f.y, f.z];
+        if len(sub(p, cam)) > 64.0 {
+            continue;
+        }
+        let until = (f.bite - now) as f64 - f64::from(partial);
+        if let Some(phase) = crack_phase(until) {
+            draw_fang_crack(&mut mesh, p, f.yaw, phase);
         }
     }
 
@@ -445,5 +639,30 @@ pub fn submit(host: &dyn ClientHost, e: &mut SubmitCustomGeometryEvent<'_>) {
 
     if !mesh.quads.is_empty() {
         let _ = e.draw.quads(&mesh.quads);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crack_shows_half_a_second_ahead_then_flares_and_fades() {
+        assert_eq!(crack_phase(CRACK_LEAD + 0.5), None);
+        let (grow, bright, flared) = crack_phase(CRACK_LEAD).unwrap();
+        assert!(grow == 0.0 && bright > 0.3 && !flared);
+        let (grow, _, _) = crack_phase(CRACK_LEAD - 2.0).unwrap();
+        assert_eq!(grow, 1.0, "fully grown within two ticks");
+        let (_, at_bite, flared) = crack_phase(0.0).unwrap();
+        assert!(at_bite > 0.99 && !flared);
+        assert!(crack_phase(-1.0).unwrap().2, "it flares as the fang bites");
+        assert_eq!(crack_phase(-8.0), None);
+    }
+
+    #[test]
+    fn fang_cracks_draw_flat_on_the_ground() {
+        let mut mesh = Mesh { quads: Vec::new() };
+        draw_fang_crack(&mut mesh, [10.0, 64.0, -3.0], 30.0, (1.0, 1.0, false));
+        assert!(!mesh.quads.is_empty());
     }
 }

@@ -3,7 +3,7 @@
 //! of a grab, and the stamina bar that replaces the hunger row.
 
 use super::moves::{self, MoveId};
-use super::net::{self, Flash, MobMove, SelfState};
+use super::net::{self, Fang, Flash, MobMove, SelfState};
 use super::stamina;
 use crate::math::*;
 use mod_api::{
@@ -59,6 +59,8 @@ pub struct Client {
     pub tick: i64,
     /// Where tracked entities were last tick and this one (for smooth drawing between ticks).
     pub pos: HashMap<u32, (V3, V3)>,
+    /// Evoker fangs about to rise (their glowing cracks).
+    pub fangs: Vec<Fang>,
     // input
     keys: [bool; 4],
     tapped: [i64; 4],
@@ -123,6 +125,15 @@ pub fn on_moves(list: Vec<MobMove>) {
                 c.moves.insert(id, Seen { facing: m.facing, prev_facing: m.facing, mv: m });
             }
         }
+    }
+}
+
+pub fn on_fangs(list: Vec<Fang>) {
+    let mut c = client();
+    c.fangs.extend(list);
+    let n = c.fangs.len();
+    if n > 256 {
+        c.fangs.drain(..n - 256);
     }
 }
 
@@ -255,8 +266,9 @@ pub fn tick(host: &mut dyn ClientHost) {
     };
     let me = player.entity();
 
-    // Drop moves that ended (a client that missed the stop, or a mob gone).
+    // Drop moves that ended (a client that missed the stop, or a mob gone), and fangs that bit.
     if let Some(now) = now {
+        c.fangs.retain(|f| now <= f.bite + 12);
         c.moves.retain(|&id, s| {
             let m = moves::get(MoveId::from_u8(s.mv.id).unwrap_or(MoveId::Swipe));
             let t = (now - s.mv.started) as f32 / s.mv.stretch.max(0.1);

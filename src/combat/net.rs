@@ -40,6 +40,10 @@ pub struct MobMove {
     pub held: String,
     /// How much lower its arms are aimed at its target (radians, `moves::arm_drop`).
     pub drop: f32,
+    /// Where a thrown potion will land (a witch's mark), 0 when none.
+    pub mark_x: f64,
+    pub mark_y: f64,
+    pub mark_z: f64,
 }
 
 /// Server -> nearby players: moves that started or stopped.
@@ -63,10 +67,32 @@ pub const FLASH_GUARD_BREAK: u8 = 3;
 pub const FLASH_STAGGER: u8 = 4;
 pub const FLASH_CRIT: u8 = 5;
 pub const FLASH_BITE: u8 = 6;
+/// A witch's harming splash, and a slowness splash, on its mark.
+pub const FLASH_SPLASH_HARM: u8 = 7;
+pub const FLASH_SPLASH_SLOW: u8 = 8;
+/// The brute's slam meeting the ground: the shockwave.
+pub const FLASH_QUAKE: u8 = 9;
 
 #[derive(PayloadCodec)]
 pub struct Flashes {
     pub flashes: Vec<Flash>,
+}
+
+/// One evoker fang about to rise: where, the way its line runs (its yaw, degrees: the fang's
+/// own `yRot`, which the evoker sets from the angle of the line), and when it bites (game time).
+#[derive(PayloadCodec, Clone, Debug, PartialEq)]
+pub struct Fang {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub bite: i64,
+}
+
+/// Server -> nearby players: fangs that just joined, for the glowing cracks ahead of them.
+#[derive(PayloadCodec)]
+pub struct Fangs {
+    pub fangs: Vec<Fang>,
 }
 
 /// Client -> server: roll this way (a horizontal world direction).
@@ -92,6 +118,7 @@ pub struct Struggle {
 pub static SELF_STATE: OnceLock<ToClient<SelfState>> = OnceLock::new();
 pub static MOB_MOVES: OnceLock<ToClient<MobMoves>> = OnceLock::new();
 pub static FLASHES: OnceLock<ToClient<Flashes>> = OnceLock::new();
+pub static FANGS: OnceLock<ToClient<Fangs>> = OnceLock::new();
 pub static ROLL: OnceLock<ToServer<Roll>> = OnceLock::new();
 pub static GUARD: OnceLock<ToServer<GuardInput>> = OnceLock::new();
 pub static STRUGGLE: OnceLock<ToServer<Struggle>> = OnceLock::new();
@@ -114,6 +141,11 @@ pub fn register(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = FLASHES.set(f);
+    let fangs = view.play_to_client_typed::<Fangs>(PayloadId("goudatry:combat_fangs".into()), |value, _cx| {
+        super::client::on_fangs(value.fangs);
+        Ok(())
+    });
+    let _ = FANGS.set(fangs);
     let roll = view.play_to_server_typed::<Roll>(PayloadId("goudatry:combat_roll".into()), |value, cx: &mut dyn IPayloadContext| {
         let player = cx.player().map_err(|e| format!("{e:?}"))?;
         super::server::on_roll(player, value.dx, value.dz);

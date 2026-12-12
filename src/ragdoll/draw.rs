@@ -177,7 +177,7 @@ fn rot_zyx(p: &PartPose, v: [f32; 3]) -> [f32; 3] {
 }
 
 /// A part's own faces and its children's, all in the part's frame.
-fn flatten(p: &ModelPart) -> Vec<ModelPolygon> {
+pub(crate) fn flatten(p: &ModelPart) -> Vec<ModelPolygon> {
     let mut out = p.polygons.clone();
     for (_, child) in p.children() {
         let pose = child.initial_pose();

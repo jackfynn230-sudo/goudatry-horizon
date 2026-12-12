@@ -54,8 +54,10 @@ impl Hooks for GoudaTry {
         combat::net::register(r);
         ragdoll::net::register(r);
         combat::client::register_keys(r);
-        // The zombie family fights with movesets; every other hostile can at least be staggered.
-        for kind in ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager"] {
+        // The moveset families (the zombie family, and pass 2's skeletons, wither skeletons,
+        // piglin brutes and witches) fight with movesets; every other hostile can at least be
+        // staggered.
+        for kind in combat::moves::Family::KINDS {
             r.entity_part(kind, combat::goal::ZombieGoals);
         }
         for kind in combat::server::HOSTILES {
@@ -161,6 +163,9 @@ impl Hooks for GoudaTry {
     fn entity_join_level(&self, _host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
         if event.kind == "minecraft:item" {
             injury::limbs::on_entity_join(event.entity);
+        } else if event.kind == "minecraft:evoker_fangs" && !event.loaded_from_disk {
+            // Combat pass 2: the glowing crack ahead of each fang.
+            combat::server::on_fang_joined(event.entity);
         } else if matches!(event.kind, "minecraft:frog" | "minecraft:mannequin" | "minecraft:armor_stand") {
             injury::limbs::on_shell_join(event.entity);
             if event.kind == "minecraft:frog" {
@@ -323,7 +328,11 @@ impl Hooks for GoudaTry {
         if ragdoll::draw::living_pre(host, event) {
             return Flow::Cancel;
         }
-        combat::render::living_pre(host, event);
+        // A stray or bogged mid-move is drawn whole by the combat renderer (its clothing on the
+        // bent limbs).
+        if combat::render::living_pre(host, event) {
+            return Flow::Cancel;
+        }
         injury::render::living_pre(host, event)
     }
 

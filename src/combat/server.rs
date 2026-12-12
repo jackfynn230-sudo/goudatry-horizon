@@ -15,8 +15,8 @@ use super::poise::{self, Poise};
 use super::stamina::{self, Stamina};
 use crate::math::*;
 use mod_api::{
-    AttributeModifier, AttributeOperation, EntityRef, EquipmentSlot, GameMode, Hand, Identifier, LevelSide, LivingIncomingDamageEvent,
-    ModifierLifetime, PlayerRef, ServerHost, SoundSource,
+    ActiveEffect, AttributeModifier, AttributeOperation, EntityRef, EquipmentSlot, GameMode, Hand, Identifier, LevelSide, LivingIncomingDamageEvent,
+    ModifierLifetime, PlayerRef, ServerHost, SoundSource, Tag,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -35,6 +35,21 @@ pub const KNOCKDOWN_POISE: f32 = 15.0;
 /// How far mob moves are sent.
 const MOVE_RANGE: f64 = 64.0;
 const STAGGER_SLOW: &str = "goudatry:combat_stagger";
+/// The brute's slam: its shockwave's share of the slam's damage and its poise damage.
+pub const QUAKE_SHARE: f32 = 0.5;
+pub const QUAKE_POISE: f32 = 25.0;
+/// Ticks before a brute slams again.
+pub const SLAM_COOLDOWN: i64 = 160;
+/// A witch backs off this far after a throw (blocks).
+pub const RETREAT: f64 = 6.0;
+/// A harming splash at its mark (vanilla's splash of harming: 6), and a slowness splash's
+/// length at its mark (slowness II).
+pub const SPLASH_HARM_DAMAGE: f32 = 6.0;
+pub const SPLASH_SLOW_TICKS: i32 = 160;
+/// A hop back's lift, blocks per tick.
+pub const HOP_UP: f64 = 0.38;
+/// Evoker fangs bite this many ticks after their warm-up runs out (`EvokerFangs.tick`).
+pub const FANG_BITE_AFTER_WARMUP: i64 = 8;
 
 #[derive(Clone, Debug)]
 pub struct PlayerCombat {
@@ -106,6 +121,14 @@ pub struct Active {
     pub aim: Option<V3>,
     /// How much lower its arms are aimed at its target (`moves::arm_drop`).
     pub drop: f32,
+    /// Where a thrown potion lands (a witch): the target's feet until the throw commits.
+    pub mark: Option<V3>,
+    /// Where it backs off to after a throw.
+    pub retreat: Option<V3>,
+    /// The slam's shockwave went off.
+    pub quaked: bool,
+    /// It hopped back.
+    pub hopped: bool,
 }
 
 impl Active {
@@ -126,6 +149,10 @@ impl Active {
             victim: None,
             broken: false,
             aim: None,
+            mark: None,
+            retreat: None,
+            quaked: false,
+            hopped: false,
         }
     }
     /// Timeline ticks at game time `now`.
@@ -142,8 +169,9 @@ pub struct MobCombat {
     pub sized: bool,
     pub active: Option<Active>,
     pub next_ready: i64,
-    pub grab_ready: i64,
-    sent: Option<(u8, i64, i32)>,
+    /// When its special is ready again: a zombie's grab, a brute's slam.
+    pub special_ready: i64,
+    sent: Option<(u8, i64, i32, i32, i32)>,
 }
 
 impl MobCombat {
@@ -155,7 +183,7 @@ impl MobCombat {
             sized: false,
             active: None,
             next_ready: 0,
-            grab_ready: 0,
+            special_ready: 0,
             sent: None,
         }
     }
@@ -173,9 +201,21 @@ impl MobCombat {
 struct Hit {
     victim: u32,
     attacker: u32,
+    /// Damage; 0 lands only the extras (a slowness splash).
     amount: f32,
-    contact: StrikeContact,
+    contact: Option<StrikeContact>,
     hunger: f32,
+    damage_type: &'static str,
+    /// A velocity to give the victim, if a player (a skeleton's shove).
+    shove: Option<V3>,
+    /// An effect to give it (id, ticks, amplifier).
+    effect: Option<(&'static str, i32, i32)>,
+}
+
+impl Hit {
+    fn melee(victim: u32, attacker: u32, amount: f32, contact: StrikeContact) -> Hit {
+        Hit { victim, attacker, amount, contact: Some(contact), hunger: 0.0, damage_type: "minecraft:mob_attack", shove: None, effect: None }
+    }
 }
 
 enum Sound {
@@ -194,6 +234,8 @@ pub struct Combat {
     sounds: Vec<Sound>,
     rng: Option<Rng>,
     tick: u64,
+    /// Evoker fangs that joined since the last tick (`on_fang_joined`).
+    fangs_new: Vec<u32>,
 }
 
 pub fn combat() -> MutexGuard<'static, Combat> {
@@ -255,6 +297,35 @@ const PREY: &[&str] = &["minecraft:villager", "minecraft:wandering_trader", "min
 
 pub fn is_hostile(kind: &str) -> bool {
     HOSTILES.contains(&kind)
+}
+
+/// A shove's velocity: straight away from `from` (horizontally), `strength` blocks a tick, a
+/// little up.
+pub fn shove_velocity(from: V3, to: V3, strength: f64) -> V3 {
+    let d = [to[0] - from[0], 0.0, to[2] - from[2]];
+    let d = if len(d) > 1e-6 { norm(d) } else { [0.0, 0.0, 1.0] };
+    [d[0] * strength, 0.3, d[2] * strength]
+}
+
+/// Whether a body at `feet` stands in a shockwave `radius` wide around `at` (on the ground: a
+/// jump clears it).
+pub fn in_quake(at: V3, feet: V3, radius: f64, grounded: bool) -> bool {
+    let d = ((feet[0] - at[0]).powi(2) + (feet[2] - at[2]).powi(2)).sqrt();
+    grounded && d <= radius && (feet[1] - at[1]).abs() <= 1.0
+}
+
+/// When a fang bites: `warmup` ticks (its `Warmup`) from `now`, the tick it joined, and then
+/// [`FANG_BITE_AFTER_WARMUP`] more.
+pub fn fang_bite(now: i64, warmup: i64) -> i64 {
+    now + warmup.max(0) + FANG_BITE_AFTER_WARMUP
+}
+
+/// An evoker's fang joined a level (`entity_join_level`): its crack is drawn from the next tick.
+pub fn on_fang_joined(id: u32) {
+    let mut s = combat();
+    if s.fangs_new.len() < 256 {
+        s.fangs_new.push(id);
+    }
 }
 
 fn horizontal(v: V3) -> [f64; 2] {
@@ -733,6 +804,8 @@ pub fn tick(host: &mut dyn ServerHost) {
 
     let mut hits: Vec<Hit> = Vec::new();
     let mut lunges: Vec<(EntityRef, V3)> = Vec::new();
+    // Velocities set outright on mobs: a skeleton's hop back, a witch's step away.
+    let mut hops: Vec<(EntityRef, V3)> = Vec::new();
     let mut moves_out: Vec<(MobMove, V3, Option<mod_api::LevelRef>)> = Vec::new();
     let mut bitten_free: Vec<(EntityRef, V3)> = Vec::new();
     {
@@ -745,7 +818,8 @@ pub fn tick(host: &mut dyn ServerHost) {
                 }
             }
         }
-        let player_boxes: Vec<(u32, u128, [V3; 2], V3)> = snaps.iter().filter(|sn| sn.alive).map(|sn| (sn.entity.id(), sn.uuid, sn.bbox, sn.pos)).collect();
+        let player_boxes: Vec<(u32, u128, [V3; 2], V3, bool)> =
+            snaps.iter().filter(|sn| sn.alive).map(|sn| (sn.entity.id(), sn.uuid, sn.bbox, sn.pos, sn.on_ground)).collect();
         let mob_ids: Vec<u32> = s.mobs.keys().copied().collect();
         for id in mob_ids {
             let Some(sn) = mob_snaps.get(&id) else {
@@ -769,11 +843,11 @@ pub fn tick(host: &mut dyn ServerHost) {
                     // stomped.
                     if now >= m.next_ready && !m.staggered(now) && !crate::ragdoll::server::is_down(id) {
                         let dist = ((tpos[0] - sn.pos[0]).powi(2) + (tpos[2] - sn.pos[2]).powi(2)).sqrt();
-                        if dist <= moves::DECIDE_RANGE && (tpos[1] - sn.pos[1]).abs() <= 2.0 {
+                        if dist <= f.decide_range() && (tpos[1] - sn.pos[1]).abs() <= 2.0 {
                             let roll = s.rng.get_or_insert_with(|| Rng::new(now as u64)).f() as f32;
                             let down = crate::ragdoll::server::is_down(tid);
                             let Some(m) = s.mobs.get_mut(&id) else { continue };
-                            match moves::choose(f, dist, roll, now >= m.grab_ready, sn.trident, down) {
+                            match moves::choose(f, dist, roll, now >= m.special_ready, sn.trident, down) {
                                 Some(mv) => {
                                     let mut stretch = f.slowness();
                                     if f == Family::Drowned && sn.wet {
@@ -783,11 +857,14 @@ pub fn tick(host: &mut dyn ServerHost) {
                                         stretch *= 0.75;
                                     }
                                     let mut a = Active::new(mv, now, yaw_towards(sn.pos, tpos), tid, stretch);
-                                    // The arms aim at its chest (a stomp is all leg).
-                                    if mv != MoveId::Stomp {
+                                    // The arms aim at its chest (a stomp is all leg, a throw
+                                    // all flask); a throw marks the target's feet.
+                                    if moves::get(mv).throw.is_some() {
+                                        a.mark = Some(tpos);
+                                    } else if mv != MoveId::Stomp {
                                         let size = if sn.baby { 0.5 } else { f.render_scale() };
                                         let shoulder = sn.pos[1] + moves::SHOULDER * size;
-                                        a.drop = moves::arm_drop(shoulder, tpos[1] + moves::CHEST * theight, moves::ARM_REACH * size);
+                                        a.drop = moves::arm_drop(shoulder, tpos[1] + moves::CHEST * theight, moves::ARM_REACH * size) * moves::get(mv).aim;
                                     }
                                     m.active = Some(a);
                                 }
@@ -817,10 +894,13 @@ pub fn tick(host: &mut dyn ServerHost) {
             let t0 = a.t(now - 1).max(0.0);
             // Through most of the wind-up it keeps turning to its target; then it commits.
             a.aim = None;
-            if !matches!(a.mv, MoveId::Stagger | MoveId::Hold) && t1 < mv.strike_at() - 3.0 {
+            if !matches!(a.mv, MoveId::Stagger | MoveId::Hold) && t1 < mv.commit_at() {
                 if let Some((_, tpos, _)) = sn.target {
                     a.facing = yaw_towards(sn.pos, tpos);
                     a.aim = Some(tpos);
+                    if mv.throw.is_some() {
+                        a.mark = Some(tpos);
+                    }
                 }
             }
             let scale_ = if sn.baby { 0.5 } else { family.map_or(1.0, Family::render_scale) };
@@ -829,7 +909,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             // Cues: the growl as the wind-up starts, a bell for an unblockable one, the whoosh.
             if a.sounded == 0 && a.mv != MoveId::Stagger && a.mv != MoveId::Hold {
                 a.sounded = 1;
-                let pitch = if a.mv == MoveId::Slam { 0.75 } else { 1.15 };
+                let pitch = if matches!(a.mv, MoveId::Slam | MoveId::AxeSlam | MoveId::AxeCombo) { 0.75 } else { 1.15 };
                 if let Some(f) = family {
                     s.sounds.push(Sound::At { pos: eye, sound: f.growl(), volume: 1.0, pitch });
                 }
@@ -856,7 +936,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     continue;
                 }
                 // Players.
-                for &(pid, uuid, bbox, ppos) in &player_boxes {
+                for &(pid, uuid, bbox, ppos, _) in &player_boxes {
                     if a.hit[wi].contains(&pid) || len(sub(ppos, sn.pos)) > 7.0 {
                         continue;
                     }
@@ -883,6 +963,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                     let kind = if mv.kind == StrikeKind::Blunt && a.sharp { StrikeKind::Cut } else { mv.kind };
                     let mut amount = attack * mv.damage;
                     let mut poise_dmg = mv.poise;
+                    let mut shove = mv.shove;
                     let to_attacker = horizontal(sub(sn.pos, ppos));
                     match defense::decide(p.guard, now, p.facing, to_attacker, mv.fast, mv.unblockable, true) {
                         Defense::Open => {}
@@ -907,6 +988,7 @@ pub fn tick(host: &mut dyn ServerHost) {
                             } else {
                                 amount *= through;
                                 poise_dmg *= 0.4;
+                                shove *= 0.6;
                                 s.flashes.push(Flash { kind: net::FLASH_BLOCK, x: point[0], y: point[1], z: point[2] });
                                 let snd = if shield { "minecraft:item.shield.block" } else { "minecraft:entity.player.attack.strong" };
                                 s.sounds.push(Sound::At { pos: point, sound: snd, volume: 0.9, pitch: 1.4 });
@@ -921,14 +1003,95 @@ pub fn tick(host: &mut dyn ServerHost) {
                     if p.poise.hit(poise_dmg, now, poise::PLAYER_STAGGER) {
                         s.flashes.push(Flash { kind: net::FLASH_STAGGER, x: point[0], y: point[1], z: point[2] });
                     }
-                    if a.mv == MoveId::Slam || a.mv == MoveId::Stomp {
+                    if matches!(a.mv, MoveId::Slam | MoveId::Stomp | MoveId::AxeSlam) {
                         s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.zombie.attack_wooden_door", volume: 0.7, pitch: 0.9 });
                     }
-                    hits.push(Hit { victim: pid, attacker: id, amount, contact: StrikeContact { point, dir, kind, force: amount }, hunger: 0.0 });
+                    let mut hit = Hit::melee(pid, id, amount, StrikeContact { point, dir, kind, force: amount });
+                    // A shove straight back from the mob, a little up (a skeleton's bash or kick).
+                    if shove > 0.0 {
+                        hit.shove = Some(shove_velocity(sn.pos, ppos, shove));
+                        s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.player.attack.knockback", volume: 0.9, pitch: 0.8 });
+                    }
+                    hit.effect = family.and_then(Family::on_hit);
+                    hits.push(hit);
                 }
                 if a.mv == MoveId::Stagger || a.mv == MoveId::Hold {
                     break;
                 }
+            }
+            // The brute's slam: a shockwave where the axe meets the ground, for whoever stands on it.
+            if mv.quake > 0.0 && !a.quaked && a.mv == mv.id {
+                if let Some((wi, w)) = mv.windows.iter().enumerate().last() {
+                    if t1 >= w.to - 1.0 {
+                        a.quaked = true;
+                        let tip = anim::striker(&frame, &mv.aimed_at(w.to, frame.drop), w.side, true, reach).tip;
+                        let at = [tip[0], sn.pos[1], tip[2]];
+                        s.flashes.push(Flash { kind: net::FLASH_QUAKE, x: at[0], y: at[1] + 0.05, z: at[2] });
+                        s.sounds.push(Sound::At { pos: at, sound: "minecraft:block.anvil.land", volume: 0.8, pitch: 0.5 });
+                        s.sounds.push(Sound::At { pos: at, sound: "minecraft:entity.generic.explode", volume: 0.45, pitch: 1.5 });
+                        for &(pid, uuid, _, ppos, grounded) in &player_boxes {
+                            if a.hit[wi].contains(&pid) || !in_quake(at, ppos, mv.quake, grounded) {
+                                continue;
+                            }
+                            let Some(p) = s.players.get_mut(&uuid) else { continue };
+                            if p.creative || now < p.roll_iframes_until {
+                                continue;
+                            }
+                            a.hit[wi].insert(pid);
+                            let amount = attack * mv.damage * QUAKE_SHARE;
+                            if p.poise.staggered(now) {
+                                crate::ragdoll::server::knock(pid, crate::ragdoll::knock::Kind::Knockdown, crate::ragdoll::knock::POISE_KNOCKDOWN, [0.0, 0.3, 0.0]);
+                            }
+                            if p.poise.hit(QUAKE_POISE, now, poise::PLAYER_STAGGER) {
+                                s.flashes.push(Flash { kind: net::FLASH_STAGGER, x: ppos[0], y: ppos[1] + 1.2, z: ppos[2] });
+                            }
+                            let up = norm(add(sub([ppos[0], at[1], ppos[2]], at), [0.0, 0.6, 0.0]));
+                            let point = add(ppos, [0.0, 0.15, 0.0]);
+                            let mut hit = Hit::melee(pid, id, amount, StrikeContact { point, dir: up, kind: StrikeKind::Blunt, force: amount });
+                            hit.shove = Some(shove_velocity(at, ppos, 0.45));
+                            hits.push(hit);
+                        }
+                    }
+                }
+            }
+            // A witch's throw: the release, then the splash on the mark.
+            if let (Some((release, land)), Some(mark), true) = (mv.throw, a.mark, a.mv == mv.id) {
+                if t0 < release && t1 >= release {
+                    s.sounds.push(Sound::At { pos: eye, sound: "minecraft:entity.witch.throw", volume: 1.0, pitch: 0.9 });
+                    let away = sub([sn.pos[0], 0.0, sn.pos[2]], [mark[0], 0.0, mark[2]]);
+                    let away = if len(away) > 0.1 { norm(away) } else { scale(frame.forward(), -1.0) };
+                    a.retreat = Some(add(sn.pos, scale(away, RETREAT)));
+                    hops.push((sn.entity, add(scale(away, 0.3), [0.0, 0.3, 0.0])));
+                }
+                if t0 < land && t1 >= land {
+                    let harm = a.mv == MoveId::SplashHarm;
+                    let kind = if harm { net::FLASH_SPLASH_HARM } else { net::FLASH_SPLASH_SLOW };
+                    s.flashes.push(Flash { kind, x: mark[0], y: mark[1] + 0.05, z: mark[2] });
+                    s.sounds.push(Sound::At { pos: mark, sound: "minecraft:entity.splash_potion.break", volume: 1.0, pitch: 1.0 });
+                    for &(pid, uuid, _, ppos, _) in &player_boxes {
+                        let d = ((ppos[0] - mark[0]).powi(2) + (ppos[2] - mark[2]).powi(2)).sqrt();
+                        let Some(share) = moves::splash_share(d).filter(|_| (ppos[1] - mark[1]).abs() <= 2.0) else { continue };
+                        let Some(p) = s.players.get(&uuid) else { continue };
+                        if p.creative || now < p.roll_iframes_until {
+                            continue;
+                        }
+                        let mut hit = Hit::melee(pid, id, 0.0, StrikeContact { point: ppos, dir: [0.0, -1.0, 0.0], kind: StrikeKind::Blunt, force: 0.0 });
+                        hit.contact = None;
+                        if harm {
+                            hit.amount = SPLASH_HARM_DAMAGE * share as f32;
+                            hit.damage_type = "minecraft:indirect_magic";
+                        } else {
+                            hit.effect = Some(("minecraft:slowness", (SPLASH_SLOW_TICKS as f64 * share) as i32, 1));
+                        }
+                        hits.push(hit);
+                    }
+                }
+            }
+            // A skeleton hops back from its target as the recovery starts.
+            if mv.hop > 0.0 && !a.hopped && a.mv == mv.id && !mv.windows.is_empty() && t1 >= mv.recovery_from() {
+                a.hopped = true;
+                let back = scale(frame.forward(), -mv.hop);
+                hops.push((sn.entity, [back[0], HOP_UP, back[2]]));
             }
             // Holds: the bite, or a broken hold.
             if a.mv == MoveId::Hold {
@@ -957,7 +1120,9 @@ pub fn tick(host: &mut dyn ServerHost) {
                             let dir = scale(frame.forward(), 1.0);
                             let amount = attack * moves::HOLD.damage;
                             let hunger = if family == Some(Family::Husk) { 10.0 } else { 0.0 };
-                            hits.push(Hit { victim: v, attacker: id, amount, contact: StrikeContact { point, dir: norm(dir), kind: StrikeKind::Stab, force: amount }, hunger });
+                            let mut hit = Hit::melee(v, id, amount, StrikeContact { point, dir: norm(dir), kind: StrikeKind::Stab, force: amount });
+                            hit.hunger = hunger;
+                            hits.push(hit);
                             s.flashes.push(Flash { kind: net::FLASH_BITE, x: point[0], y: point[1], z: point[2] });
                             s.sounds.push(Sound::At { pos: point, sound: "minecraft:entity.fox.bite", volume: 1.0, pitch: 0.6 });
                         }
@@ -972,9 +1137,13 @@ pub fn tick(host: &mut dyn ServerHost) {
             if done {
                 let roll = s.rng.get_or_insert_with(|| Rng::new(now as u64)).f();
                 let chain = a.mv == MoveId::Swipe && roll < 0.4;
-                let gap = 8 + (roll * 14.0) as i64;
+                let (least, extra) = family.map_or((8, 14), Family::pause);
+                let gap = least + (roll * extra as f64) as i64;
                 if a.mv == MoveId::Grab || a.mv == MoveId::Hold {
-                    m.grab_ready = now + 120;
+                    m.special_ready = now + 120;
+                }
+                if a.mv == MoveId::AxeSlam {
+                    m.special_ready = now + SLAM_COOLDOWN;
                 }
                 m.next_ready = now + gap;
                 m.active = chain.then(|| {
@@ -989,9 +1158,13 @@ pub fn tick(host: &mut dyn ServerHost) {
         // Who needs to hear about which move.
         for (&id, m) in s.mobs.iter_mut() {
             // Facing in 4-degree steps, so a tracking wind-up keeps the client's pose turned.
-            let current = m.active.as_ref().map(|a| (a.mv as u8, a.start, (a.facing / 4.0).round() as i32));
-            let current_or_none = current.unwrap_or((0, 0, 0));
-            if m.sent.unwrap_or((0, 0, 0)) == current_or_none {
+            // The mark in quarter blocks, so a witch's ring follows its target.
+            let current = m.active.as_ref().map(|a| {
+                let mk = a.mark.unwrap_or([0.0; 3]);
+                (a.mv as u8, a.start, (a.facing / 4.0).round() as i32, (mk[0] * 4.0).round() as i32, (mk[2] * 4.0).round() as i32)
+            });
+            let current_or_none = current.unwrap_or((0, 0, 0, 0, 0));
+            if m.sent.unwrap_or((0, 0, 0, 0, 0)) == current_or_none {
                 continue;
             }
             m.sent = Some(current_or_none);
@@ -1006,6 +1179,9 @@ pub fn tick(host: &mut dyn ServerHost) {
                     stretch: a.stretch,
                     held: sn.held.clone(),
                     drop: a.drop,
+                    mark_x: a.mark.map_or(0.0, |p| p[0]),
+                    mark_y: a.mark.map_or(0.0, |p| p[1]),
+                    mark_z: a.mark.map_or(0.0, |p| p[2]),
                 },
                 None => MobMove { entity: id as i32, ..MobMove::default() },
             };
@@ -1031,11 +1207,42 @@ pub fn tick(host: &mut dyn ServerHost) {
         let v = e.velocity(&*host).unwrap_or([0.0; 3]);
         e.set_velocity(host, [v[0] + push[0], v[1].max(0.0) + 0.05, v[2] + push[2]]);
     }
+    for (e, v) in hops {
+        e.set_velocity(host, v);
+    }
     for (e, push) in bitten_free {
         e.set_velocity(host, [push[0], 0.25, push[2]]);
     }
     for hit in hits {
         land(host, &snaps, hit);
+    }
+    // ---- evoker fangs: where and when each bites, for the cracks drawn ahead of it ----
+    let fresh = std::mem::take(&mut combat().fangs_new);
+    let mut fangs: Vec<(net::Fang, Option<mod_api::LevelRef>)> = Vec::new();
+    for id in fresh {
+        let Some(e) = host.entity(id) else { continue };
+        let Some(pos) = e.position(&*host) else { continue };
+        let level = e.level(&*host);
+        let yaw = e.rotation(&*host).map_or(0.0, |r| r[0]);
+        // Its warm-up, as saved (`EvokerFangs` saves "Warmup"); it has not ticked yet.
+        let warmup = e
+            .nbt(host)
+            .and_then(|c| match c.get(&"Warmup".into()) {
+                Some(Tag::Int(v)) => Some(i64::from(*v)),
+                _ => None,
+            })
+            .unwrap_or(0);
+        fangs.push((net::Fang { x: pos[0], y: pos[1], z: pos[2], yaw, bite: fang_bite(now, warmup) }, level));
+    }
+    if let (Some(sync), false) = (net::FANGS.get(), fangs.is_empty()) {
+        for sn in &snaps {
+            let level = sn.entity.level(&*host);
+            let near: Vec<net::Fang> =
+                fangs.iter().filter(|(f, l)| *l == level && len(sub([f.x, f.y, f.z], sn.pos)) < MOVE_RANGE).map(|(f, _)| f.clone()).collect();
+            if !near.is_empty() {
+                let _ = sync.send(host, sn.player, &net::Fangs { fangs: near });
+            }
+        }
     }
     let (flashes, sounds) = {
         let mut s = combat();
@@ -1092,16 +1299,31 @@ fn release(s: &mut Combat, victim: u32) {
 fn land(host: &mut dyn ServerHost, snaps: &[PlayerSnap], hit: Hit) {
     let Some(victim) = host.entity(hit.victim) else { return };
     let attacker = host.entity(hit.attacker);
-    combat().ours = Some(hit.victim);
-    contact::set(hit.victim, hit.contact);
-    // Our combos are timed by the moveset, not vanilla's hurt cooldown.
-    victim.set_invulnerable_time(host, 0);
-    let _ = victim.hurt(host, "minecraft:mob_attack", hit.amount, attacker, attacker);
-    contact::clear(hit.victim);
-    combat().ours = None;
+    if hit.amount > 0.0 {
+        combat().ours = Some(hit.victim);
+        if let Some(c) = hit.contact {
+            contact::set(hit.victim, c);
+        }
+        // Our combos are timed by the moveset, not vanilla's hurt cooldown.
+        victim.set_invulnerable_time(host, 0);
+        let _ = victim.hurt(host, hit.damage_type, hit.amount, attacker, attacker);
+        contact::clear(hit.victim);
+        combat().ours = None;
+    }
+    let sn = snaps.iter().find(|sn| sn.entity.id() == hit.victim);
     if hit.hunger > 0.0 {
-        if let Some(sn) = snaps.iter().find(|sn| sn.entity.id() == hit.victim) {
+        if let Some(sn) = sn {
             sn.player.add_exhaustion(host, hit.hunger);
+        }
+    }
+    // A player's own client moves them: their velocity is set through the player.
+    if let (Some(v), Some(sn)) = (hit.shove, sn) {
+        sn.player.set_velocity(host, v);
+    }
+    if let Some((id, ticks, amp)) = hit.effect {
+        if let (Some(key), Some(living)) = (host.effect_key(id), host.living(victim)) {
+            // No swirl of vanilla particles: the icon shows it.
+            living.add_effect(host, &ActiveEffect::new(key, ticks, amp, false, false, true));
         }
     }
 }
@@ -1127,6 +1349,9 @@ pub fn blade_of(item: Option<&str>) -> (f32, bool) {
         (11.0, true)
     } else if path.ends_with("_shovel") || path.ends_with("_pickaxe") || path.ends_with("_hoe") || path == "mace" {
         (10.0, false)
+    } else if path == "bow" || path == "crossbow" {
+        // A bow-bash strikes with the bow's limb.
+        (8.0, false)
     } else {
         (0.0, false)
     }
@@ -1142,17 +1367,30 @@ pub fn worn(host: &dyn mod_api::Host, entity: EntityRef) -> [bool; 2] {
 
 // ---- the goals' side --------------------------------------------------------------------------
 
-/// What a goal wants to know about its mob this tick.
+/// What a goal wants to know about its mob's move this tick.
+#[derive(Clone, Copy, Debug)]
+pub struct GoalMove {
+    pub mv: MoveId,
+    /// Its timeline tick.
+    #[allow(dead_code)]
+    pub t: f32,
+    /// The way it faces (degrees).
+    pub facing: f32,
+    /// The target's feet while it still tracks.
+    pub aim: Option<V3>,
+    /// Where it backs off to (a witch after a throw).
+    pub retreat: Option<V3>,
+}
+
 pub struct GoalView {
-    /// The move, its timeline tick, its facing, and the target's feet while it still tracks.
-    pub active: Option<(MoveId, f32, f32, Option<V3>)>,
+    pub active: Option<GoalMove>,
 }
 
 pub fn goal_view(id: u32, kind: &str, now: i64) -> GoalView {
     let mut s = combat();
     let m = s.mobs.entry(id).or_insert_with(|| MobCombat::new(kind));
     GoalView {
-        active: m.active.as_ref().map(|a| (a.mv, a.t(now), a.facing, a.aim)),
+        active: m.active.as_ref().map(|a| GoalMove { mv: a.mv, t: a.t(now), facing: a.facing, aim: a.aim, retreat: a.retreat }),
     }
 }
 
@@ -1165,4 +1403,40 @@ pub fn stats() -> String {
     let s = combat();
     let moving = s.mobs.values().filter(|m| m.active.is_some()).count();
     format!("Combat: {} players, {} mobs tracked, {} moving", s.players.len(), s.mobs.len(), moving)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shove_pushes_straight_back_and_a_little_up() {
+        let v = shove_velocity([0.0, 64.0, 0.0], [0.0, 64.0, 2.0], 0.8);
+        assert!((v[2] - 0.8).abs() < 1e-9 && v[0].abs() < 1e-9 && v[1] > 0.0);
+        let same = shove_velocity([1.0, 64.0, 1.0], [1.0, 70.0, 1.0], 0.5);
+        assert!(same.iter().all(|c| c.is_finite()));
+    }
+
+    #[test]
+    fn a_jump_clears_the_shockwave() {
+        let at = [0.0, 64.0, 0.0];
+        assert!(in_quake(at, [1.0, 64.0, 1.0], 1.8, true));
+        assert!(!in_quake(at, [1.0, 64.0, 1.0], 1.8, false), "in the air");
+        assert!(!in_quake(at, [2.0, 64.0, 1.0], 1.8, true), "outside");
+        assert!(!in_quake(at, [0.5, 66.5, 0.0], 1.8, true), "on a ledge above");
+    }
+
+    #[test]
+    fn fangs_bite_after_their_warmup() {
+        assert_eq!(fang_bite(100, 0), 108);
+        assert_eq!(fang_bite(100, 5), 113);
+        assert_eq!(fang_bite(100, -3), 108);
+    }
+
+    #[test]
+    fn bows_bash_blunt_and_blades_cut() {
+        assert_eq!(blade_of(Some("minecraft:bow")), (8.0, false));
+        assert_eq!(blade_of(Some("minecraft:golden_axe")), (11.0, true));
+        assert_eq!(blade_of(Some("minecraft:stone_sword")), (13.0, true));
+    }
 }

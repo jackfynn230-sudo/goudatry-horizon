@@ -267,6 +267,87 @@ mod tests {
         }
     }
 
+    /// How far a move swung at a standing player reaches (feet to feet, before its lunge), with
+    /// the arms aimed at the chest as the server aims them, and the first window that hit.
+    pub(crate) fn reach_of(m: &moves::Move, blade: f64, scale_: f64) -> f64 {
+        let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_) * m.aim;
+        let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: scale_, drop };
+        let r = Reach { blade, along: m.item_pitch != 0.0 && blade > 0.0 };
+        let mut reach = 0.0;
+        for i in 0..90 {
+            let d = f64::from(i) * 0.05;
+            let bx = [[-0.3, 64.0, d - 0.3], [0.3, 65.8, d + 0.3]];
+            if m.windows.iter().any(|w| first_contact(&sweep(m, w, w.from, w.to, &frame, r), bx, 0.1).is_some()) {
+                reach = d;
+            }
+        }
+        reach
+    }
+
+    /// Pass 2: each humanoid move, with the weapon it is drawn with and at its mob's size,
+    /// reaches the far end of the range it is chosen from, counting its lunge.
+    #[test]
+    fn every_humanoid_move_reaches_its_range() {
+        use super::super::moves::MoveId::*;
+        // (move, blade texels, scale): a skeleton's bow, its foot; a wither skeleton's sword at
+        // 1.2; a brute's axe.
+        let cases = [
+            (BowBash, 8.0, 1.0),
+            (BowBash, 0.0, 1.0),
+            (Kick, 0.0, 1.0),
+            (SwordSlash, 13.0, 1.2),
+            (SwordCombo, 13.0, 1.2),
+            (SwordThrust, 13.0, 1.2),
+            (AxeChop, 11.0, 1.0),
+            (AxeCombo, 11.0, 1.0),
+            (AxeSlam, 11.0, 1.0),
+        ];
+        for (id, blade, s) in cases {
+            let m = moves::get(id);
+            let total = reach_of(m, blade, s) + m.lunge * 2.1;
+            assert!(total + 0.05 >= m.range.1, "{id:?} blade {blade}: reaches {total:.2}, chosen up to {}", m.range.1);
+        }
+    }
+
+    /// Every window of a combo can land on a player standing at the near end of its range.
+    #[test]
+    fn every_combo_hit_lands_up_close() {
+        use super::super::moves::MoveId::*;
+        for (id, blade, s) in [(SwordCombo, 13.0, 1.2), (AxeChop, 11.0, 1.0), (AxeCombo, 11.0, 1.0)] {
+            let m = moves::get(id);
+            let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
+            let frame = Frame { feet: [0.0, 64.0, 0.0], yaw_deg: 0.0, scale: s, drop };
+            let r = Reach { blade, along: false };
+            let bx = [[-0.3, 64.0, 0.7], [0.3, 65.8, 1.3]];
+            for (i, w) in m.windows.iter().enumerate() {
+                assert!(first_contact(&sweep(m, w, w.from, w.to, &frame, r), bx, 0.1).is_some(), "{id:?} window {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_brute_slam_comes_down_in_front() {
+        let m = &moves::AXE_SLAM;
+        let r = Reach { blade: 11.0, along: false };
+        let drop = moves::arm_drop(moves::SHOULDER, moves::CHEST * 1.8, moves::ARM_REACH) * m.aim;
+        let frame = Frame { drop, ..SOUTH };
+        let top = limb(&frame, &m.aimed_at(28.0, drop), true, r);
+        let low = limb(&frame, &m.aimed_at(32.0, drop), true, r);
+        assert!(top.tip[1] > 65.9 && top.hand[1] > 65.8, "overhead: {:?}", top);
+        assert!(low.hand[1] < top.hand[1] - 0.8 && low.tip[2] > 0.6, "down in front: {:?}", low);
+        let behind = [[-0.3, 64.0, -1.6], [0.3, 65.8, -1.0]];
+        assert!(first_contact(&sweep(m, &m.windows[0], 28.0, 32.0, &frame, r), behind, 0.1).is_none());
+    }
+
+    #[test]
+    fn the_kick_drives_the_foot_forward() {
+        let m = &moves::KICK;
+        let chambered = foot(&SOUTH, &m.pose_at(11.0), true);
+        let out = foot(&SOUTH, &m.pose_at(14.0), true);
+        assert!(out.tip[2] > chambered.tip[2] + 0.3, "{:?} -> {:?}", chambered.tip, out.tip);
+        assert!(out.tip[1] > 64.6, "a push kick, not a sweep at the shins: {:?}", out.tip);
+    }
+
     #[test]
     fn rest_arms_reach_forward_at_shoulder_height() {
         let r = limb(&SOUTH, &REST, true, Reach::BARE);
@@ -389,6 +470,55 @@ mod probe {
         for scale_ in [1.0, 1.0625] {
             for id in [MoveId::Swipe, MoveId::SwipeBack, MoveId::Thrust] {
                 assert_eq!(land(id, scale_, 0.7), Some(Region::Torso), "{id:?} at scale {scale_}");
+            }
+        }
+    }
+
+    /// Where pass 2's blows land on a standing player `d` blocks in front, per window: the
+    /// region (None for a miss).
+    pub(crate) fn land_window(id: MoveId, wi: usize, blade: f64, scale_: f64, d: f64) -> Option<crate::injury::body::Region> {
+        let mv = moves::get(id);
+        let w = &mv.windows[wi];
+        let drop = moves::arm_drop(moves::SHOULDER * scale_, moves::CHEST * 1.8, moves::ARM_REACH * scale_) * mv.aim;
+        let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: scale_, drop };
+        let r = Reach { blade, along: mv.item_pitch != 0.0 && blade > 0.0 };
+        let bbox = [[-0.3, 0.0, d - 0.3], [0.3, 1.8, d + 0.3]];
+        let body = Body::new([0.0, 0.0, d], 180.0, [0.0, 0.0, -1.0], [0.6, 1.8], Posture::Standing).unwrap();
+        let mut t = w.from.floor();
+        while t <= w.to + 1.0 {
+            let pieces = sweep(mv, w, (t - 1.0).max(0.0), t, &frame, r);
+            if let Some((p, dir)) = first_contact(&pieces, bbox, 0.1) {
+                let d2 = norm(dir);
+                return body.raycast(sub(p, scale(d2, 1.2)), add(p, scale(d2, 1.2)), 0);
+            }
+            t += 1.0;
+        }
+        None
+    }
+
+    #[test]
+    #[ignore]
+    fn where_humanoid_blows_land() {
+        use MoveId::*;
+        for (id, blade, s) in [(BowBash, 8.0, 1.0), (Kick, 0.0, 1.0), (SwordSlash, 13.0, 1.2), (SwordCombo, 13.0, 1.2), (SwordThrust, 13.0, 1.2), (AxeChop, 11.0, 1.0), (AxeCombo, 11.0, 1.0), (AxeSlam, 11.0, 1.0)] {
+            let m = moves::get(id);
+            let drop = moves::arm_drop(moves::SHOULDER * s, moves::CHEST * 1.8, moves::ARM_REACH * s) * m.aim;
+            let frame = Frame { feet: [0.0; 3], yaw_deg: 0.0, scale: s, drop };
+            let r = Reach { blade, along: m.item_pitch != 0.0 && blade > 0.0 };
+            for wi in 0..m.windows.len() {
+                let w = &m.windows[wi];
+                let mut line = format!("{id:?} w{wi} drop {drop:.2} tips:");
+                for i in 0..6 {
+                    let t = w.from + (w.to - w.from) * i as f32 / 5.0;
+                    let l = striker(&frame, &m.aimed_at(t, drop), w.side, true, r);
+                    line += &format!(" [{:.2} {:.2} {:.2}]", l.tip[0], l.tip[1], l.tip[2]);
+                }
+                println!("{line}");
+                let mut regions = String::new();
+                for d in [0.5, 0.8, 1.1, 1.4, 1.7, 2.0] {
+                    regions += &format!(" d{d}:{:?}", land_window(id, wi, blade, s, d));
+                }
+                println!("   {regions}");
             }
         }
     }
