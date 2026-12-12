@@ -125,6 +125,23 @@ afterwards: see "Pass 2b decisions" above.
 Pass 2 is built (awaiting play-test); see [COMBAT_PASS2.md](COMBAT_PASS2.md) for what it does and the
 numbers it starts from.
 
+## Pass 5 decisions (Jack, Dec 12)
+
+Jack: "anything that fights needs these changes". So every mob that fights gets combat moves, as
+the hostiles did, and new fighters in later content do too.
+
+| Question | Answer |
+| --- | --- |
+| Scope | **Defenders:** iron golems (overhead smash, fling, ground-pound) and snow golems (telegraphed snowballs). **Neutral animals:** wolves, polar bears, bees, goats (ram), llamas and trader llamas (spit), aggressive pandas. **The remaining hostiles:** shulkers (telegraphed, parryable bullets), and evokers and illusioners up close. |
+| Hunters | **Only if they can hit players.** Foxes, cats, axolotls and frogs only hunt small prey, so they are left as they are. |
+| Vanilla bosses | **Not this pass.** The Wither and the Ender Dragon are left as they are. |
+
+**Found while planning:** since pass 1, a moveset mob's vanilla melee has been cancelled for
+every victim, but its arcs only hit players. So zombies deal no damage to villagers or golems.
+Pass 5 makes a mob's arcs also hit the mob it is fighting. A defender's or an animal's arcs hit
+a player only when that player is its target: a golem's smash doesn't catch you standing next
+to the zombie.
+
 ## Pass 4 decisions (Jack, Dec 12)
 
 Pass 3 is play-tested ("things look good"), so pass 4 (other hostiles) is next.
