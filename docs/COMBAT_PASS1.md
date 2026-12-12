@@ -11,9 +11,11 @@ Build: GTmod `native-11cd443-b82a36022bda` (Dec 12). Jack's play-tests (Dec 12) 
 - the telegraphs;
 - the first-person arm;
 - fist blood wrapping round the hand;
-- smooth lock-on.
+- smooth lock-on;
+- the husk head staying on the neck;
+- held weapons in the bent hand mid-swing.
 
-The husk head and the held items mid-move are not yet confirmed.
+Pass 1 is fully play-tested.
 
 ## Files
 
