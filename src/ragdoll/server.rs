@@ -2,10 +2,12 @@
 //! launch watch after hits, and what being down locks. Like the injury and combat servers, the
 //! hooks only queue under the lock; `tick` (end of the server tick) reads the world and writes.
 
+use super::client::{self, Rag, World};
+use super::gear;
 use super::knock::{self, Down, Kind, Press, Step};
 use super::net::{self, KnockState};
 use crate::math::*;
-use mod_api::{AttributeModifier, AttributeOperation, Compound, EntityRef, Identifier, ModifierLifetime, PlayerRef, ServerHost, Tag};
+use mod_api::{AttributeModifier, AttributeOperation, Compound, EntityRef, Host, Identifier, ModifierLifetime, PlayerRef, ServerHost, Tag};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -46,8 +48,11 @@ pub struct State {
     watch: HashMap<u32, (i64, Option<V3>)>,
     /// Bodies that flew off fast last tick, waiting for the launch to commit: the move.
     launched: HashMap<u32, V3>,
-    /// Mobs that died this tick, to leave a corpse.
-    deaths: Vec<u32>,
+    /// Mobs that died this tick, to leave a corpse, with what they wore.
+    deaths: Vec<(u32, String)>,
+    /// The server's own ragdoll of each downed player, stepped as the clients step theirs: hits
+    /// on a body lying down land on the limb they touch.
+    rigs: HashMap<u32, Rag>,
     /// Corpse shells, and the tick each goes.
     corpses: HashMap<u32, i64>,
     /// Frogs that joined a level: a stray corpse shell (from a save) is cleared.
@@ -98,15 +103,29 @@ pub fn on_key(player: PlayerRef, key: u8) {
 pub fn forget(entity: u32) {
     let mut s = state();
     s.downed.remove(&entity);
+    s.rigs.remove(&entity);
     s.watch.remove(&entity);
     s.launched.remove(&entity);
 }
 
-/// A mob died: it leaves a ragdoll corpse (if it has a look).
-pub fn on_death(entity: u32, kind: &str) {
+/// A mob died: it leaves a ragdoll corpse (if it has a look), wearing what it wore.
+pub fn on_death(host: &dyn Host, entity: u32, kind: &str) {
     if kind != "minecraft:player" && super::draw::look(kind).is_some() {
-        state().deaths.push(entity);
+        let worn = host.entity(entity).map(|e| gear::encode(&gear::read(host, e))).unwrap_or_default();
+        state().deaths.push((entity, worn));
     }
+}
+
+/// The joints of a downed player's body as it lies (the server's copy of the ragdoll), and its
+/// size; None while it stands or gets up.
+pub fn lying_joints(entity: u32) -> Option<(Vec<V3>, f64)> {
+    let s = state();
+    let d = s.downed.get(&entity)?;
+    if d.down.rising.is_some() {
+        return None;
+    }
+    let r = s.rigs.get(&entity)?;
+    r.humanoid.then(|| (r.body.points.iter().map(|p| p.pos).collect(), r.size))
 }
 
 /// A frog joined a level (a corpse shell is a frog, as a severed limb's is).
@@ -233,7 +252,9 @@ pub fn tick(host: &mut dyn ServerHost) {
             e.teleport_to(host, to, None);
         }
     }
+    rigs(host);
     for id in &up {
+        state().rigs.remove(id);
         let d = state().downed.remove(id);
         if let Some(e) = host.entity(*id) {
             hold_still(host, e, false);
@@ -301,6 +322,7 @@ pub fn tick(host: &mut dyn ServerHost) {
             step: d.down.escape.step,
             ready: d.down.escape.ready,
             mob: d.player.is_none(),
+            gear: host.entity(id).map(|e| gear::read(&*host, e)).unwrap_or_default(),
         };
         if resend || d.sent.as_ref() != Some(&msg) {
             if let Some(dd) = state().downed.get_mut(&id) {
@@ -353,13 +375,15 @@ pub struct CorpseTag {
     pub kick: V3,
     pub seed: u32,
     pub yaw: f32,
+    /// What it wore (`gear::encode`).
+    pub gear: String,
 }
 
 impl CorpseTag {
     pub fn name(&self) -> String {
         format!(
-            "{CORPSE_PREFIX}{}|{}|{}|{:.3}|{:.3}|{:.3}|{}|{:.1}",
-            self.kind, self.entity, self.died, self.kick[0], self.kick[1], self.kick[2], self.seed, self.yaw
+            "{CORPSE_PREFIX}{}|{}|{}|{:.3}|{:.3}|{:.3}|{}|{:.1}|{}",
+            self.kind, self.entity, self.died, self.kick[0], self.kick[1], self.kick[2], self.seed, self.yaw, self.gear
         )
     }
     pub fn parse(name: &str) -> Option<CorpseTag> {
@@ -370,7 +394,41 @@ impl CorpseTag {
         let kick = [it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?];
         let seed = it.next()?.parse().ok()?;
         let yaw = it.next()?.parse().ok()?;
-        Some(CorpseTag { kind, entity, died, kick, seed, yaw })
+        let gear = it.next().unwrap_or("").to_string();
+        Some(CorpseTag { kind, entity, died, kick, seed, yaw, gear })
+    }
+}
+
+/// Step the server's ragdoll of each downed player (not while it gets up).
+fn rigs(host: &mut dyn ServerHost) {
+    let bodies: Vec<(u32, Downed)> =
+        state().downed.iter().filter(|(_, d)| d.player.is_some()).map(|(id, d)| (*id, d.clone())).collect();
+    let mut s = state();
+    s.rigs.retain(|id, _| bodies.iter().any(|(b, d)| b == id && d.down.rising.is_none()));
+    drop(s);
+    for (id, d) in bodies {
+        if d.down.rising.is_some() {
+            continue;
+        }
+        let Some(e) = host.entity(id) else { continue };
+        let (Some(feet), Some(level)) = (e.position(&*host), e.level(&*host)) else { continue };
+        let world = World { host: &*host, level };
+        let mut s = state();
+        let fresh = s.rigs.get(&id).is_none_or(|r| len(sub(feet, r.feet.1)) > 8.0);
+        if fresh {
+            let yaw = f64::from(e.rotation(&*host).map_or(0.0, |r| r[0]));
+            let msg = KnockState {
+                kick_x: d.kick[0] as f32,
+                kick_y: d.kick[1] as f32,
+                kick_z: d.kick[2] as f32,
+                seed: d.seed as i32,
+                ..KnockState::default()
+            };
+            let look = super::draw::Look::Player { size: f64::from(crate::injury::render::PLAYER_SCALE) };
+            s.rigs.insert(id, client::new_rag(look, feet, yaw, &msg));
+        } else if let Some(r) = s.rigs.get_mut(&id) {
+            client::follow(r, feet, &world);
+        }
     }
 }
 
@@ -380,7 +438,7 @@ fn corpses(host: &mut dyn ServerHost, now: i64) {
         let mut s = state();
         (std::mem::take(&mut s.deaths), std::mem::take(&mut s.frogs))
     };
-    for id in deaths {
+    for (id, worn) in deaths {
         let Some(e) = host.entity(id) else { continue };
         let Some(living) = host.living(e) else { continue };
         if living.baby(&*host).unwrap_or(false) {
@@ -399,7 +457,7 @@ fn corpses(host: &mut dyn ServerHost, now: i64) {
             let mut s = state();
             s.rng.get_or_insert_with(|| Rng::new(now as u64 ^ 0xC0_4F5E)).next_u64() as u32
         };
-        let tag = CorpseTag { kind, entity: id, died: now, kick, seed, yaw };
+        let tag = CorpseTag { kind, entity: id, died: now, kick, seed, yaw, gear: worn };
         let mut nbt = Compound::new();
         nbt.insert("CustomName".into(), Tag::String(tag.name().as_str().into()));
         nbt.insert("CustomNameVisible".into(), Tag::Byte(0));
@@ -483,7 +541,7 @@ mod tests {
 
     #[test]
     fn corpse_tags_round_trip() {
-        let t = CorpseTag { kind: "minecraft:zombie".into(), entity: 4711, died: 123_456, kick: [0.25, -0.125, 1.5], seed: 99, yaw: -37.5 };
+        let t = CorpseTag { kind: "minecraft:zombie".into(), entity: 4711, died: 123_456, kick: [0.25, -0.125, 1.5], seed: 99, yaw: -37.5, gear: "minecraft:iron_helmet,1,-1;,0,-1".into() };
         assert_eq!(CorpseTag::parse(&t.name()), Some(t));
         assert_eq!(CorpseTag::parse("goudatry_limb|x"), None);
     }

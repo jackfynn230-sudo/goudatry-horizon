@@ -118,8 +118,9 @@ No blackout.
 ## Build status (Dec 12)
 
 Built into GTmod as `native-11cd443-84a1904e435a` (Dec 12). Compiles, and the full
-`cargo test --lib` passes (81 tests). **Nothing here is play-tested yet:** the checklist is
-[PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md).
+`cargo test --lib` passes (86 tests). Jack play-tested the first build (M3 to M6) on Dec 12 and
+found it fine. Pass 2 (limb hits, gear, stumps) is not play-tested yet: the checklist is
+[PLAYTEST_PHASE3.md](PLAYTEST_PHASE3.md), section 9.
 
 | Milestone | State | Where |
 | --- | --- | --- |
@@ -133,16 +134,18 @@ Built into GTmod as `native-11cd443-84a1904e435a` (Dec 12). Compiles, and the fu
 | M4 Drawing | Done, 4 tests | `src/ragdoll/draw.rs`. Each client steps a rig per downed body within 64 blocks (`client::tick`), built from the knock's kick and seed (a slump mostly back or forward for medical), moved with its entity, pelvis anchored softly, colliding through `LevelRef::clip`. `render_living_pre` draws it and cancels vanilla: six parts placed between their joints (`limb_frame` gives an arm's or leg's frame and elbow or knee bend; `axis_angle` turns it into one `rotate_about`), from vanilla's baked layer split at the joints. Players use their skin (wide or slim layer), with wounded parts drawn by `injury::visuals::ragdoll_part`; missing limbs and heads are left out. Humanoid mobs and rigid mobs come from the `look` table (layer, texture, size or box). A kind whose layer or texture fails is left to vanilla from the next frame. The get-up blends the joints back to a standing rig |
 | M5 Crawl-out | Done, 2 tests | A mob ready to rise but pinned for 40 ticks is moved to the nearest free spot with a floor within 6 blocks (`crawl_spots`) |
 | M5 Death ragdolls | Done, 1 test | `living_death` queues mobs with a look (not babies). A frog shell (no AI, no gravity, invulnerable, silent) named `goudatry_corpse|kind|entity|died|kick|seed|yaw` is summoned where it died and discarded after 70 ticks; strays from a save are cleared on join. The client hides the dying mob's vanilla tip-over, carries on the ragdoll it already had for that mob (or starts one from the kick), steps it unanchored, and sinks it 0.9 blocks over the last 22 ticks |
+| Pass 2: limb hits | Done, 3 tests | The server steps its own ragdoll of each downed player (`ragdoll::server::rigs`, the same `client::new_rag` and `client::follow` the clients use, colliding through `LevelRef::clip`; none while getting up). `injury/lying.rs` makes each region a capsule along its bones (head a sphere); `localize_lying` in `injury/server.rs` traces a combat contact, a projectile or a player's look through them, and a blow with no contact (a mob's estimate, a projectile with no captured impact) through the part nearest where it came from. The hit point maps onto the region's segment box as its wound site. The two copies (server, each client) step apart, so a hit lands where the server's body lies, close to the drawn one |
+| Pass 2: gear | Done, 2 tests | `ragdoll/gear.rs`: the server reads the six slots (armour, both hands) with their glint (enchantments or the glint override) and dye, and sends them in `KnockState.gear` and a corpse's tag (`...|yaw|item,foil,dye;...`, read at `living_death` before the drops). The client draws each armour piece from its kind's own armour layer (`minecraft:player#chestplate`, `minecraft:zombie#helmet`; none for a kind without one, a villager) split at the joints as the body is, textured `entity/equipment/humanoid[_leggings]/<material>`, leather tinted (its dye, or the default brown) with its overlay; glint with `set_glint`. Held items sit in the bent hands as `ItemInHandLayer` holds them (`ItemStack::of` the id, glint reapplied). Missing parts carry no armour; a beheaded body no helmet |
+| Pass 2: stumps | Done | A lost forearm or shin leaves the stump and its cut face (open or dressed), a whole lost limb its opening in the torso, a lost head the neck (`injury::render::ragdoll_stump`, `ragdoll_socket`, `ragdoll_neck`: the standing model's pieces drawn in the ragdoll part's frame) |
 | M6 Ground stomp | Done, 3 tests | `MoveId::Stomp` (9) in `combat/moves.rs`: knee up and leaning back by 16, foot down 16..20, recovery to 38; 1.2× damage, 14 poise, blunt, lunge 0.2. `Side::RightFoot` windows sweep the knee, heel and toes (`anim::foot`, `striker`), also for the client's trail. `choose` takes `target_down`: a downed target is only stomped, within 1.2 blocks |
 
 Known limits of this build (candidates for the next pass):
-- Armour and held items aren't drawn on ragdolls or corpses (vanilla's layers are cancelled with
-  the body).
-- An amputated limb is left off the ragdoll whole; the stump piece and its cut face aren't drawn.
+- Armour trims, non-armour headwear (pumpkins, skulls) and elytra aren't drawn on ragdolls; a
+  held item has no components beyond its glint (a filled map or a banner shows its plain model).
+- Armour textures are guessed from the item id (`iron_chestplate` uses `iron`); a modded armour
+  whose asset is named differently is left off.
 - Rigid-tumble textures are the default variants (a cold cow or a black wolf variant shows the
   temperate or plain texture); a sheep has no wool layer.
-- Hits on a downed body still land on its lying box, not on the limbs where they lie (the server
-  doesn't step a rig).
 - The ragdolls don't push each other or get pushed by players.
 - Downed players don't ragdoll on death; only mobs leave corpses.
 - Mobs knocked down that aren't tracked hostiles (a villager, a cow) only get the movement

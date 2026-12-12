@@ -10,7 +10,7 @@ use super::rig;
 use super::server::CorpseTag;
 use super::verlet::{Body, Solid};
 use crate::math::*;
-use mod_api::{BlockFace, CameraPoseEvent, CameraType, ClientHost, ClipBlock, ClipFluid, DrawContext, LevelRef, MovementInputEvent};
+use mod_api::{BlockFace, CameraPoseEvent, CameraType, ClientHost, ClipBlock, ClipFluid, DrawContext, Host, LevelRef, MovementInputEvent};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -124,7 +124,7 @@ pub fn set_partial(p: f32) {
 // ---- the world the client's ragdolls collide with ----------------------------------------------
 
 pub struct World<'a> {
-    pub host: &'a dyn ClientHost,
+    pub host: &'a dyn Host,
     pub level: LevelRef,
 }
 
@@ -232,7 +232,23 @@ pub fn tick(host: &mut dyn ClientHost) {
             continue;
         }
         let Some(rag) = c.rags.get_mut(&id) else { continue };
-        // Follow the entity: vanilla physics moves it (launches, slides, falls); the body comes too.
+        follow(rag, feet, &world);
+    }
+
+    // Death ragdolls: loose, falling where they will, until their shell goes.
+    c.corpses.retain(|id, _| host.entity(*id).is_some());
+    for (rag, _) in c.corpses.values_mut() {
+        rag.prev = rag.body.points.iter().map(|p| p.pos).collect();
+        rag.body.anchor = None;
+        rag.body.step(&world);
+    }
+}
+
+/// One tick of a downed body's ragdoll, following its entity: vanilla physics moves it
+/// (launches, slides, falls) and the body comes too, held loosely over it. The server steps
+/// its own copy the same way, for where hits land.
+pub fn follow(rag: &mut Rag, feet: V3, world: &World<'_>) {
+    {
         let moved = sub(feet, rag.feet.1);
         rag.feet = (rag.feet.1, feet);
         rag.body.shift(moved);
@@ -247,15 +263,7 @@ pub fn tick(host: &mut dyn ClientHost) {
             let drift = sub(feet, bottom);
             rag.body.shift([drift[0] * 0.1, 0.0, drift[2] * 0.1]);
         }
-        rag.body.step(&world);
-    }
-
-    // Death ragdolls: loose, falling where they will, until their shell goes.
-    c.corpses.retain(|id, _| host.entity(*id).is_some());
-    for (rag, _) in c.corpses.values_mut() {
-        rag.prev = rag.body.points.iter().map(|p| p.pos).collect();
-        rag.body.anchor = None;
-        rag.body.step(&world);
+        rag.body.step(world);
     }
 }
 
@@ -288,7 +296,7 @@ pub fn corpse(shell: u32, tag: &CorpseTag, feet: V3) -> Option<Rag> {
     Some(rag)
 }
 
-fn new_rag(look: Look, feet: V3, yaw: f64, s: &KnockState) -> Rag {
+pub fn new_rag(look: Look, feet: V3, yaw: f64, s: &KnockState) -> Rag {
     let kick = [f64::from(s.kick_x), f64::from(s.kick_y), f64::from(s.kick_z)];
     let mut rng = Rng::new(u64::from(s.seed as u32) ^ 0x9E37_79B9);
     let flat = len([kick[0], 0.0, kick[2]]);

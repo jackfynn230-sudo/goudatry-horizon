@@ -156,6 +156,9 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
     // The combat system's swept contact for this hit, if it made one (taken even when unused,
     // so it never lingers for a later hit).
     let strike = contact::take(id);
+    // A body lying down is hit where its limbs lie (the ragdoll's own lock, taken and let go
+    // before ours).
+    let lying = crate::ragdoll::server::lying_joints(id);
     let mut guard = server();
     let s = &mut *guard;
     if s.lethal.contains(&id) {
@@ -196,7 +199,13 @@ pub fn on_damage_pre(event: &mut LivingDamagePreEvent<'_>) {
 
     let (hit_at, strategy) = if profile == Profile::Contact {
         let jitter = s.rng().range(-0.18, 0.18);
-        localize(&pc, feet, missing, dtype, direct_living, attacker, strike, projectile, source_pos, jitter)
+        match &lying {
+            Some((joints, size)) => {
+                let body = super::lying::Lying { joints, size: *size };
+                localize_lying(&body, missing, dtype, direct_living, attacker, strike, projectile, source_pos)
+            }
+            None => localize(&pc, feet, missing, dtype, direct_living, attacker, strike, projectile, source_pos, jitter),
+        }
     } else {
         (None, "none")
     };
@@ -340,6 +349,48 @@ fn stain_attacker(s: &mut Server, event: &LivingDamagePreEvent<'_>, now: i64) {
         s.dirty.insert(attacker.uuid);
     }
     s.rng = Some(rng);
+}
+
+/// Which region a hit on a body lying down lands on: the limb the blow touches, or with no
+/// contact of its own, the part nearest where it came from.
+#[allow(clippy::too_many_arguments)]
+fn localize_lying(
+    body: &super::lying::Lying<'_>,
+    missing: u16,
+    dtype: &str,
+    direct_living: bool,
+    attacker: Option<Attacker>,
+    strike: Option<StrikeContact>,
+    projectile: Option<(V3, V3)>,
+    source_pos: Option<V3>,
+) -> (Option<(Region, Site)>, &'static str) {
+    if let Some((a, b)) = projectile {
+        let d = norm(sub(b, a));
+        let hit = body.raycast_site(sub(a, scale(d, 0.5)), add(b, scale(d, 0.8)), missing);
+        return (hit.or_else(|| body.toward(a, missing)), "lying-projectile");
+    }
+    if rules::is_projectile(dtype) {
+        return match source_pos {
+            Some(src) => (body.toward(src, missing), "lying-projectile-trace"),
+            None => (None, "projectile-no-trace"),
+        };
+    }
+    if direct_living {
+        if let Some(c) = strike {
+            let d = norm(c.dir);
+            if let Some(hit) = body.raycast_site(sub(c.point, scale(d, 1.2)), add(c.point, scale(d, 1.2)), missing) {
+                return (Some(hit), "lying-strike-contact");
+            }
+        }
+        if let Some(a) = attacker {
+            if a.is_player {
+                let ray = body.raycast_site(a.eye, add(a.eye, scale(norm(a.look), 8.0)), missing);
+                return (ray.or_else(|| body.toward(a.eye, missing)), "lying-player-look");
+            }
+            return (body.toward(a.centre, missing), "lying-mob-nearest");
+        }
+    }
+    (None, "no-contact")
 }
 
 /// Which region a located hit lands on (`InjuryHitScope`).

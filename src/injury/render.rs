@@ -363,6 +363,26 @@ fn draw_piece(draw: &mut dyn BlockEntityDrawContext, p: Piece, pose: PartPose, s
     draw.model_part(part, sprite, WHITE)
 }
 
+/// A ragdoll's stump where forearm or shin `lower` was lost: the half that remains, in skin, and
+/// its cut face, drawn in the limb's own frame at its pivot (as the standing model draws it).
+pub fn ragdoll_stump(draw: &mut dyn BlockEntityDrawContext, lower: Region, slim: bool, open: bool, sprite: &str) {
+    let arm_slim = slim && !lower.is_leg();
+    if !draw_piece(draw, Piece::Stump(lower, arm_slim), PartPose::ZERO, sprite) {
+        draw_piece(draw, Piece::Stump(lower, arm_slim), PartPose::ZERO, FALLBACK_SKIN);
+    }
+    draw_piece(draw, Piece::Cut(lower, arm_slim, open), PartPose::ZERO, STUMP_SHEET);
+}
+
+/// A ragdoll's opening where the whole limb `upper` left the torso, in the torso's frame.
+pub fn ragdoll_socket(draw: &mut dyn BlockEntityDrawContext, upper: Region, open: bool) {
+    draw_piece(draw, Piece::Socket(upper, open), PartPose::ZERO, STUMP_SHEET);
+}
+
+/// A beheaded ragdoll's neck, in the torso's frame.
+pub fn ragdoll_neck(draw: &mut dyn BlockEntityDrawContext) {
+    draw_piece(draw, Piece::Neck, PartPose::ZERO, STUMP_SHEET);
+}
+
 fn part_pose(parts: &PosedParts, p: HumanoidPart) -> Option<PartPose> {
     parts.get(p).map(|pp| pp.pose)
 }

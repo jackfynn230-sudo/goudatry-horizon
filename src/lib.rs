@@ -191,9 +191,9 @@ impl Hooks for GoudaTry {
         }
     }
 
-    fn living_death(&self, _host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+    fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
         // Mobs ragdoll on death (injury Phase 3).
-        ragdoll::server::on_death(event.entity, event.kind);
+        ragdoll::server::on_death(&*host, event.entity, event.kind);
         Flow::Continue
     }
 

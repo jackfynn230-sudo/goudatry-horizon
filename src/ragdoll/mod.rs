@@ -3,6 +3,7 @@
 
 pub mod client;
 pub mod draw;
+pub mod gear;
 pub mod knock;
 pub mod net;
 pub mod rig;

@@ -106,3 +106,21 @@ Knock yourself down, then press F5; or knock down mobs and watch.
 - [ ] **Shaders on:** ragdolls, corpses, the blackout, the eyelids and the escape panel all look
   the same.
 - [ ] **On a server** (or with Jace): the escape works, and everyone sees the same bodies go down.
+
+## 9. Pass 2: limb hits, gear and stumps
+
+- [ ] **Armour on the ragdoll:** go down in armour (try a mix: iron chestplate, leather boots,
+  an enchanted helmet). Every piece lies on the body and bends with it at the elbows and knees.
+  - [ ] Leather is brown (or its dye colour); enchanted pieces shimmer.
+  - [ ] A **zombie or skeleton** wearing armour keeps it when knocked down, and on its corpse.
+- [ ] **Held items:** what you (or a zombie) hold stays in the hand while down, turning with the
+  forearm. An item in the off hand stays in the left hand.
+- [ ] **Stumps:** with a forearm or shin cut off, the ragdoll shows the stump with its bloody (or
+  bandaged) cut face, not a clean half-limb. A whole lost arm or leg shows the opening at the
+  shoulder or hip; a lost head the neck.
+- [ ] **No armour on a missing part:** a lost arm has no sleeve of chestplate floating there.
+- [ ] **Limb hits:** lie down and let a zombie stomp you. Open the injury screen: the damage goes
+  to the limb it stamped on (a shin, an arm, the chest), not always the torso or the legs.
+  - [ ] Shoot your lying body with an arrow (or have a friend hit it): the wound appears on the
+    part the arrow or blow touched.
+  - [ ] A stomp where a limb is already gone lands on another part, not the missing one.

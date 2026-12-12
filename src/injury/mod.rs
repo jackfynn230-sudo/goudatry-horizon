@@ -11,6 +11,7 @@ pub mod hud_rows;
 pub mod items;
 pub mod limbs;
 pub mod limp;
+pub mod lying;
 pub mod marks;
 pub mod net;
 pub mod paint;

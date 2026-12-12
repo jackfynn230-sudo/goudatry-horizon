@@ -6,10 +6,11 @@
 //! A kind this client can't bake or texture is left to vanilla.
 
 use super::client::{self, Rag};
+use super::gear::{self, Gear};
 use super::rig;
 use crate::injury;
 use crate::math::*;
-use mod_api::{BlockEntityDrawContext, ClientHost, ModelPart, ModelPolygon, PartPose, RenderLivingPreEvent};
+use mod_api::{BlockEntityDrawContext, ClientHost, Compound, Identifier, ItemDisplayContext, ItemStack, ModelPart, ModelPolygon, PartPose, RenderLivingPreEvent, Tag};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -88,8 +89,8 @@ enum Baked {
     Whole(ModelPart),
 }
 
-fn cache() -> MutexGuard<'static, HashMap<&'static str, Option<Baked>>> {
-    static M: OnceLock<Mutex<HashMap<&'static str, Option<Baked>>>> = OnceLock::new();
+fn cache() -> MutexGuard<'static, HashMap<String, Option<Baked>>> {
+    static M: OnceLock<Mutex<HashMap<String, Option<Baked>>>> = OnceLock::new();
     M.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -156,9 +157,9 @@ fn split(root: &ModelPart) -> Option<Split> {
     })
 }
 
-fn with_baked<T>(host: &dyn ClientHost, layer: &'static str, whole: bool, f: impl FnOnce(&Baked) -> T) -> Option<T> {
+fn with_baked<T>(host: &dyn ClientHost, layer: &str, whole: bool, f: impl FnOnce(&Baked) -> T) -> Option<T> {
     let mut c = cache();
-    let b = c.entry(layer).or_insert_with(|| {
+    let b = c.entry(layer.to_string()).or_insert_with(|| {
         let root = host.bake_layer(layer)?;
         if whole { Some(Baked::Whole(root)) } else { split(&root).map(Baked::Split) }
     });
@@ -298,13 +299,17 @@ pub fn living_pre(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>) -> bo
     // From the body's turn back to the world's axes, at the feet.
     draw.rotate_about([0.0, 1.0, 0.0], m.body_yaw, [0.0; 3]);
     let ok = match rag.look {
-        Look::Player { .. } => draw_player(host, draw, m.id, local, &rel, &rag),
+        Look::Player { .. } => draw_player(host, draw, m.id, local, &rel, &rag, &state.gear),
         Look::Humanoid { layer, texture, .. } => {
-            with_baked(host, layer, false, |b| match b {
-                Baked::Split(s) => draw_rig(draw, s, &rel, rag.size, texture, tint, None),
+            let ok = with_baked(host, layer, false, |b| match b {
+                Baked::Split(s) => draw_rig(draw, s, &rel, rag.size, texture, tint, None, true),
                 Baked::Whole(_) => false,
             })
-            .unwrap_or(false)
+            .unwrap_or(false);
+            if ok {
+                draw_gear(host, draw, layer, &state.gear, &rel, rag.size, None, m.id);
+            }
+            ok
         }
         Look::Rigid { layer, texture, .. } => {
             with_baked(host, layer, true, |b| match b {
@@ -340,11 +345,17 @@ fn draw_corpse(host: &dyn ClientHost, e: &mut RenderLivingPreEvent<'_>, tag: &su
     draw.push();
     draw.rotate_about([0.0, 1.0, 0.0], m.body_yaw, [0.0; 3]);
     let ok = match rag.look {
-        Look::Humanoid { layer, texture, .. } => with_baked(host, layer, false, |b| match b {
-            Baked::Split(s) => draw_rig(draw, s, &rel, rag.size, texture, WHITE, None),
-            Baked::Whole(_) => false,
-        })
-        .unwrap_or(false),
+        Look::Humanoid { layer, texture, .. } => {
+            let ok = with_baked(host, layer, false, |b| match b {
+                Baked::Split(s) => draw_rig(draw, s, &rel, rag.size, texture, WHITE, None, true),
+                Baked::Whole(_) => false,
+            })
+            .unwrap_or(false);
+            if ok {
+                draw_gear(host, draw, layer, &gear::decode(&tag.gear), &rel, rag.size, None, m.id);
+            }
+            ok
+        }
         Look::Rigid { layer, texture, .. } => with_baked(host, layer, true, |b| match b {
             Baked::Whole(root) => draw_box(draw, root, &rel, texture, WHITE),
             Baked::Split(_) => false,
@@ -370,32 +381,104 @@ struct Owner<'a> {
     id: u32,
     local: bool,
     look: injury::render::Look,
+    slim: bool,
 }
 
-fn draw_player(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, id: u32, local: bool, rel: &[V3], rag: &Rag) -> bool {
+fn draw_player(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, id: u32, local: bool, rel: &[V3], rag: &Rag, worn: &[Gear]) -> bool {
     let look = injury::render::look_of(id).unwrap_or_default();
     let (sprite, slim) = injury::render::skin_sprite(host, id, local, &look.skin);
     let layer = if slim { "minecraft:player_slim#main" } else { "minecraft:player#main" };
-    let owner = Owner { host, id, local, look };
-    with_baked(host, layer, false, |b| match b {
-        Baked::Split(s) => draw_rig(draw, s, rel, rag.size, &sprite, WHITE, Some(&owner)),
+    let owner = Owner { host, id, local, look, slim };
+    let ok = with_baked(host, layer, false, |b| match b {
+        Baked::Split(s) => draw_rig(draw, s, rel, rag.size, &sprite, WHITE, Some(&owner), true),
         Baked::Whole(_) => false,
     })
-    .unwrap_or(false)
+    .unwrap_or(false);
+    draw_gear(host, draw, layer, worn, rel, rag.size, Some(&owner), id);
+    ok
+}
+
+/// The armour a body wears, each piece from its kind's own armour layer split as its body is,
+/// and what it holds, in its hands. Missing parts carry none.
+#[allow(clippy::too_many_arguments)]
+fn draw_gear(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, layer: &str, worn: &[Gear], j: &[V3], size: f64, owner: Option<&Owner<'_>>, seed: u32) {
+    if worn.len() < gear::SLOTS {
+        return;
+    }
+    let Some(base) = layer.strip_suffix("#main") else { return };
+    for (slot, part) in [(gear::FEET, "boots"), (gear::LEGS, "leggings"), (gear::CHEST, "chestplate"), (gear::HEAD, "helmet")] {
+        let g = &worn[slot];
+        let Some((asset, _)) = gear::armour(&g.item) else { continue };
+        if slot == gear::HEAD && owner.is_some_and(|o| o.look.beheaded) {
+            continue;
+        }
+        let armour_layer = format!("{base}#{part}");
+        let leggings = slot == gear::LEGS;
+        let leather = asset.ends_with(":leather");
+        let tint = if leather { if g.dye >= 0 { g.dye as u32 } else { gear::LEATHER } } else { WHITE };
+        draw.set_glint(g.foil);
+        with_baked(host, &armour_layer, false, |b| {
+            if let Baked::Split(s) = b {
+                draw_rig(draw, s, j, size, &gear::armour_texture(&asset, leggings, false), tint, owner, false);
+                if leather {
+                    draw_rig(draw, s, j, size, &gear::armour_texture(&asset, leggings, true), WHITE, owner, false);
+                }
+            }
+        });
+        draw.set_glint(false);
+    }
+    // Held items, in the bent hands (as `ItemInHandLayer` holds them).
+    use injury::body::Region;
+    let side = unit(add(sub(j[rig::L_SHOULDER], j[rig::R_SHOULDER]), sub(j[rig::L_HIP], j[rig::R_HIP])), [1.0, 0.0, 0.0]);
+    let hands = [
+        (gear::MAIN, rig::R_SHOULDER, rig::R_ELBOW, rig::R_HAND, Region::RightForearm, ItemDisplayContext::ThirdPersonRightHand, 1.0f32),
+        (gear::OFF, rig::L_SHOULDER, rig::L_ELBOW, rig::L_HAND, Region::LeftForearm, ItemDisplayContext::ThirdPersonLeftHand, -1.0),
+    ];
+    for (slot, a, b, c, forearm, display, x) in hands {
+        let g = &worn[slot];
+        if g.is_empty() || owner.is_some_and(|o| o.look.missing(forearm)) {
+            continue;
+        }
+        let Some(stack) = held_stack(host, g) else { continue };
+        let (cols, bend) = limb_frame(j[a], j[b], j[c], side);
+        draw.push();
+        place(draw, j[a], cols, size);
+        draw.rotate_about([1.0, 0.0, 0.0], bend.to_degrees() as f32, [0.0, ELBOW / 16.0, 0.0]);
+        draw.rotate_about([1.0, 0.0, 0.0], -90.0, [0.0; 3]);
+        draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
+        draw.translate([x / 16.0, 0.125, -0.625]);
+        draw.item(&stack, display, None, seed as i32);
+        draw.pop();
+    }
+}
+
+/// A held item's stack, rebuilt from its id (with its glint).
+fn held_stack(host: &dyn ClientHost, g: &Gear) -> Option<ItemStack> {
+    let key = host.item_key(&Identifier::parse(&g.item).ok()?)?;
+    let mut stack = ItemStack::of(key);
+    if g.foil {
+        let mut patch = Compound::new();
+        patch.insert("minecraft:enchantment_glint_override".into(), Tag::Byte(1));
+        let _ = stack.apply_components(&patch);
+    }
+    Some(stack)
 }
 
 fn part(polys: Vec<ModelPolygon>) -> ModelPart {
     ModelPart::new(polys, Vec::new(), PartPose::ZERO)
 }
 
-/// The six parts between their joints. With an `owner` (a player), a part with wounds is drawn by
-/// the injury visuals, and missing parts are left out.
-fn draw_rig(draw: &mut dyn BlockEntityDrawContext, s: &Split, j: &[V3], size: f64, texture: &str, tint: u32, owner: Option<&Owner<'_>>) -> bool {
+/// The six parts between their joints. With an `owner` (a player), missing parts are left out;
+/// drawing the body itself (`body`, not a layer of armour over it), a part with wounds is drawn by
+/// the injury visuals, a lost forearm or shin leaves its stump and cut face, and a lost limb or
+/// head its opening in the torso.
+#[allow(clippy::too_many_arguments)]
+fn draw_rig(draw: &mut dyn BlockEntityDrawContext, s: &Split, j: &[V3], size: f64, texture: &str, tint: u32, owner: Option<&Owner<'_>>, body: bool) -> bool {
     use injury::body::Region;
     let side = unit(add(sub(j[rig::L_SHOULDER], j[rig::R_SHOULDER]), sub(j[rig::L_HIP], j[rig::R_HIP])), [1.0, 0.0, 0.0]);
     let mut ok = true;
     let mut skin = |draw: &mut dyn BlockEntityDrawContext, p: &ModelPart| {
-        if !draw.model_part(p, texture, tint) {
+        if !draw.model_part(p, texture, tint) && body {
             if owner.is_some() {
                 draw.model_part(p, FALLBACK_SKIN, tint);
             } else {
@@ -406,8 +489,11 @@ fn draw_rig(draw: &mut dyn BlockEntityDrawContext, s: &Split, j: &[V3], size: f6
     let missing = |r: Region| owner.is_some_and(|o| o.look.missing(r));
     // The injury visuals draw a wounded part in its place.
     let wounded = |draw: &mut dyn BlockEntityDrawContext, index: usize, bend: f64| -> bool {
-        owner.is_some_and(|o| injury::visuals::ragdoll_part(o.host, draw, o.id, o.local, index, bend as f32))
+        body && owner.is_some_and(|o| injury::visuals::ragdoll_part(o.host, draw, o.id, o.local, index, bend as f32))
     };
+    // Stumps and openings: the body's own, never its armour's.
+    let cuts = owner.filter(|_| body);
+    let open = |r: Region| cuts.is_some_and(|o| o.look.open & injury::body::bit(r) != 0);
 
     // Head and torso, rigid, both from the neck.
     let torso = rigid_frame(j[rig::NECK], j[rig::PELVIS], side);
@@ -426,6 +512,16 @@ fn draw_rig(draw: &mut dyn BlockEntityDrawContext, s: &Split, j: &[V3], size: f6
     }
     if let Some(f) = &s.folded {
         skin(draw, f);
+    }
+    if let Some(o) = cuts {
+        for upper in [Region::RightUpperArm, Region::LeftUpperArm, Region::RightThigh, Region::LeftThigh] {
+            if o.look.missing(upper) {
+                injury::render::ragdoll_socket(draw, upper, open(upper));
+            }
+        }
+        if o.look.beheaded {
+            injury::render::ragdoll_neck(draw);
+        }
     }
     draw.pop();
 
@@ -450,7 +546,10 @@ fn draw_rig(draw: &mut dyn BlockEntityDrawContext, s: &Split, j: &[V3], size: f6
         let (cols, bend) = limb_frame(j[a], j[b], j[c], side);
         draw.push();
         place(draw, j[a], cols, size);
-        if missing(lower) {
+        if missing(lower) && let Some(o) = cuts {
+            // The stump, with its cut face.
+            injury::render::ragdoll_stump(draw, lower, o.slim, open(lower), texture);
+        } else if missing(lower) {
             // Only the upper half lies there.
             let upper_half: Vec<ModelPolygon> =
                 polys.iter().filter(|p| p.vertices.iter().all(|v| v.pos[1] <= joint + 0.01)).cloned().collect();

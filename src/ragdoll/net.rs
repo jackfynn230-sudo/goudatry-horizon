@@ -25,6 +25,8 @@ pub struct KnockState {
     pub ready: i64,
     /// A mob (its rig and its own drawing) rather than a player.
     pub mob: bool,
+    /// What it wears and holds (`gear::SLOTS` slots, or none).
+    pub gear: Vec<super::gear::Gear>,
 }
 
 pub const UP: u8 = 0;
