@@ -21,4 +21,16 @@ Pinned to the Dec 6 Nightly SDK (`11cd443`, Rust 1.99.1). The SDK lives in `.hor
   so pressing Build or updating in the launcher later silently drops it.
 - Note: the launcher's "Installed mods" tab lists only browser and GitHub installs. The in-game Mods screen lists goudatry.
 
+## Releases (how Jace and other players get goudatry)
+
+The repo is public, and each version is a GitHub release with the `.hmod` attached.
+- **Players install once:** launcher → Mods → **Add from GitHub** → `https://github.com/jackfynn230-sudo/goudatry-horizon`, then Build.
+- **Players update:** the launcher's GitHub-mod update (`horizon-launcher mods update-github goudatry`), then Build.
+- **Publishing a version** happens from merged, pushed `main`, with the launcher window closed:
+  `python tools/release.py minor --notes "what changed / what to test"`. Use `patch` for fixes.
+  - It bumps the version, commits and pushes, packs that exact commit, tags it and publishes the release.
+  - It then installs the same file into GTmod and rebuilds it, so Jack and Jace play the same version.
+- Players need the same version to play together, so release after each GTmod build Jack should share.
+- The repo is public: commit only with the repo's noreply git config, and never add personal paths or emails.
+
 Lesson from the scout: always write full ids (`goudatry:bandage`); a bare name resolves to `minecraft:`.
