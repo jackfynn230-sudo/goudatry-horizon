@@ -4,6 +4,16 @@ A rewrite of GoudaTry's Wild Overworld terrain. It's a clean slate: no old world
 
 The Nether belongs to Juiceter, so only the Overworld (and later the End Gate) is ours. Effects must be 3-D meshes, and everything must be server-authoritative.
 
+## Blocker found Dec 12: a new Wild Overworld world does not start
+
+Creating a Wild Overworld world on build `native-11cd443-3e7fa6419b3d` crashes at world load: `invalid generator resources: missing noise settings goudatry:wild_overworld`. This is not the ground pass: no build since the far-terrain pass (main `f857c3b`, Dec 12 16:15) can start one, and none was launched before today's crash. What Horizon does, read from its logs, its prepared bundle and its `horizon_mod_host.dll`:
+
+- **Noise settings come only from a world's own data packs** (`<world>/datapacks`, logged as "data pack worldgen"), never from a mod's `data/` folder. Horizon's prepared bundle for our mod (`.horizon-cache/mod-content/*/worldgen/`) takes our biomes, tags and structures, but its `settings.json`, `rules.json`, `noises.json` and `world_presets.json` stay vanilla. So `goudatry:wild_overworld`, its surface rules and noises never load, though the SDK allows our density function types in a data pack's noise settings.
+- **Our tall dimension type is refused**: every log today, the Dec 11 chunk-generator world included, says "the dimension type of minecraft:overworld is not one the game accepts; the level keeps the vanilla build height". So the world has run at Y -64 to 320, not -1024 to 1536.
+- The Dec 11 world loaded because its Overworld used the mod chunk generator `goudatry:wild` (preset of `77e3614`), which needs no noise settings; that generator was removed in `f857c3b`, so that world could not load either (`is not a noise generator`).
+
+Next step, Jack's call: try the worldgen as a world data pack (noise settings, noises, surface rules, dimension type, added on Create World), or go back to a mod chunk generator, and find out what build height Horizon accepts for the Overworld.
+
 ## Status: ground materials pass (Dec 12), built into GTmod, awaiting play-test
 
 GoudaTry's own ground, as surface rules, so far terrain shows it too. Vanilla's surface rules can read a block's biome, height, depth under the ground, the water over it, local steepness and named noises, but none of our column data, and Horizon's SDK has no mod rule types. So the column data rides on the biome:
