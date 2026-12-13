@@ -135,7 +135,7 @@ Vanilla's `/locate biome` stops at 6,400 blocks, too short for this world's huge
 
 Checked with `cargo check` only; not play-tested. Search time at 60,000 blocks isn't measured.
 
-**Cities (Dec 13).** `/wildlocate city [radius]` finds the nearest GoudaTry city, and `/wildlocate city <landmark> [radius]` the nearest city with that landmark: `airport`, `airport_bridge`, `casino`, `depot`, `doofenshmirtz`, `empire_state`, `hospital`, `launch_complex`, `opera`, `port`, `space_needle`, `stadium`, `stark_tower`, `star_labs`, `suspension_bridge` or `zoo` (the chat box completes them). Same radius, thread and op level as a biome search. The code is `src/city/locate.rs`; see `docs/CITIES.md`. The answer gives the city centre, the distance, the city's landmarks and a `/tp` to a street: a crossing near the centre, or just in front of the landmark.
+**Cities (Dec 13).** `/wildlocate city [radius]` finds the nearest GoudaTry city, and `/wildlocate city <landmark> [radius]` the nearest city with that landmark: `airport`, `airport_bridge`, `casino`, `depot`, `doofenshmirtz`, `empire_state`, `hospital`, `launch_complex`, `opera`, `port`, `space_needle`, `stadium`, `stark_tower`, `star_labs`, `suspension_bridge` or `zoo` (the chat box completes them). Same radius, thread and op level as a biome search. The code is `src/city/locate.rs`; see `docs/CITIES.md`. The answer gives the city centre, the distance, the city's landmarks and a `/tp` to a street: a crossing near the centre, or just in front of the landmark. Built from main `655334f` as GTmod `native-11cd443-9c28069c4771`; not play-tested.
 
 ## The full terrain port (Dec 12 on)
 

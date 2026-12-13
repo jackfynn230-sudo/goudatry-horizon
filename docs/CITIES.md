@@ -51,7 +51,7 @@ The city reshapes the land at density level, through `city::grade` in `terrain::
 - It answers with the centre, the distance, the city's landmarks and a `/tp` to the signalised crossing nearest the centre, at street height (`grades::grade`; one more block on a half-slab grade).
 - `/wildlocate city <landmark>` finds the nearest city that has the landmark, and sends you to the landmark's front, three blocks out, or to the terminal curb for `airport`. It builds the nearest cities' plans in order, at most 8, and they stay cached for worldgen. Landmark names: `airport`, `airport_bridge`, `casino`, `depot`, `doofenshmirtz`, `empire_state`, `hospital` (outside the door of the regional hospital), `launch_complex`, `opera`, `port` (the coast frame's origin), `space_needle`, `stadium`, `stark_tower`, `star_labs`, `suspension_bridge` and `zoo`.
 
-Checked with `cargo check` only; not play-tested.
+Built from main `655334f` as GTmod `native-11cd443-9c28069c4771`. That build also fixes the start-up crash on `goudatry:city_task_chair`: the host takes at most 16 boxes per state shape, so `terrain/blocks/city.rs` merges bigger shapes down. Not play-tested.
 
 ## Module map
 
