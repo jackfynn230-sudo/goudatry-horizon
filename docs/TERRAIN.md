@@ -21,6 +21,8 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 ## World raised (Dec 13)
 
+Built from main `a4a9fe0` as `native-11cd443-39a42bae28fb`. It needs a new world.
+
 **Why.** Horizon's far terrain draws land nobody has visited from the generator's own fluid picker, which is hard-coded: water below sea level, but lava below `min(-54, sea level)`. Our deep sea floors went down to about Y -950, so distant deep ocean showed lava under the water. The `goudatry:wild_water` structure fixed that in generated chunks only. Jack chose to raise the whole world rather than make the oceans shallower.
 
 **What changed.**
