@@ -3,6 +3,8 @@
 //! Everything here is a pure function of a salt and a position, so any worldgen
 //! worker thread can call it at any time and get the same answer.
 
+use super::fmath::Portable;
+
 /// SplitMix64 finaliser: turns any 64-bit value into a well-mixed one.
 #[inline]
 pub fn mix(mut h: u64) -> u64 {
@@ -100,7 +102,7 @@ pub fn regional(salt: u64, x: f64, z: f64, size: f64) -> f64 {
         + 0.25 * value(salt ^ 0x4F43_5441_5645_3349, wx * 4.0 / size, wz * 4.0 / size))
         / 1.75;
     let u = normal_cdf(n / OCTAVE_SIGMA);
-    -(std::f64::consts::PI * u).cos()
+    -(std::f64::consts::PI * u).pcos()
 }
 
 /// Standard normal CDF (Abramowitz-Stegun 7.1.26, error under 1e-6).
@@ -110,7 +112,7 @@ pub fn normal_cdf(t: f64) -> f64 {
     let poly = ((((1.061_405_429 * k - 1.453_152_027) * k + 1.421_413_741) * k - 0.284_496_736) * k
         + 0.254_829_592)
         * k;
-    let erf = 1.0 - poly * (-a * a).exp();
+    let erf = 1.0 - poly * (-a * a).pexp();
     if t >= 0.0 { 0.5 + 0.5 * erf } else { 0.5 - 0.5 * erf }
 }
 

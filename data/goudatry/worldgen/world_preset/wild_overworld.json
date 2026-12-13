@@ -3,7 +3,8 @@
     "minecraft:overworld": {
       "type": "goudatry:wild_overworld",
       "generator": {
-        "type": "goudatry:wild",
+        "type": "minecraft:noise",
+        "settings": "goudatry:wild_overworld",
         "biome_source": {
           "type": "goudatry:wild"
         }

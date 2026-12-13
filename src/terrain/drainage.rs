@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use super::geography::{Column, Geography, SEA_LEVEL};
 use super::memo::Memo;
+use super::fmath::Portable;
 use super::noise::{lattice, salt, smooth};
 
 /// Size of one drainage cell in blocks.
@@ -138,9 +139,9 @@ impl Pool {
         let (dx, dz) = (x - self.x, z - self.z);
         let rx = (dx * self.cos + dz * self.sin) / self.stretch_x;
         let rz = (-dx * self.sin + dz * self.cos) / self.stretch_z;
-        let angle = rz.atan2(rx);
-        let outline = 1.0 + 0.09 * (3.0 * angle + self.phase).sin() + 0.04 * (5.0 * angle - self.phase).sin();
-        rx.hypot(rz) / outline
+        let angle = rz.patan2(rx);
+        let outline = 1.0 + 0.09 * (3.0 * angle + self.phase).psin() + 0.04 * (5.0 * angle - self.phase).psin();
+        rx.phypot(rz) / outline
     }
 }
 
@@ -221,12 +222,12 @@ impl Drainage {
             {
                 let proximity = smooth(clamp01((distance - width - 2.0) / 5.0))
                     * (1.0 - smooth(clamp01((distance - width - 17.0) / 15.0)));
-                let patches = 0.78 + 0.22 * (x / 21.0 + z / 37.0).sin() * (z / 19.0 - x / 45.0).cos();
+                let patches = 0.78 + 0.22 * (x / 21.0 + z / 37.0).psin() * (z / 19.0 - x / 45.0).pcos();
                 out.riparian = out.riparian.max(proximity * patches);
             }
 
             // Two low terraces in mature, gently graded valleys (at most 18 blocks deep).
-            let run = (reach.x[PIECES] - reach.x[0]).hypot(reach.z[PIECES] - reach.z[0]);
+            let run = (reach.x[PIECES] - reach.x[0]).phypot(reach.z[PIECES] - reach.z[0]);
             let grade = (reach.water0 - reach.water1).abs() / run.max(1.0);
             let maturity = smooth(clamp01((width - 9.0) / 15.0)) * smooth(clamp01((0.023 - grade) / 0.020));
             if maturity > 0.001 && distance > width * 1.2 {
@@ -262,7 +263,7 @@ impl Drainage {
                 continue;
             }
             let lateral = 1.0 - smooth(clamp01((distance - width * 0.3) / (width * 1.8)));
-            let cut = gully.cut * (PI * along).sin() * lateral;
+            let cut = gully.cut * (PI * along).psin() * lateral;
             if cut > 0.01 {
                 out.floor_y = out.floor_y.min(natural_y - cut);
                 out.ravine = out.ravine.max(clamp01(cut / 12.0));
@@ -286,7 +287,7 @@ impl Drainage {
                 out.river = out.river.max(1.0 - distance / channel);
             }
             if natural_y < SEA_LEVEL as f64 + 68.0 && distance > channel * 1.2 {
-                let bars = 0.82 + 0.18 * (x / 51.0 + z / 97.0).sin() * (z / 47.0 - x / 89.0).sin();
+                let bars = 0.82 + 0.18 * (x / 51.0 + z / 97.0).psin() * (z / 47.0 - x / 89.0).psin();
                 out.sediment = out
                     .sediment
                     .max(0.96 * bars * smooth(clamp01((valley - distance) / (valley - channel).max(1.0))));
@@ -364,8 +365,8 @@ impl Drainage {
                             radius,
                             stretch_x: 1.0 + 0.4 * self.random(key, 0xFBA321).abs(),
                             stretch_z: 0.7 + 0.25 * self.random(key, 0x81B729).abs(),
-                            cos: angle.cos(),
-                            sin: angle.sin(),
+                            cos: angle.pcos(),
+                            sin: angle.psin(),
                             phase: angle * 2.0,
                         });
                     }
@@ -445,7 +446,7 @@ impl Drainage {
                     }
                     let other = (key.0 + dx, key.1 + dz);
                     let c = self.site(other);
-                    let score = (site.height - c.height) / (site.x - c.x).hypot(site.z - c.z);
+                    let score = (site.height - c.height) / (site.x - c.x).phypot(site.z - c.z);
                     if score > best {
                         best = score;
                         route.downstream = Some(other);
@@ -494,7 +495,7 @@ impl Drainage {
                 if breach > 32.0 {
                     continue;
                 }
-                let score = breach + 0.002 * vx.hypot(vz) + 0.0001 * self.random(other, 0x2B111).abs();
+                let score = breach + 0.002 * vx.phypot(vz) + 0.0001 * self.random(other, 0x2B111).abs();
                 if score < best {
                     best = score;
                     route.downstream = Some(other);
@@ -579,7 +580,7 @@ impl Drainage {
                 let radius = pool_radius(area) * 1.7 + 24.0;
                 for i in 0..24 {
                     let a = i as f64 * PI / 12.0;
-                    level = level.min(self.base(site.x + radius * a.cos(), site.z + radius * a.sin()).surface_y - 8.0);
+                    level = level.min(self.base(site.x + radius * a.pcos(), site.z + radius * a.psin()).surface_y - 8.0);
                 }
             }
             _ => {}
@@ -591,11 +592,11 @@ impl Drainage {
     /// Bigger rivers swing wider; spillways run straight-ish.
     fn bend(&self, key: Key, area: u32, spill: bool, t: f64) -> f64 {
         let size = if spill { 0.0 } else { (area as f64 / 14.0).min(1.0) };
-        let envelope = (PI * t).sin();
+        let envelope = (PI * t).psin();
         let slow = 0.055 * self.random(key, 0x82AE1F) * envelope;
         let phase = PI * self.random(key, 0x738CF0);
-        let wide = (0.018 + 0.017 * size) * envelope * (3.0 * PI * t + phase).sin();
-        let micro = (0.006 + 0.007 * size) * envelope * (5.0 * PI * t - phase * 1.7).sin();
+        let wide = (0.018 + 0.017 * size) * envelope * (3.0 * PI * t + phase).psin();
+        let micro = (0.006 + 0.007 * size) * envelope * (5.0 * PI * t - phase * 1.7).psin();
         slow + wide + micro
     }
 
@@ -661,7 +662,7 @@ impl Drainage {
         let (cx, cz) = (river.x[attach], river.z[attach]);
         let dx = river.x[attach + 2] - river.x[attach - 2];
         let dz = river.z[attach + 2] - river.z[attach - 2];
-        let len = dx.hypot(dz).max(1.0);
+        let len = dx.phypot(dz).max(1.0);
         let s = side as f64;
         let (nx, nz) = (s * dz / len, -s * dx / len);
         let side_salt = side as i64 as u64;
@@ -680,7 +681,7 @@ impl Drainage {
         let mut z = [0.0; SHORT + 1];
         for k in 0..=SHORT {
             let t = k as f64 / SHORT as f64;
-            let wiggle = wiggle_amp * (PI * t).sin() * (3.0 * PI * t).sin();
+            let wiggle = wiggle_amp * (PI * t).psin() * (3.0 * PI * t).psin();
             x[k] = hx + (cx - hx) * t + dx / len * wiggle;
             z[k] = hz + (cz - hz) * t + dz / len * wiggle;
         }
@@ -693,14 +694,14 @@ fn fan(main: &Reach, side: i32) -> Fan {
     let base = PIECES - SHORT;
     let vx = main.x[PIECES] - main.x[base];
     let vz = main.z[PIECES] - main.z[base];
-    let length = vx.hypot(vz).max(1.0);
+    let length = vx.phypot(vz).max(1.0);
     let magnitude = (22.0 + 1.6 * main.width1).min(76.0);
     let s = side as f64;
     let mut x = [0.0; SHORT + 1];
     let mut z = [0.0; SHORT + 1];
     for i in 0..=SHORT {
         let t = i as f64 / SHORT as f64;
-        let offset = s * magnitude * t * t + s * magnitude * 0.13 * (2.0 * PI * t).sin() * (PI * t).sin();
+        let offset = s * magnitude * t * t + s * magnitude * 0.13 * (2.0 * PI * t).psin() * (PI * t).psin();
         x[i] = main.x[base + i] - vz / length * offset;
         z[i] = main.z[base + i] + vx / length * offset;
     }

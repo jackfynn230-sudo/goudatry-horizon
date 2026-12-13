@@ -1,0 +1,79 @@
+{
+  "sea_level": 96,
+  "disable_mob_generation": false,
+  "legacy_random_source": false,
+  "default_block": "minecraft:stone",
+  "default_fluid": "minecraft:water",
+  "noise": {
+    "min_y": -1024,
+    "height": 2560
+  },
+  "noise_router": {
+    "final_density": {
+      "type": "minecraft:add",
+      "left": {
+        "type": "minecraft:mul",
+        "left": 0.03125,
+        "right": {
+          "type": "minecraft:add",
+          "left": {
+            "type": "goudatry:wild_floor"
+          },
+          "right": {
+            "type": "minecraft:gradient",
+            "axis": "y",
+            "from_coordinate": -1024,
+            "from_value": 1024.0,
+            "to_coordinate": 1536,
+            "to_value": -1536.0
+          }
+        }
+      },
+      "right": {
+        "type": "minecraft:beardifier"
+      }
+    },
+    "chunk_surface_level": {
+      "type": "goudatry:wild_floor"
+    },
+    "continents": 0.0,
+    "depth": 0.0,
+    "erosion": 0.0,
+    "ridges": 0.0,
+    "temperature": 0.0,
+    "vegetation": 0.0
+  },
+  "aquifers": {
+    "barrier": {
+      "type": "minecraft:noise",
+      "noise": "minecraft:aquifer_barrier",
+      "xz_scale": 1.0,
+      "y_scale": 0.5
+    },
+    "exclusion": -1.0,
+    "fluid_level_floodedness": {
+      "type": "minecraft:noise",
+      "noise": "minecraft:aquifer_fluid_level_floodedness",
+      "xz_scale": 1.0,
+      "y_scale": 0.67
+    },
+    "fluid_level_spread": {
+      "type": "minecraft:noise",
+      "noise": "minecraft:aquifer_fluid_level_spread",
+      "xz_scale": 1.0,
+      "y_scale": 0.7142857142857143
+    },
+    "lava": {
+      "type": "minecraft:noise",
+      "noise": "minecraft:aquifer_lava",
+      "xz_scale": 1.0,
+      "y_scale": 1.0
+    },
+    "surface_level": {
+      "type": "goudatry:wild_floor"
+    }
+  },
+  "material_rule": "minecraft:overworld",
+  "spawn_target": [],
+  "debug_functions": []
+}

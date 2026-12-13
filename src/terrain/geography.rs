@@ -8,6 +8,7 @@
 //! by the drainage model; this is the uncarved land.
 
 use super::noise::{clamp01, field, field01, ramp, salt, smooth, value};
+use super::fmath::Portable;
 
 /// Lowest block of the Overworld.
 pub const MIN_Y: i32 = -1024;
@@ -146,7 +147,7 @@ impl Geography {
         if glaciated > 1e-4 {
             let meander = 350.0 * field(self.trough_meander, x, z, 7_400.0);
             let axis = (0.68 * z + 0.42 * x + meander) / 1_580.0;
-            let lateral = axis.sin().abs();
+            let lateral = axis.psin().abs();
             let floor = 1.0 - ramp(lateral, 0.32, 0.75);
             y -= 112.0 * glaciated * floor;
         }
@@ -166,7 +167,7 @@ impl Geography {
         let h = |x, z| self.column(x, z).surface_y;
         let dx = (h(x + D, z) - h(x - D, z)) / (2.0 * D);
         let dz = (h(x, z + D) - h(x, z - D)) / (2.0 * D);
-        dx.hypot(dz)
+        dx.phypot(dz)
     }
 }
 

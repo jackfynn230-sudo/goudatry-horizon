@@ -15,5 +15,9 @@
   "item.goudatry.severed_head": "Severed Head",
   "key.goudatry.lock_on": "Lock on",
   "key.goudatry.combat_mode": "Combat mode",
-  "key.categories.goudatry": "GoudaTry"
+  "key.categories.goudatry": "GoudaTry",
+  "biome.goudatry.river": "River",
+  "biome.goudatry.frozen_river": "Frozen River",
+  "biome.goudatry.deep_ocean": "Deep Ocean",
+  "biome.goudatry.deep_frozen_ocean": "Deep Frozen Ocean"
 }

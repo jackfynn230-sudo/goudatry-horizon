@@ -1,0 +1,7 @@
+{
+  "type": "goudatry:wild_water",
+  "biomes": "#goudatry:has_structure/wild_water",
+  "spawn_overrides": {},
+  "step": "lakes",
+  "terrain_adaptation": "none"
+}

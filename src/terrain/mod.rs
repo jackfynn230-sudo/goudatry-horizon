@@ -13,12 +13,15 @@
 
 pub mod biomes;
 pub mod climate;
+pub mod density;
 pub mod drainage;
+mod fmath;
 pub mod geography;
 pub mod horizon;
 mod memo;
 pub mod noise;
 pub mod surface;
+pub mod water;
 
 use std::sync::Arc;
 
