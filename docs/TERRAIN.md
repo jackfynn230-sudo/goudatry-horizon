@@ -77,6 +77,8 @@ Checked with `cargo check` and the generator only; not play-tested. The question
 
 ## Mountain ruined portals (Dec 13)
 
+Built from main `84f8e19` as `native-11cd443-9a4ed780e4d5`, with the full-height cave decoration and the Trial(s) Edition fix. It needs a new world.
+
 Vanilla's mountain ruined portal (`minecraft:ruined_portal_mountain`) is half on the surface, half "in a mountain": from Y 70 (in code) up to the ground. In our mountains (up to Y 2,000) that buried it about a thousand blocks deep. Now:
 - **Its biomes** are `goudatry:has_structure/ruined_portal_mountain`, built from vanilla's tag (a moved tag, like the trial chambers'). Like the underground structures, the steep cliff and scree grounds get them. Vanilla's tag names `#is_badlands`, `#is_hill` and `#is_mountain`, so our copies leave those three tags. Every tag that names them lists our copies itself, as `is_ocean` does for `is_deep_ocean`. Other vanilla data naming them uses `#goudatry:<tag>`, which holds vanilla's tag and our copies: the striped wolf's spawn condition (`pack/data/minecraft/wolf_variant/striped.json`, world pack only, like the advancement) and the ragdoll's wolf-variant lookup (`src/ragdoll/server.rs`).
   - As a side effect, pillager outposts no longer start on our mountains' cliff and scree grounds or the cosmic regions there. They had been reaching them through `#is_mountain`, past the rule that keeps surface structures off steep ground.
