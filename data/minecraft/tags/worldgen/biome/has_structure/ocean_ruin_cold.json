@@ -4,6 +4,8 @@
     "goudatry:ocean",
     "goudatry:deep_ocean",
     "goudatry:frozen_ocean",
-    "goudatry:deep_frozen_ocean"
+    "goudatry:deep_frozen_ocean",
+    "goudatry:cold_ocean",
+    "goudatry:deep_cold_ocean"
   ]
 }

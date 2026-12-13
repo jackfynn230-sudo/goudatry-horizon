@@ -17,10 +17,33 @@
         "type": "minecraft:biome",
         "biome_is": [
           "goudatry:frozen_ocean",
-          "goudatry:deep_frozen_ocean"
+          "goudatry:deep_frozen_ocean",
+          "goudatry:colossal_arctic"
         ]
       },
       "then_run": "goudatry:overworld/ground/frozen_sea_floor"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cold_ocean",
+          "goudatry:deep_cold_ocean"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/cold_sea_floor"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:lukewarm_ocean",
+          "goudatry:deep_lukewarm_ocean"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/lukewarm_sea_floor"
     },
     {
       "type": "minecraft:condition",
@@ -58,7 +81,8 @@
       "if_true": {
         "type": "minecraft:biome",
         "biome_is": [
-          "goudatry:beach"
+          "goudatry:beach",
+          "goudatry:snowy_beach"
         ]
       },
       "then_run": "goudatry:overworld/ground/beach"
@@ -84,7 +108,19 @@
           "goudatry:dark_forest_cliffs",
           "goudatry:taiga_cliffs",
           "goudatry:meadow_cliffs",
-          "goudatry:pale_garden_cliffs"
+          "goudatry:pale_garden_cliffs",
+          "goudatry:cherry_grove_cliffs",
+          "goudatry:old_growth_pine_taiga_cliffs",
+          "goudatry:old_growth_spruce_taiga_cliffs",
+          "goudatry:mushroom_fields_cliffs",
+          "goudatry:flower_forest_cliffs",
+          "goudatry:old_growth_birch_forest_cliffs",
+          "goudatry:windswept_forest_cliffs",
+          "goudatry:sunflower_plains_cliffs",
+          "goudatry:windswept_hills_cliffs",
+          "goudatry:windswept_gravelly_hills_cliffs",
+          "goudatry:stony_peaks_cliffs",
+          "goudatry:titan_redwood_valley_cliffs"
         ]
       },
       "then_run": "goudatry:overworld/ground/cliffs_temperate"
@@ -97,7 +133,10 @@
           "goudatry:snowy_plains_cliffs",
           "goudatry:grove_cliffs",
           "goudatry:snowy_slopes_cliffs",
-          "goudatry:jagged_peaks_cliffs"
+          "goudatry:jagged_peaks_cliffs",
+          "goudatry:ice_spikes_cliffs",
+          "goudatry:snowy_taiga_cliffs",
+          "goudatry:frozen_peaks_cliffs"
         ]
       },
       "then_run": "goudatry:overworld/ground/cliffs_cold"
@@ -117,7 +156,9 @@
       "if_true": {
         "type": "minecraft:biome",
         "biome_is": [
-          "goudatry:savanna_cliffs"
+          "goudatry:savanna_cliffs",
+          "goudatry:savanna_plateau_cliffs",
+          "goudatry:windswept_savanna_cliffs"
         ]
       },
       "then_run": "goudatry:overworld/ground/cliffs_hot"
@@ -129,10 +170,34 @@
         "biome_is": [
           "goudatry:jungle_cliffs",
           "goudatry:bamboo_jungle_cliffs",
-          "goudatry:swamp_cliffs"
+          "goudatry:swamp_cliffs",
+          "goudatry:sparse_jungle_cliffs",
+          "goudatry:cloud_canopy_highlands_cliffs"
         ]
       },
       "then_run": "goudatry:overworld/ground/cliffs_wet"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:badlands_cliffs",
+          "goudatry:eroded_badlands_cliffs",
+          "goudatry:wooded_badlands_cliffs"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/cliffs_mesa"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mangrove_swamp_cliffs"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/cliffs_mangrove"
     },
     {
       "type": "minecraft:condition",
@@ -145,7 +210,19 @@
           "goudatry:dark_forest_scree",
           "goudatry:taiga_scree",
           "goudatry:meadow_scree",
-          "goudatry:pale_garden_scree"
+          "goudatry:pale_garden_scree",
+          "goudatry:cherry_grove_scree",
+          "goudatry:old_growth_pine_taiga_scree",
+          "goudatry:old_growth_spruce_taiga_scree",
+          "goudatry:mushroom_fields_scree",
+          "goudatry:flower_forest_scree",
+          "goudatry:old_growth_birch_forest_scree",
+          "goudatry:windswept_forest_scree",
+          "goudatry:sunflower_plains_scree",
+          "goudatry:windswept_hills_scree",
+          "goudatry:windswept_gravelly_hills_scree",
+          "goudatry:stony_peaks_scree",
+          "goudatry:titan_redwood_valley_scree"
         ]
       },
       "then_run": "goudatry:overworld/ground/scree_temperate"
@@ -158,7 +235,10 @@
           "goudatry:snowy_plains_scree",
           "goudatry:grove_scree",
           "goudatry:snowy_slopes_scree",
-          "goudatry:jagged_peaks_scree"
+          "goudatry:jagged_peaks_scree",
+          "goudatry:ice_spikes_scree",
+          "goudatry:snowy_taiga_scree",
+          "goudatry:frozen_peaks_scree"
         ]
       },
       "then_run": "goudatry:overworld/ground/scree_cold"
@@ -178,7 +258,9 @@
       "if_true": {
         "type": "minecraft:biome",
         "biome_is": [
-          "goudatry:savanna_scree"
+          "goudatry:savanna_scree",
+          "goudatry:savanna_plateau_scree",
+          "goudatry:windswept_savanna_scree"
         ]
       },
       "then_run": "goudatry:overworld/ground/scree_hot"
@@ -190,10 +272,34 @@
         "biome_is": [
           "goudatry:jungle_scree",
           "goudatry:bamboo_jungle_scree",
-          "goudatry:swamp_scree"
+          "goudatry:swamp_scree",
+          "goudatry:sparse_jungle_scree",
+          "goudatry:cloud_canopy_highlands_scree"
         ]
       },
       "then_run": "goudatry:overworld/ground/scree_wet"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:badlands_scree",
+          "goudatry:eroded_badlands_scree",
+          "goudatry:wooded_badlands_scree"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/scree_mesa"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mangrove_swamp_scree"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/scree_mangrove"
     },
     {
       "type": "minecraft:condition",
@@ -206,7 +312,19 @@
           "goudatry:dark_forest_banks",
           "goudatry:taiga_banks",
           "goudatry:meadow_banks",
-          "goudatry:pale_garden_banks"
+          "goudatry:pale_garden_banks",
+          "goudatry:cherry_grove_banks",
+          "goudatry:old_growth_pine_taiga_banks",
+          "goudatry:old_growth_spruce_taiga_banks",
+          "goudatry:mushroom_fields_banks",
+          "goudatry:flower_forest_banks",
+          "goudatry:old_growth_birch_forest_banks",
+          "goudatry:windswept_forest_banks",
+          "goudatry:sunflower_plains_banks",
+          "goudatry:windswept_hills_banks",
+          "goudatry:windswept_gravelly_hills_banks",
+          "goudatry:stony_peaks_banks",
+          "goudatry:titan_redwood_valley_banks"
         ]
       },
       "then_run": "goudatry:overworld/ground/banks_temperate"
@@ -219,7 +337,10 @@
           "goudatry:snowy_plains_banks",
           "goudatry:grove_banks",
           "goudatry:snowy_slopes_banks",
-          "goudatry:jagged_peaks_banks"
+          "goudatry:jagged_peaks_banks",
+          "goudatry:ice_spikes_banks",
+          "goudatry:snowy_taiga_banks",
+          "goudatry:frozen_peaks_banks"
         ]
       },
       "then_run": "goudatry:overworld/ground/banks_cold"
@@ -239,7 +360,9 @@
       "if_true": {
         "type": "minecraft:biome",
         "biome_is": [
-          "goudatry:savanna_banks"
+          "goudatry:savanna_banks",
+          "goudatry:savanna_plateau_banks",
+          "goudatry:windswept_savanna_banks"
         ]
       },
       "then_run": "goudatry:overworld/ground/banks_hot"
@@ -251,10 +374,34 @@
         "biome_is": [
           "goudatry:jungle_banks",
           "goudatry:bamboo_jungle_banks",
-          "goudatry:swamp_banks"
+          "goudatry:swamp_banks",
+          "goudatry:sparse_jungle_banks",
+          "goudatry:cloud_canopy_highlands_banks"
         ]
       },
       "then_run": "goudatry:overworld/ground/banks_wet"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:badlands_banks",
+          "goudatry:eroded_badlands_banks",
+          "goudatry:wooded_badlands_banks"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/banks_mesa"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mangrove_swamp_banks"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/banks_mangrove"
     },
     {
       "type": "minecraft:condition",
@@ -267,7 +414,19 @@
           "goudatry:dark_forest_riverside",
           "goudatry:taiga_riverside",
           "goudatry:meadow_riverside",
-          "goudatry:pale_garden_riverside"
+          "goudatry:pale_garden_riverside",
+          "goudatry:cherry_grove_riverside",
+          "goudatry:old_growth_pine_taiga_riverside",
+          "goudatry:old_growth_spruce_taiga_riverside",
+          "goudatry:mushroom_fields_riverside",
+          "goudatry:flower_forest_riverside",
+          "goudatry:old_growth_birch_forest_riverside",
+          "goudatry:windswept_forest_riverside",
+          "goudatry:sunflower_plains_riverside",
+          "goudatry:windswept_hills_riverside",
+          "goudatry:windswept_gravelly_hills_riverside",
+          "goudatry:stony_peaks_riverside",
+          "goudatry:titan_redwood_valley_riverside"
         ]
       },
       "then_run": "goudatry:overworld/ground/riverside_temperate"
@@ -280,7 +439,10 @@
           "goudatry:snowy_plains_riverside",
           "goudatry:grove_riverside",
           "goudatry:snowy_slopes_riverside",
-          "goudatry:jagged_peaks_riverside"
+          "goudatry:jagged_peaks_riverside",
+          "goudatry:ice_spikes_riverside",
+          "goudatry:snowy_taiga_riverside",
+          "goudatry:frozen_peaks_riverside"
         ]
       },
       "then_run": "goudatry:overworld/ground/riverside_cold"
@@ -300,7 +462,9 @@
       "if_true": {
         "type": "minecraft:biome",
         "biome_is": [
-          "goudatry:savanna_riverside"
+          "goudatry:savanna_riverside",
+          "goudatry:savanna_plateau_riverside",
+          "goudatry:windswept_savanna_riverside"
         ]
       },
       "then_run": "goudatry:overworld/ground/riverside_hot"
@@ -312,10 +476,34 @@
         "biome_is": [
           "goudatry:jungle_riverside",
           "goudatry:bamboo_jungle_riverside",
-          "goudatry:swamp_riverside"
+          "goudatry:swamp_riverside",
+          "goudatry:sparse_jungle_riverside",
+          "goudatry:cloud_canopy_highlands_riverside"
         ]
       },
       "then_run": "goudatry:overworld/ground/riverside_wet"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:badlands_riverside",
+          "goudatry:eroded_badlands_riverside",
+          "goudatry:wooded_badlands_riverside"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/riverside_mesa"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mangrove_swamp_riverside"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/riverside_mangrove"
     },
     {
       "type": "minecraft:condition",
@@ -476,6 +664,276 @@
         ]
       },
       "then_run": "goudatry:overworld/ground/pale_garden"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mangrove_swamp"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/mangrove_swamp"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cherry_grove"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/cherry_grove"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:old_growth_pine_taiga"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/old_growth_pine_taiga"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:old_growth_spruce_taiga"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/old_growth_spruce_taiga"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mushroom_fields"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/mushroom_fields"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:flower_forest"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/flower_forest"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:old_growth_birch_forest"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/old_growth_birch_forest"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:windswept_forest"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/windswept_forest"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:sunflower_plains"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/sunflower_plains"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:ice_spikes"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/ice_spikes"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:snowy_taiga"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/snowy_taiga"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:sparse_jungle"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/sparse_jungle"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:savanna_plateau"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/savanna_plateau"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:windswept_savanna"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/windswept_savanna"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:badlands"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/badlands"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:eroded_badlands"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/eroded_badlands"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:wooded_badlands"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/wooded_badlands"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:windswept_hills"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/windswept_hills"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:windswept_gravelly_hills"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/windswept_gravelly_hills"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:frozen_peaks"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/frozen_peaks"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:stony_peaks"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/stony_peaks"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:titan_redwood_valley"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/titan_redwood_valley"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cloud_canopy_highlands"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/cloud_canopy_highlands"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:volcanic_caldera"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/volcanic_caldera"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:volcanic_caldera_blackstone"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/volcanic_caldera_blackstone"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:volcanic_caldera_magma"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/volcanic_caldera_magma"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:volcanic_caldera_ash"
+        ]
+      },
+      "then_run": "goudatry:overworld/ground/volcanic_caldera_ash"
     }
   ]
 }

@@ -40,6 +40,7 @@ pub mod fungal;
 pub mod hollowmoon;
 pub mod karst;
 pub mod mirrorglass;
+pub mod mystical;
 pub mod moonwake;
 pub mod ocean_passages;
 pub mod shattered;
@@ -91,6 +92,7 @@ pub(crate) fn dry(s: &Sample, y: f64) -> Sample {
         delta: false,
         riparian: 0.0,
         ravine: 0.0,
+        falling_from: None,
     }
 }
 
@@ -154,6 +156,10 @@ pub fn decor_blocks() -> Vec<&'static str> {
         hollowmoon::DECOR_BLOCKS,
         ember::DECOR_BLOCKS,
         mirrorglass::DECOR_BLOCKS,
+        mystical::DECOR_BLOCKS,
+        super::volcanic::DECOR_BLOCKS,
+        super::ocean::DECOR_BLOCKS[0],
+        super::ocean::DECOR_BLOCKS[1],
     ]
     .concat();
     all.sort_unstable();
@@ -297,10 +303,13 @@ pub struct Landforms {
     hollowmoon: hollowmoon::Hollowmoon,
     ember: ember::EmberOrchard,
     mirrorglass: mirrorglass::Mirrorglass,
+    mystical: mystical::MysticalPools,
+    lava: super::volcanic::Lava,
+    ocean: super::ocean::Ocean,
 }
 
 impl Landforms {
-    fn features(&self) -> [&dyn Features; 18] {
+    fn features(&self) -> [&dyn Features; 21] {
         [
             &self.canyon,
             &self.basins,
@@ -320,6 +329,9 @@ impl Landforms {
             &self.hollowmoon,
             &self.ember,
             &self.mirrorglass,
+            &self.mystical,
+            &self.lava,
+            &self.ocean,
         ]
     }
 
@@ -364,6 +376,9 @@ impl Landforms {
             hollowmoon: hollowmoon::Hollowmoon::new(seed, host),
             ember: ember::EmberOrchard::new(seed, host),
             mirrorglass: mirrorglass::Mirrorglass::new(seed, host),
+            mystical: mystical::MysticalPools::new(seed, host),
+            lava: super::volcanic::Lava::new(seed, host),
+            ocean: super::ocean::Ocean::new(seed, host),
         }
     }
 
@@ -387,7 +402,8 @@ impl Landforms {
         let s = self.thunderroot.reshape(s, x, z);
         let s = self.hollowmoon.reshape(s, x, z);
         let s = self.ember.reshape(s, x, z);
-        self.mirrorglass.reshape(s, x, z)
+        let s = self.mirrorglass.reshape(s, x, z);
+        self.mystical.reshape(s, x, z)
     }
 
     /// The region surface of a reshaped column, if a region owns it: the Java

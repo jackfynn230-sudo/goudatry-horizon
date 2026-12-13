@@ -327,7 +327,14 @@ fn build(world: &World, chunk_x: i32, chunk_z: i32) -> Option<Plan> {
     let region_quart = chunk.biomes().iter().position(|&b| is_region(b)).map(|i| i as i32);
     let centre = (x0 + 8, z0 + 8);
     let ocean = region_quart.is_none() && world.sample(centre.0 as f64, centre.1 as f64).ocean();
-    let regions = region_quart.is_some() || ocean;
+    // Volcano calderas hold lava lakes (`volcanic::Lava`) but own no region biome.
+    let caldera = !ocean
+        && region_quart.is_none()
+        && [(0, 0), (15, 0), (0, 15), (15, 15), (8, 8)].iter().any(|&(dx, dz)| {
+            let (x, z) = ((x0 + dx) as f64, (z0 + dz) as f64);
+            world.geography.volcanoes.at(x, z).is_some_and(|v| v.caldera)
+        });
+    let regions = region_quart.is_some() || ocean || caldera;
 
     let flora = Flora::of(world);
     let active: Vec<usize> = (0..flora.len()).filter(|&i| flora.family(i).1.touches(&chunk)).collect();

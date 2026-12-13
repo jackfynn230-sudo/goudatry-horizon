@@ -38,6 +38,20 @@
 //! cell in three, a 5-block diamond up to 5 blocks high) and one fern or
 //! short grass in 29 soil columns outside the deep valleys, never where a
 //! cavern opens the surface.
+//!
+//! **No banded shells.** The Java lined each cavern (7 blocks thicker than the
+//! room) and tunnel (14 blocks from its line) with banded rock (`rock(y)`:
+//! calcite, andesite, tuff and stone on an 88-block period), clamped to the
+//! column's floor, as `details` runs under its voids. They stay out here on
+//! purpose: every province column's biome already fills with that same banded
+//! rock from the surface down 512 blocks (`tools/gen_terrain_data.py`,
+//! `shattered_highlands` `rock`), and vanilla counts that depth down from the
+//! nearest air above, so cavern and tunnel walls, floors and ceilings already
+//! show the bands. A shell run, on the other hand, is written over whatever
+//! is there: it would refill the rooms unless split around every void, plug
+//! the cave tunnels (`super::super::caves`) it crosses, and replace the soil
+//! and scree surface where it meets the ground, on the gorge flanks above
+//! the caverns.
 
 use super::super::density::floor_top;
 use super::super::fmath::Portable;

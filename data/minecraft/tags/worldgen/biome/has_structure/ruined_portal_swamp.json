@@ -3,6 +3,9 @@
   "values": [
     "goudatry:swamp",
     "goudatry:swamp_banks",
-    "goudatry:swamp_riverside"
+    "goudatry:swamp_riverside",
+    "goudatry:mangrove_swamp",
+    "goudatry:mangrove_swamp_banks",
+    "goudatry:mangrove_swamp_riverside"
   ]
 }

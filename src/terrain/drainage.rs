@@ -15,6 +15,10 @@
 //! - Big rivers split into 2 or 4 estuary arms with sandy bars between them.
 //! - Steep upland headwaters get dry side gullies (incision only, no water).
 //! - A narrow riparian band follows the banks.
+//! - Steep humid upland reaches step down in waterfalls and cascades (Java
+//!   `EpicWaterFeatures` with its `CLOUD_UPLAND` habitat and the
+//!   `DrainageModel` waterfall stages; see [`Falls`]).
+//! - No water stands in a volcano's caldera: that is the lava lake's place.
 //!
 //! Everything is a pure function of the seed. Results are memoised in
 //! thread-safe tables; eviction never changes an answer.
@@ -22,6 +26,7 @@
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+use super::climate::Climate;
 use super::geography::{Column, Geography, SEA_LEVEL};
 use super::memo::Memo;
 use super::fmath::Portable;
@@ -55,6 +60,12 @@ pub struct Shape {
     pub riparian: f64,
     /// 0..1 strength of a dry gully cut.
     pub ravine: f64,
+    /// Inside a waterfall curtain (the 2.5 blocks just past a lip, where the
+    /// water is held at the upper pool's level over the lower pool's bed): the
+    /// lowest block Y of falling water. Water blocks at or above it should be
+    /// falling water (`minecraft:water[level=8]`), as Java placed them; below
+    /// it, still water. `None` everywhere else.
+    pub falling_from: Option<i32>,
 }
 
 /// How far a dry column is from the nearest river (3+ wide) or lake edge.
@@ -99,6 +110,168 @@ struct Reach {
     water1: f64,
     width0: f64,
     width1: f64,
+    /// Waterfalls and cascades on a steep humid upland reach.
+    falls: Option<Falls>,
+}
+
+/// The habitat where reaches get falls (Java `EpicWaterFeatures.CLOUD_UPLAND`):
+/// moisture, source height, total drop and mean grade.
+const FALLS_HUMIDITY: f64 = 0.62;
+const FALLS_SOURCE: f64 = 550.0;
+const FALLS_DROP: f64 = 24.0;
+const FALLS_GRADE: f64 = 0.035;
+/// At most this many lips on one reach.
+const MAX_STEPS: usize = 7;
+/// A step at least this tall is a waterfall; smaller ones are cascades.
+pub const WATERFALL_DROP: f64 = 12.0;
+
+/// One rock lip: where it is along the reach (0..1) and how far the water drops.
+#[derive(Clone, Copy, Debug, Default)]
+struct Step {
+    along: f64,
+    drop: f64,
+}
+
+/// A reach's water stages with its lips (Java `EpicWaterFeatures.Plan`). 72% of
+/// the descent goes over the lips, the main fall on the steepest real break of
+/// the uncarved ground and short cascades (at most 9) on lesser breaks; the
+/// rest stays continuous stream grade, so both junction levels stay exact.
+#[derive(Clone, Copy, Debug)]
+struct Falls {
+    source: f64,
+    receiver: f64,
+    length: f64,
+    steps: [Step; MAX_STEPS],
+    count: usize,
+    /// Sum of the step drops.
+    drops: f64,
+}
+
+/// The water and bed stages of one cross-section of a reach with falls.
+#[derive(Clone, Copy, Debug)]
+struct Section {
+    bed: f64,
+    water: f64,
+    falling_from: Option<i32>,
+}
+
+impl Falls {
+    fn steps(&self) -> &[Step] {
+        &self.steps[..self.count]
+    }
+
+    /// The stepped bed (and still-water) stage at `t` along the reach.
+    fn stage(&self, t: f64) -> f64 {
+        let t = clamp01(t);
+        let mut y = self.source - (self.source - self.receiver - self.drops) * t;
+        for step in self.steps() {
+            if t >= step.along {
+                y -= step.drop;
+            }
+        }
+        y
+    }
+
+    /// The bank stage: dry shoulders round the steps out laterally while the
+    /// wet lip stays sharp.
+    fn bank_stage(&self, t: f64, distance: f64, width: f64) -> f64 {
+        let lateral = smooth(clamp01((distance - width) / (width * 2.0 + 12.0).max(12.0)));
+        if lateral == 0.0 {
+            return self.stage(t);
+        }
+        let mut rounded = self.source - (self.source - self.receiver - self.drops) * t;
+        for step in self.steps() {
+            let run = (96.0_f64).min(24.0 + step.drop.sqrt() * 5.0) / self.length;
+            // Rounding stays inside the reach; junction levels remain exact.
+            let run = run.min(step.along.min(1.0 - step.along) * 1.8);
+            rounded -= step.drop * smooth(clamp01((t - step.along) / run + 0.5));
+        }
+        self.stage(t) * (1.0 - lateral) + rounded * lateral
+    }
+
+    /// 0..1 plunge-pool bulge just downstream of a lip.
+    fn pool(&self, t: f64) -> f64 {
+        let mut influence: f64 = 0.0;
+        for step in self.steps() {
+            let run = (t - step.along) * self.length - 2.5;
+            let span = (40.0_f64).min(14.0 + step.drop.sqrt() * 1.8);
+            if run <= 0.0 || run >= span {
+                continue;
+            }
+            let bulge = (PI * run / span).psin();
+            influence = influence.max(bulge * bulge);
+        }
+        influence
+    }
+
+    fn pool_width(&self, t: f64, width: f64) -> f64 {
+        width * (1.0 + 0.42 * self.pool(t))
+    }
+
+    fn pool_depth(&self, t: f64, depth: f64) -> f64 {
+        depth + 5.0 * self.pool(t)
+    }
+
+    /// A 2.5-block curtain just below each lip holds the upper water over the
+    /// lower bed, joining the run above to the pool below with falling water.
+    fn section(&self, t: f64) -> Section {
+        let bed = self.stage(t);
+        let mut water = bed;
+        let run = 2.5 / self.length;
+        for step in self.steps() {
+            if t >= step.along && t < step.along + run {
+                // The stage just above this lip.
+                water = water.max(self.stage(step.along) + step.drop);
+            }
+        }
+        let falling_from = (water - bed > 1.0).then(|| bed.floor() as i32 + 1);
+        Section { bed, water, falling_from }
+    }
+
+    /// Plan the lips of a reach (Java `EpicWaterFeatures.plan`), or `None`
+    /// when it is not a steep humid upland reach or its ground has no real
+    /// break to anchor a lip on.
+    fn plan(humidity: f64, source_height: f64, source: f64, receiver: f64, x: &[f64; PIECES + 1], z: &[f64; PIECES + 1], natural: &[f64; PIECES + 1]) -> Option<Falls> {
+        let mut length = 0.0;
+        for i in 1..=PIECES {
+            length += (x[i] - x[i - 1]).phypot(z[i] - z[i - 1]);
+        }
+        let drop = source - receiver;
+        if humidity < FALLS_HUMIDITY || source_height < FALLS_SOURCE || drop < FALLS_DROP || drop / length.max(1.0) < FALLS_GRADE {
+            return None;
+        }
+        // Lips only on the steepest real downstream breaks of the ground,
+        // never on a flat or uphill piece.
+        let fall = |i: usize| natural[i] - natural[i + 1];
+        let mut candidates: Vec<usize> = (2..PIECES - 2)
+            .filter(|&i| fall(i) >= (3.0_f64).max((x[i + 1] - x[i]).phypot(z[i + 1] - z[i]) * 0.035))
+            .collect();
+        candidates.sort_by(|&a, &b| fall(b).total_cmp(&fall(a)).then(a.cmp(&b)));
+        let wanted = ((drop / 70.0).ceil() as usize).clamp(2, MAX_STEPS);
+        let mut chosen: Vec<usize> = Vec::with_capacity(wanted);
+        for i in candidates {
+            if chosen.iter().any(|&j| i.abs_diff(j) < 2) {
+                continue;
+            }
+            chosen.push(i);
+            if chosen.len() >= wanted {
+                break;
+            }
+        }
+        // The first chosen is the steepest (ties to the upstream one).
+        let &primary = chosen.first()?;
+        chosen.sort_unstable();
+        let n = chosen.len();
+        let cascade = if n == 1 { 0.0 } else { (9.0_f64).min(drop * 0.18 / (n - 1) as f64) };
+        let mut steps = [Step::default(); MAX_STEPS];
+        let mut drops = 0.0;
+        for (k, &i) in chosen.iter().enumerate() {
+            let d = if i == primary { drop * 0.72 - cascade * (n - 1) as f64 } else { cascade };
+            steps[k] = Step { along: (i as f64 + 0.5) / PIECES as f64, drop: d };
+            drops += d;
+        }
+        Some(Falls { source, receiver, length, steps, count: n, drops })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -156,6 +329,7 @@ struct Cell {
 
 pub struct Drainage {
     geo: Geography,
+    climate: Climate,
     salt: u64,
     routes: Memo<Key, Route>,
     resolved: Memo<Key, Resolved>,
@@ -166,6 +340,7 @@ impl Drainage {
     pub fn new(seed: u64, geo: Geography) -> Self {
         Self {
             geo,
+            climate: Climate::new(seed),
             salt: salt(seed, 0x4452_4149_4E41_4745), // "DRAINAGE"
             routes: Memo::new(1 << 17),
             resolved: Memo::new(1 << 17),
@@ -185,16 +360,21 @@ impl Drainage {
             delta: false,
             riparian: 0.0,
             ravine: 0.0,
+            falling_from: None,
         };
-        let lower_water = |out: &mut Shape, level: f64| {
+        let lower_water = |out: &mut Shape, level: f64, falling_from: Option<i32>| {
             if out.water_y.is_none_or(|w| level < w) {
                 out.water_y = Some(level);
+                out.falling_from = falling_from;
             }
         };
 
         for reach in &cell.reaches {
             let (d2, along, segment) = nearest(&reach.x, &reach.z, x, z);
-            let width = lerp(reach.width0, reach.width1, along);
+            let mut width = lerp(reach.width0, reach.width1, along);
+            if let Some(falls) = &reach.falls {
+                width = falls.pool_width(along, width);
+            }
             // Steep narrow headwaters keep close valley walls; broad lowland
             // reaches open into floodplains.
             let mut valley = if reach.width0 < 5.0 {
@@ -210,9 +390,19 @@ impl Drainage {
                 continue;
             }
             let distance = d2.sqrt();
-            let level = lerp(reach.water0, reach.water1, along);
-            let depth = if reach.width0 < 5.0 { 1.6 + width * 0.08 } else { 3.0 + width * 0.12 };
-            let mut target = profile(natural_y, level, depth, width, valley, distance);
+            let mut level = lerp(reach.water0, reach.water1, along);
+            let mut depth = if reach.width0 < 5.0 { 1.6 + width * 0.08 } else { 3.0 + width * 0.12 };
+            let mut bank_stage = level;
+            let mut falling_from = None;
+            if let Some(falls) = &reach.falls {
+                let section = falls.section(along);
+                level = section.water;
+                falling_from = section.falling_from;
+                // Plunge pools widen and deepen just below each lip.
+                depth = falls.pool_depth(along, depth);
+                bank_stage = falls.bank_stage(along, distance, width);
+            }
+            let mut target = profile(natural_y, bank_stage, depth, width, valley, distance);
 
             // Riparian ecotone between water and dry bank.
             if distance > width + 2.0
@@ -246,7 +436,7 @@ impl Drainage {
 
             out.floor_y = out.floor_y.min(target);
             if distance < width && target < level.floor() {
-                lower_water(&mut out, level);
+                lower_water(&mut out, level, falling_from);
                 out.river = out.river.max(1.0 - distance / width);
             }
         }
@@ -283,7 +473,7 @@ impl Drainage {
             let target = profile(natural_y, level, 2.8, channel, valley, distance);
             out.floor_y = out.floor_y.min(target);
             if distance < channel && target < level.floor() {
-                lower_water(&mut out, level);
+                lower_water(&mut out, level, None);
                 out.river = out.river.max(1.0 - distance / channel);
             }
             if natural_y < SEA_LEVEL as f64 + 68.0 && distance > channel * 1.2 {
@@ -304,10 +494,18 @@ impl Drainage {
             let target = profile(natural_y, pool.water, 6.0, pool.radius, valley, distance);
             out.floor_y = out.floor_y.min(target);
             if distance < pool.radius && target < pool.water.floor() {
-                lower_water(&mut out, pool.water);
+                lower_water(&mut out, pool.water, None);
                 out.river = 1.0;
                 out.lake = true;
             }
+        }
+
+        // A caldera holds the lava lake, never water.
+        if out.water_y.is_some() && self.geo.volcanoes.at(x, z).is_some_and(|v| v.caldera) {
+            out.water_y = None;
+            out.falling_from = None;
+            out.river = 0.0;
+            out.lake = false;
         }
         out
     }
@@ -331,8 +529,13 @@ impl Drainage {
                 continue;
             }
             let (d2, along, _) = nearest(&reach.x, &reach.z, x, z);
-            let width = lerp(reach.width0, reach.width1, along);
-            offer(d2.sqrt() - width, lerp(reach.water0, reach.water1, along));
+            let mut width = lerp(reach.width0, reach.width1, along);
+            let mut level = lerp(reach.water0, reach.water1, along);
+            if let Some(falls) = &reach.falls {
+                width = falls.pool_width(along, width);
+                level = falls.section(along).water;
+            }
+            offer(d2.sqrt() - width, level);
         }
         best
     }
@@ -645,6 +848,23 @@ impl Drainage {
         } else {
             river_width(d.area)
         };
+        let site = n.route.site;
+        // Cheap gates first; the habitat's moisture and the ground along the
+        // reach are read only for steep high reaches.
+        let falls = if !d.route.site.ocean && n.water - d.water >= FALLS_DROP && site.height >= FALLS_SOURCE {
+            let humidity = self.climate.moisture(site.x, site.z);
+            if humidity >= FALLS_HUMIDITY {
+                let mut natural = [0.0; PIECES + 1];
+                for i in 0..=PIECES {
+                    natural[i] = self.base(x[i], z[i]).surface_y;
+                }
+                Falls::plan(humidity, site.height, n.water, d.water, &x, &z, &natural)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         Reach {
             x,
             z,
@@ -652,6 +872,7 @@ impl Drainage {
             water1: if d.route.site.ocean { SEA_LEVEL as f64 } else { d.water },
             width0: source,
             width1: sink,
+            falls,
         }
     }
 

@@ -16,6 +16,21 @@
     "goudatry:jagged_peaks_scree",
     "goudatry:jagged_peaks_banks",
     "goudatry:jagged_peaks_riverside",
+    "goudatry:cherry_grove",
+    "goudatry:cherry_grove_cliffs",
+    "goudatry:cherry_grove_scree",
+    "goudatry:cherry_grove_banks",
+    "goudatry:cherry_grove_riverside",
+    "goudatry:frozen_peaks",
+    "goudatry:frozen_peaks_cliffs",
+    "goudatry:frozen_peaks_scree",
+    "goudatry:frozen_peaks_banks",
+    "goudatry:frozen_peaks_riverside",
+    "goudatry:stony_peaks",
+    "goudatry:stony_peaks_cliffs",
+    "goudatry:stony_peaks_scree",
+    "goudatry:stony_peaks_banks",
+    "goudatry:stony_peaks_riverside",
     "goudatry:stone_spires_rock",
     "goudatry:stone_spires_soil",
     "goudatry:stone_spires_scree",
@@ -34,6 +49,10 @@
     "goudatry:cosmic_drift_stone",
     "goudatry:cosmic_anchor_crystal",
     "goudatry:cosmic_aurora_opal",
-    "goudatry:cosmic_null_prism"
+    "goudatry:cosmic_null_prism",
+    "goudatry:volcanic_caldera",
+    "goudatry:volcanic_caldera_blackstone",
+    "goudatry:volcanic_caldera_magma",
+    "goudatry:volcanic_caldera_ash"
   ]
 }

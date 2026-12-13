@@ -1,6 +1,11 @@
 {
   "replace": false,
   "values": [
+    "goudatry:mushroom_fields",
+    "goudatry:mushroom_fields_cliffs",
+    "goudatry:mushroom_fields_scree",
+    "goudatry:mushroom_fields_banks",
+    "goudatry:mushroom_fields_riverside",
     "goudatry:fungal_chasm_moss",
     "goudatry:fungal_chasm_mycelium",
     "goudatry:fungal_chasm_rock"

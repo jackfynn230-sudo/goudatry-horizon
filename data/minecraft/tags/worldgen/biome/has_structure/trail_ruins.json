@@ -6,6 +6,18 @@
     "goudatry:taiga_riverside",
     "goudatry:jungle",
     "goudatry:jungle_banks",
-    "goudatry:jungle_riverside"
+    "goudatry:jungle_riverside",
+    "goudatry:old_growth_pine_taiga",
+    "goudatry:old_growth_pine_taiga_banks",
+    "goudatry:old_growth_pine_taiga_riverside",
+    "goudatry:old_growth_spruce_taiga",
+    "goudatry:old_growth_spruce_taiga_banks",
+    "goudatry:old_growth_spruce_taiga_riverside",
+    "goudatry:old_growth_birch_forest",
+    "goudatry:old_growth_birch_forest_banks",
+    "goudatry:old_growth_birch_forest_riverside",
+    "goudatry:snowy_taiga",
+    "goudatry:snowy_taiga_banks",
+    "goudatry:snowy_taiga_riverside"
   ]
 }

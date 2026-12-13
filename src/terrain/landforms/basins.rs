@@ -251,6 +251,7 @@ impl PrimevalBasins {
                 delta: false,
                 riparian: 0.0,
                 ravine: 0.0,
+                falling_from: None,
             }
         } else {
             let s = self.drainage.shape(fx, fz, base.surface_y);
@@ -264,6 +265,7 @@ impl PrimevalBasins {
                 delta: s.delta,
                 riparian: s.riparian,
                 ravine: s.ravine,
+                falling_from: s.falling_from,
             }
         };
         self.reshape(carved, x, z)

@@ -11,6 +11,15 @@
     "goudatry:savanna_banks",
     "goudatry:savanna_riverside",
     "goudatry:lush_caves",
-    "goudatry:dripstone_caves"
+    "goudatry:dripstone_caves",
+    "goudatry:mushroom_fields",
+    "goudatry:mushroom_fields_banks",
+    "goudatry:mushroom_fields_riverside",
+    "goudatry:sunflower_plains",
+    "goudatry:sunflower_plains_banks",
+    "goudatry:sunflower_plains_riverside",
+    "goudatry:ice_spikes",
+    "goudatry:ice_spikes_banks",
+    "goudatry:ice_spikes_riverside"
   ]
 }

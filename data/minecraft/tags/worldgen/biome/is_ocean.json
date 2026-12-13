@@ -3,6 +3,8 @@
   "values": [
     "goudatry:ocean",
     "goudatry:frozen_ocean",
-    "goudatry:warm_ocean"
+    "goudatry:warm_ocean",
+    "goudatry:cold_ocean",
+    "goudatry:lukewarm_ocean"
   ]
 }

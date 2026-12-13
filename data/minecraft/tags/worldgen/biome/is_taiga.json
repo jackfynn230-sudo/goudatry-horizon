@@ -5,6 +5,26 @@
     "goudatry:taiga_cliffs",
     "goudatry:taiga_scree",
     "goudatry:taiga_banks",
-    "goudatry:taiga_riverside"
+    "goudatry:taiga_riverside",
+    "goudatry:old_growth_pine_taiga",
+    "goudatry:old_growth_pine_taiga_cliffs",
+    "goudatry:old_growth_pine_taiga_scree",
+    "goudatry:old_growth_pine_taiga_banks",
+    "goudatry:old_growth_pine_taiga_riverside",
+    "goudatry:old_growth_spruce_taiga",
+    "goudatry:old_growth_spruce_taiga_cliffs",
+    "goudatry:old_growth_spruce_taiga_scree",
+    "goudatry:old_growth_spruce_taiga_banks",
+    "goudatry:old_growth_spruce_taiga_riverside",
+    "goudatry:snowy_taiga",
+    "goudatry:snowy_taiga_cliffs",
+    "goudatry:snowy_taiga_scree",
+    "goudatry:snowy_taiga_banks",
+    "goudatry:snowy_taiga_riverside",
+    "goudatry:titan_redwood_valley",
+    "goudatry:titan_redwood_valley_cliffs",
+    "goudatry:titan_redwood_valley_scree",
+    "goudatry:titan_redwood_valley_banks",
+    "goudatry:titan_redwood_valley_riverside"
   ]
 }

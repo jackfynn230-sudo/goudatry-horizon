@@ -23,6 +23,40 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
 
+### Pass 2: geography and provinces (Dec 12)
+
+The land itself changed, so rivers and region sites moved wherever it did.
+
+- **Cloud Highlands** (`geography.rs`): wet temperate uplands lifted 340 to 1,210 blocks above the sea, about 8% of the land. The snowline rises to 1,210 inside them, so they stay green.
+- **Waterfalls and cascades** (`drainage.rs`): steep, wet upland streams get 2 to 7 lips. One main fall takes most of the drop; the rest are cascades of up to 9 blocks. Each has a widened plunge pool, and the curtain is falling water (`water.rs`).
+- **Volcanoes** (`volcanic.rs`): dormant cones on an 8,192-block grid (radius 780 to 1,300, 380 to 620 high), with calderas and lava lakes. Their ground is magma at the core, then blackstone, basalt, and an ash ring at the edge.
+- **The sea floor** (`ocean/`):
+  - `geology` adds:
+    - rises and plateaus;
+    - submarine trunk canyons with tributaries, stepped walls, three rock bridges each and flooded terrace caves, two of them crystal caves;
+    - deep basins, hadal rifts and brine pockets;
+    - polar ridges and scours;
+    - bed materials by kind (gravel, clay, tuff, mud, basalt, blackstone, soul soil for brine).
+  - `tropical` adds carbonate atolls in warm seas: a reef rim just under the sea, a sandy lagoon, a blue hole 220 to 470 deep with crossed galleries, sometimes a sea tunnel, and flooded limestone grottos with calcite ribs and luminous mounds.
+- **Mystical pools** (`landforms/mystical.rs`): small contained freshwater pools in the Starfall, Tempest, Eclipse, Aurora, Cometveil and Resonant provinces. Violet Drift's lakes sit on its terraces instead.
+- **Wet-margin scenes:** gravel bars and fallen oaks along the Grand Canyon's river; driftwood and basalt or blackstone rocks on the Storm Coast. The Shattered Highlands' cavern shells stay out: the banded rock already reaches the cavern walls.
+- **Biome families** (`biomes.rs`, the generator):
+  - 33 new biomes:
+    - mangrove swamps, cherry groves, old-growth pine and spruce taiga;
+    - the habitat variants in warped 2,048-block cells: mushroom fields, flower, old-growth birch and windswept forests, sunflower plains, ice spikes, snowy taiga, sparse jungle, savanna plateau and windswept savanna, the three badlands, windswept and gravelly hills, frozen and stony peaks, snowy beach;
+    - cold and lukewarm oceans;
+    - the provinces Titan Redwood Valley, Cloud Canopy Highlands and Colossal Arctic;
+    - four volcanic caldera biomes.
+  - Each land family has ground variants.
+  - Their surfaces include badlands terracotta bands, mycelium, mud, podzol, moss, packed ice, the volcanic rocks, and river clay patches.
+  - Their vegetation is still vanilla until pass 3 replaces each family.
+
+Not done:
+- the locate targets for the new sea features;
+- the atolls aren't kept clear of the geology's caves yet;
+- the regions don't avoid volcanoes yet, as Java's did;
+- the Cloud Canopy sky is the Java green, worth a look.
+
 ### Pass 1: foundations (Dec 12), built into GTmod
 
 Built from main `bf57ef3` as `native-11cd443-0fea628e3c37` (218 s).

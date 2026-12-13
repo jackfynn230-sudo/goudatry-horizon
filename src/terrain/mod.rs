@@ -25,9 +25,11 @@ pub mod horizon;
 pub mod landforms;
 mod memo;
 pub mod noise;
+pub mod ocean;
 pub mod ores;
 pub mod shapes;
 pub mod surface;
+pub mod volcanic;
 pub mod water;
 
 use std::sync::Arc;
@@ -61,6 +63,8 @@ pub struct Sample {
     pub delta: bool,
     pub riparian: f64,
     pub ravine: f64,
+    /// Water at or above this height falls (a waterfall curtain), if any.
+    pub falling_from: Option<i32>,
 }
 
 impl Sample {
@@ -108,6 +112,7 @@ impl World {
                 delta: false,
                 riparian: 0.0,
                 ravine: 0.0,
+                falling_from: None,
             };
         }
         let s = self.drainage.shape(x, z, base.surface_y);
@@ -121,6 +126,7 @@ impl World {
             delta: s.delta,
             riparian: s.riparian,
             ravine: s.ravine,
+            falling_from: s.falling_from,
         }
     }
 }

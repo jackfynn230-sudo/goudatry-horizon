@@ -26,12 +26,27 @@
     "goudatry:grove_scree",
     "goudatry:grove_banks",
     "goudatry:grove_riverside",
+    "goudatry:flower_forest",
+    "goudatry:flower_forest_cliffs",
+    "goudatry:flower_forest_scree",
+    "goudatry:flower_forest_banks",
+    "goudatry:flower_forest_riverside",
+    "goudatry:old_growth_birch_forest",
+    "goudatry:old_growth_birch_forest_cliffs",
+    "goudatry:old_growth_birch_forest_scree",
+    "goudatry:old_growth_birch_forest_banks",
+    "goudatry:old_growth_birch_forest_riverside",
     "goudatry:starfall_basin_regolith",
     "goudatry:starfall_basin_glass",
     "goudatry:starfall_basin_moss",
     "goudatry:cosmic_eclipse_grass",
     "goudatry:cosmic_eclipse_calcite",
     "goudatry:frontier_resonant_moss",
-    "goudatry:frontier_resonant_crystal"
+    "goudatry:frontier_resonant_crystal",
+    "goudatry:cloud_canopy_highlands",
+    "goudatry:cloud_canopy_highlands_cliffs",
+    "goudatry:cloud_canopy_highlands_scree",
+    "goudatry:cloud_canopy_highlands_banks",
+    "goudatry:cloud_canopy_highlands_riverside"
   ]
 }

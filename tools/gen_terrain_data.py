@@ -10,6 +10,11 @@ the mod change them without touching other world types:
   `REGION_STRIPS` names (the vanilla vegetation that clashes with the regions' own decoration);
 - the region biomes take the Java region biomes' sky, fog, water and foliage colours, climate
   and spawns (`JAVA_BIOMES`), without ambient particles;
+- the biome families (pass 2) are more vanilla copies (`HABITATS`: mangrove, cherry, old growth,
+  badlands, windswept, peaks, cold and lukewarm seas...) and the Java provinces (`PROVINCES`:
+  Titan Redwood Valley, Cloud Canopy Highlands, Colossal Arctic, the volcanic calderas), copies
+  of a vanilla base with the Java biome's look; `check` holds both lists to
+  `src/terrain/biomes.rs`;
 - the water and ore structures can only start in GoudaTry biomes, so other presets never get them.
 
 Before writing anything it checks that every block, feature, carver, entity, noise, biome and
@@ -18,12 +23,12 @@ rule the data names exists, in the jar, in what it writes, or in `MOD_BLOCKS` (t
 
 Written, all from the game jar the launcher prepared (%APPDATA%/horizon-launcher/minecraft):
 
-- data/goudatry/worldgen/biome/<id>.json: the copies;
+- data/goudatry/worldgen/biome/<id>.json: the copies and provinces;
 - data/minecraft/tags/worldgen/biome/**: each vanilla tag that lists a copied biome also lists
   ours (a few are left out on purpose, see SKIP_TAGS);
 - data/goudatry/tags/worldgen/biome/**: `wild` (every copy) and the structures' biome tags;
 - data/goudatry/worldgen/biome/<id>_<ground>.json: the ground-class variants of each land
-  biome (cliffs, scree, banks, riverside), exact copies chosen per quart by
+  biome and land family (cliffs, scree, banks, riverside), exact copies chosen per quart by
   `biomes::ground` so the surface rules can give each class its own ground;
 - data/goudatry/worldgen/material_rule/**: GoudaTry's own Overworld surface rules
   (`overworld/ground*`, see `surface_rules`), plus vanilla's bedrock, ore-vein and
@@ -41,6 +46,7 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 import shutil
 import zipfile
 
@@ -56,14 +62,37 @@ BIOMES = [
     "meadow", "grove", "snowy_slopes", "jagged_peaks",
     "lush_caves", "dripstone_caves", "deep_dark",
 ]
-OCEANS = {"ocean", "deep_ocean", "frozen_ocean", "warm_ocean", "deep_frozen_ocean"}
+# The biome families' plain vanilla copies (pass 2: Java EpicResourceBiomes and
+# EpicHabitatBiomes), in the order of `FAMILIES` in src/terrain/biomes.rs; the Java
+# provinces (`PROVINCES`, below) follow them there. `check` compares the two.
+HABITATS = [
+    "mangrove_swamp", "cherry_grove", "old_growth_pine_taiga", "old_growth_spruce_taiga",
+    "mushroom_fields", "flower_forest", "old_growth_birch_forest", "windswept_forest",
+    "sunflower_plains", "ice_spikes", "snowy_taiga", "sparse_jungle", "savanna_plateau",
+    "windswept_savanna", "badlands", "eroded_badlands", "wooded_badlands", "windswept_hills",
+    "windswept_gravelly_hills", "frozen_peaks", "stony_peaks", "snowy_beach",
+    "cold_ocean", "lukewarm_ocean", "deep_cold_ocean", "deep_lukewarm_ocean",
+]
+# Every plain vanilla copy: named, tagged and ruled like its original.
+COPIES = BIOMES + HABITATS
+OCEANS = {"ocean", "deep_ocean", "frozen_ocean", "warm_ocean", "deep_frozen_ocean",
+          "cold_ocean", "lukewarm_ocean", "deep_cold_ocean", "deep_lukewarm_ocean"}
 
-# Land biomes with ground-class variants, and the classes (`LAND` and `GROUNDS` in
-# src/terrain/biomes.rs: keep the same names).
+# Land biomes with ground-class variants, and the classes (`LAND`, `FAMILY_LAND` and
+# `GROUNDS` in src/terrain/biomes.rs: keep the same names and order).
 LAND = [
     "plains", "forest", "birch_forest", "dark_forest", "taiga", "snowy_plains", "desert", "savanna",
     "jungle", "bamboo_jungle", "swamp", "meadow", "grove", "snowy_slopes", "jagged_peaks", "pale_garden",
 ]
+FAMILY_LAND = [
+    "mangrove_swamp", "cherry_grove", "old_growth_pine_taiga", "old_growth_spruce_taiga",
+    "mushroom_fields", "flower_forest", "old_growth_birch_forest", "windswept_forest",
+    "sunflower_plains", "ice_spikes", "snowy_taiga", "sparse_jungle", "savanna_plateau",
+    "windswept_savanna", "badlands", "eroded_badlands", "wooded_badlands", "windswept_hills",
+    "windswept_gravelly_hills", "frozen_peaks", "stony_peaks",
+    "titan_redwood_valley", "cloud_canopy_highlands",
+]
+ALL_LAND = LAND + FAMILY_LAND
 GROUNDS = {"cliffs": "Cliffs", "scree": "Scree", "banks": "Banks", "riverside": "Riverside"}
 # Structure tags the steep classes (cliffs, scree) still join: the underground ones.
 STEEP_STRUCTURES = {"has_structure/mineshaft", "has_structure/mineshaft_mesa",
@@ -80,7 +109,7 @@ ORES = {
 # Vanilla tags our copies stay out of: (tag, biomes it must not gain).
 SKIP_TAGS = {
     # Vanilla's ancient city starts at Y -27; ours is deep (structure/ancient_city.json).
-    "has_structure/ancient_city": set(BIOMES),
+    "has_structure/ancient_city": set(COPIES),
     # Trial chambers start at Y -40 to -20, which is open water over our deep sea floors.
     "has_structure/trial_chambers": OCEANS,
 }
@@ -276,8 +305,16 @@ def flush():
 # - scree: gravel with stone, cobble and andesite; snowy, sandy or mossy by climate;
 # - banks and alluvial flats: sand, gravel and clay mosaics (mud in the wet south);
 # - riverside: moss, coarse dirt and mud among the grass;
-# - river beds (dry when the rules run; the water structure fills them): sand, gravel, clay;
-# - sea floors by depth: sand with gravel and clay in the shallows, gravel in the deeps.
+# - river beds (dry when the rules run; the water structure fills them): sand, gravel, clay,
+#   with Java's river clay in patches about 128 blocks across;
+# - sea floors by depth: sand with gravel and clay in the shallows, gravel in the deeps;
+#   gravelly in cold seas, sandy in lukewarm ones;
+# - the biome families (pass 2): mycelium in mushroom fields; vanilla's terracotta bands
+#   (`minecraft:bandlands`) under red sand in the badlands, on their steep faces and 30 blocks
+#   down; mud in mangrove swamps; calcite patches on stony peaks; packed ice and ice on frozen
+#   peaks; podzol and moss under the redwoods and the cloud canopy; basalt, blackstone, magma
+#   and ash (tuff and gravel) on the volcanoes. The badlands' ground classes are banded rock
+#   and red sand ("mesa"), the mangroves' banks and riverside mud ("mangrove").
 #
 # Every height is for our sea level (96). Far terrain runs the same rules.
 # ---------------------------------------------------------------------------------------------
@@ -286,11 +323,13 @@ SEA = 96
 PATCH = "goudatry:ground_patch"      # patches about 16 blocks across
 MOSAIC = "goudatry:ground_mosaic"    # mosaics about 8 blocks across
 STRATA = "goudatry:rock_strata"      # 3-D streaks in rock faces
+HABITAT = "goudatry:habitat_patch"   # patches about 128 blocks across (Java's habitat cells)
 
 NOISES = {
     "ground_patch": {"base_amplitude": 0.939546696581729, "base_octave": -4, "octave_count": 3},
     "ground_mosaic": {"base_amplitude": 0.939546696581729, "base_octave": -3, "octave_count": 2},
     "rock_strata": {"base_amplitude": 0.939546696581729, "base_octave": -4, "octave_count": 2},
+    "habitat_patch": {"base_amplitude": 0.939546696581729, "base_octave": -7, "octave_count": 2},
 }
 
 # Each land biome's climate, which picks its cliff, scree, bank and riverside palettes.
@@ -299,6 +338,15 @@ CLIMATE = {
     "dark_forest": "temperate", "pale_garden": "temperate", "meadow": "temperate", "taiga": "temperate",
     "snowy_plains": "cold", "grove": "cold", "snowy_slopes": "cold", "jagged_peaks": "cold",
     "desert": "dry", "savanna": "hot", "jungle": "wet", "bamboo_jungle": "wet", "swamp": "wet",
+    # The families (pass 2).
+    "mangrove_swamp": "mangrove", "cherry_grove": "temperate", "old_growth_pine_taiga": "temperate",
+    "old_growth_spruce_taiga": "temperate", "mushroom_fields": "temperate", "flower_forest": "temperate",
+    "old_growth_birch_forest": "temperate", "windswept_forest": "temperate",
+    "sunflower_plains": "temperate", "ice_spikes": "cold", "snowy_taiga": "cold", "sparse_jungle": "wet",
+    "savanna_plateau": "hot", "windswept_savanna": "hot", "badlands": "mesa", "eroded_badlands": "mesa",
+    "wooded_badlands": "mesa", "windswept_hills": "temperate", "windswept_gravelly_hills": "temperate",
+    "frozen_peaks": "cold", "stony_peaks": "temperate", "titan_redwood_valley": "temperate",
+    "cloud_canopy_highlands": "wet",
 }
 
 MAX = 1.7976931348623157e308
@@ -307,6 +355,7 @@ UNDER_FLOOR = "minecraft:under_floor"
 ON_CEILING = "minecraft:on_ceiling"
 NOT_UNDERWATER = "minecraft:not_underwater"
 STEEP = {"type": "minecraft:steep"}
+BANDS = {"type": "minecraft:bandlands"}   # vanilla's badlands terracotta bands, by height
 
 
 # The mod's own blocks the rules name, declared in code by `src/terrain/blocks/regions.rs`
@@ -320,7 +369,10 @@ MOD_BLOCKS = {
 
 
 def block(name):
-    """A block rule; a bare name is a vanilla block, `goudatry:...` one of MOD_BLOCKS."""
+    """A block rule; a bare name is a vanilla block, `goudatry:...` one of MOD_BLOCKS. A rule
+    (a dict, e.g. BANDS) passes through."""
+    if isinstance(name, dict):
+        return name
     return {"type": "minecraft:block", "result_state": name if ":" in name else f"minecraft:{name}"}
 
 
@@ -369,16 +421,18 @@ def patches(*pairs):
     return [when(c, block(b)) for c, b in pairs]
 
 
-def ground(top, sub, *, deep=None, mix=(), dry_mix=(), steep=None, ceiling="stone", wet=None, streaks=()):
+def ground(top, sub, *, deep=None, mix=(), dry_mix=(), wet_mix=(), steep=None, ceiling="stone", wet=None,
+           streaks=()):
     """One ground: `mix` patches then `top` on the surface block (`dry_mix` and `top` only when
-    not under water; under water it is `wet`, or `sub`), `sub` under it to the surface depth,
-    `deep` further down on lowland ground, and `streaks` (3-D) through both."""
+    not under water; under water `wet_mix`, then `wet`, or `sub`), `sub` under it to the surface
+    depth, `deep` further down on lowland ground, and `streaks` (3-D) through both."""
     floor = []
     if steep:
         floor.append(when(STEEP, block(steep)))
     floor += patches(*streaks)
     floor += patches(*mix)
     floor.append(when(NOT_UNDERWATER, seq(*patches(*dry_mix), block(top))))
+    floor += patches(*wet_mix)
     floor.append(block(wet or sub))
     rules = [when(ON_CEILING, block(ceiling)), when(ON_FLOOR, seq(*floor)),
              when(UNDER_FLOOR, seq(*patches(*streaks), block(sub)))]
@@ -397,6 +451,31 @@ def m(low=-MAX, high=MAX):
 
 def s3(low=-MAX, high=MAX):
     return noise(STRATA, low, high, is_3d=True)
+
+
+def h(low=-MAX, high=MAX):
+    return noise(HABITAT, low, high)
+
+
+def stone_depth(n):
+    """At most `n` blocks under the floor (0: the floor block itself)."""
+    return {"type": "minecraft:stone_depth", "surface_type": "floor", "offset": n,
+            "add_surface_depth": False, "secondary_depth_range": 0}
+
+
+def badlands(top, sub, *, mix=(), dry_mix=()):
+    """Java's badlands (EpicHabitatBiomes): `top` (when dry; orange terracotta under water) and
+    one `sub` over vanilla's terracotta bands, which also face every steep slope and run 30
+    blocks down. `mix` may name BANDS (eroded badlands: bare bands on the open ground)."""
+    floor = [when(STEEP, BANDS), *patches(*mix),
+             when(NOT_UNDERWATER, seq(*patches(*dry_mix), block(top))), block("orange_terracotta")]
+    return seq(when(ON_CEILING, block("red_sandstone")), when(ON_FLOOR, seq(*floor)),
+               when(UNDER_FLOOR, seq(when(stone_depth(1), block(sub)), BANDS)),
+               when(stone_depth(30), BANDS))
+
+
+# Banded badlands rock, top to 30 down: the badlands' cliffs.
+MESA_ROCK = seq(when(ON_CEILING, block("red_sandstone")), when(stone_depth(30), BANDS))
 
 
 POWDER = (noise("minecraft:powder_snow", 0.45, 0.58), "powder_snow")
@@ -419,11 +498,64 @@ SOILS = {
     "jungle": ground("grass_block", "dirt", deep="dirt", dry_mix=[(p(0.5), "podzol")]),
     "bamboo_jungle": ground("grass_block", "dirt", deep="dirt", dry_mix=[(p(0.05), "podzol")]),
     "swamp": ground("grass_block", "dirt", deep="dirt", wet="mud",
-                    dry_mix=[(p(0.35), "mud"), (m(high=-0.6), "clay")]),
+                    dry_mix=[(p(0.35), "mud"), (m(high=-0.6), "clay")], wet_mix=[(h(0.35), "clay")]),
     "grove": ground("snow_block", "dirt", deep="dirt", steep="stone", dry_mix=[POWDER]),
     "snowy_slopes": ground("snow_block", "stone", steep="stone", dry_mix=[POWDER]),
     "jagged_peaks": ground("snow_block", "stone", steep="stone",
                            dry_mix=[(noise("minecraft:packed_ice", 0.0, 0.2), "packed_ice")]),
+}
+
+# The families' soils (pass 2): Java's habitat materials and vanilla's surface rules for them.
+OLD_GROWTH = ground("grass_block", "dirt", deep="dirt", dry_mix=[(p(0.55), "coarse_dirt"), (p(-0.3), "podzol")])
+WINDSWEPT = ground("grass_block", "dirt", deep="dirt", mix=[(p(0.55), "stone")])
+SOILS.update({
+    "mangrove_swamp": ground("mud", "mud", deep="dirt", dry_mix=[(p(0.6), "grass_block")]),
+    "cherry_grove": ground("grass_block", "dirt", deep="dirt"),
+    "old_growth_pine_taiga": OLD_GROWTH,
+    "old_growth_spruce_taiga": OLD_GROWTH,
+    "mushroom_fields": ground("mycelium", "dirt", deep="dirt"),
+    "flower_forest": ground("grass_block", "dirt", deep="dirt"),
+    "old_growth_birch_forest": ground("grass_block", "dirt", deep="dirt",
+                                      dry_mix=[(p(0.6), "coarse_dirt"), (p(high=-0.7), "podzol")]),
+    "windswept_forest": WINDSWEPT,
+    "sunflower_plains": ground("grass_block", "dirt", deep="dirt"),
+    "ice_spikes": ground("snow_block", "dirt", deep="dirt"),
+    "snowy_taiga": ground("grass_block", "dirt", deep="dirt",
+                          dry_mix=[(p(0.35), "podzol"), (p(high=-0.55), "coarse_dirt")]),
+    "sparse_jungle": ground("grass_block", "dirt", deep="dirt",
+                            dry_mix=[(p(0.6), "podzol"), (p(high=-0.65), "coarse_dirt")]),
+    "savanna_plateau": ground("grass_block", "dirt", deep="dirt", dry_mix=[(p(0.25), "coarse_dirt")]),
+    "windswept_savanna": ground("grass_block", "dirt", deep="dirt", mix=[(p(0.6), "stone")],
+                                dry_mix=[(p(0.1), "coarse_dirt")]),
+    "badlands": badlands("red_sand", "red_sand"),
+    "eroded_badlands": badlands("red_sand", "red_sand", mix=[(p(0.3), BANDS)]),
+    "wooded_badlands": badlands("grass_block", "dirt", dry_mix=[(p(0.4), "coarse_dirt")]),
+    "windswept_hills": WINDSWEPT,
+    "windswept_gravelly_hills": ground("gravel", "gravel", mix=[(p(0.5), "stone")],
+                                       dry_mix=[(p(high=-0.55), "grass_block")]),
+    "frozen_peaks": ground("snow_block", "stone", steep="packed_ice",
+                           dry_mix=[(noise("minecraft:packed_ice", 0.0, 0.2), "packed_ice"),
+                                    (noise("minecraft:ice", 0.0, 0.025), "ice")]),
+    "stony_peaks": ground("stone", "stone", mix=[(noise("minecraft:calcite", -0.0125, 0.0125), "calcite"),
+                                                 (h(0.4), "calcite")]),
+    "titan_redwood_valley": ground("grass_block", "dirt", deep="dirt",
+                                   dry_mix=[(p(0.3), "podzol"), (p(high=-0.6), "moss_block"),
+                                            (m(0.7), "coarse_dirt")]),
+    "cloud_canopy_highlands": ground("grass_block", "dirt", deep="dirt",
+                                     dry_mix=[(p(0.4), "moss_block"), (p(high=-0.65), "coarse_dirt")]),
+})
+
+# The volcanoes' grounds (Java EpicVolcanicRegions: basalt, blackstone, magma; ash as tuff
+# and gravel), one biome each.
+VOLCANIC = {
+    "volcanic_caldera": ground("basalt", "basalt", ceiling="basalt",
+                               mix=[(p(0.55), "smooth_basalt"), (h(high=-0.55), "tuff")]),
+    "volcanic_caldera_blackstone": ground("blackstone", "blackstone", ceiling="blackstone",
+                                          mix=[(p(0.5), "basalt")]),
+    "volcanic_caldera_magma": ground("magma_block", "blackstone", ceiling="blackstone",
+                                     mix=[(m(0.45), "blackstone")]),
+    "volcanic_caldera_ash": ground("tuff", "tuff", ceiling="tuff",
+                                   mix=[(p(0.4), "gravel"), (m(high=-0.5), "smooth_basalt")]),
 }
 
 # Ground classes, by climate.
@@ -438,7 +570,9 @@ CLIFFS = {
                   dry_mix=[(p(0.55), "coarse_dirt")]),
     "wet": ground("stone", "stone", streaks=[(s3(0.5), "andesite")],
                   mix=[(p(high=-0.55), "mossy_cobblestone")], dry_mix=[(p(0.35), "moss_block")]),
+    "mesa": MESA_ROCK,
 }
+CLIFFS["mangrove"] = CLIFFS["wet"]
 SCREE = {
     "temperate": ground("gravel", "gravel", mix=[(p(0.45), "cobblestone"), (p(high=-0.45), "stone"),
                                                  (m(0.55), "andesite")]),
@@ -447,7 +581,10 @@ SCREE = {
                   mix=[(p(0.4), "sandstone"), (m(0.5), "gravel")]),
     "hot": ground("gravel", "gravel", mix=[(p(high=-0.45), "stone")], dry_mix=[(p(0.4), "coarse_dirt")]),
     "wet": ground("gravel", "gravel", mix=[(p(0.4), "mossy_cobblestone"), (p(high=-0.45), "stone")]),
+    "mesa": ground("red_sand", "red_sand", ceiling="red_sandstone",
+                   mix=[(p(0.4), "terracotta"), (m(0.5), "gravel")]),
 }
+SCREE["mangrove"] = SCREE["wet"]
 BANKS = {
     "temperate": ground("grass_block", "sand", deep="dirt",
                         mix=[(m(0.35), "sand"), (m(high=-0.5), "clay"), (m(high=-0.1), "gravel")]),
@@ -456,6 +593,8 @@ BANKS = {
     "hot": ground("sand", "sand", deep="dirt", mix=[(m(high=-0.45), "gravel")], dry_mix=[(m(0.5), "grass_block")]),
     "wet": ground("grass_block", "dirt", deep="dirt", wet="mud",
                   mix=[(m(0.3), "sand"), (m(high=-0.55), "clay"), (m(high=-0.2), "mud")]),
+    "mesa": ground("red_sand", "red_sand", ceiling="red_sandstone", mix=[(m(high=-0.5), "gravel")]),
+    "mangrove": ground("mud", "mud", deep="dirt", mix=[(m(0.4), "sand"), (m(high=-0.55), "clay")]),
 }
 RIVERSIDE = {
     "temperate": ground("grass_block", "dirt", deep="dirt",
@@ -468,14 +607,19 @@ RIVERSIDE = {
                   dry_mix=[(p(0.3), "moss_block"), (p(high=-0.4), "coarse_dirt")]),
     "wet": ground("grass_block", "dirt", deep="dirt", wet="mud",
                   dry_mix=[(p(0.3), "mud"), (p(high=-0.35), "moss_block")]),
+    "mesa": ground("grass_block", "dirt", deep="dirt",
+                   dry_mix=[(p(high=-0.35), "red_sand"), (p(high=0.0), "coarse_dirt")]),
+    "mangrove": ground("mud", "mud", deep="dirt", dry_mix=[(p(0.4), "grass_block"), (p(high=-0.5), "moss_block")]),
 }
 CLASSES = {"cliffs": CLIFFS, "scree": SCREE, "banks": BANKS, "riverside": RIVERSIDE}
 
 BEACH = ground("sand", "sand", deep="sandstone", ceiling="sandstone", mix=[(m(0.72), "gravel")])
 STONY_SHORE = ground("sand", "gravel", steep="stone",
                      mix=[(m(high=-0.25), "stone"), (m(high=0.3), "gravel")])
-RIVER_BED = ground("gravel", "gravel", mix=[(m(0.3), "sand"), (m(high=-0.55), "clay")])
-FROZEN_RIVER_BED = ground("gravel", "gravel", mix=[(m(0.45), "sand")])
+# Java's river clay (EpicHabitatBiomes.material): clay in about one 128-block patch in four.
+RIVER_CLAY = (h(0.35), "clay")
+RIVER_BED = ground("gravel", "gravel", mix=[RIVER_CLAY, (m(0.3), "sand"), (m(high=-0.55), "clay")])
+FROZEN_RIVER_BED = ground("gravel", "gravel", mix=[RIVER_CLAY, (m(0.45), "sand")])
 
 
 def sea_floor(shallow, middle, deep, sub):
@@ -491,6 +635,12 @@ OCEAN_FLOOR = sea_floor(("sand", [(m(0.55), "gravel"), (m(high=-0.65), "clay")])
                         ("gravel", [(m(high=-0.6), "clay")]), "sand")
 WARM_FLOOR = ground("sand", "sand", deep="sandstone", ceiling="sandstone")
 FROZEN_FLOOR = ground("gravel", "gravel", mix=[(m(0.3), "sand")])
+COLD_FLOOR = sea_floor(("gravel", [(m(0.3), "sand"), (m(high=-0.65), "clay")]),
+                       ("gravel", [(m(0.45), "sand")]),
+                       ("gravel", [(m(high=-0.6), "clay")]), "gravel")
+LUKEWARM_FLOOR = sea_floor(("sand", [(m(0.7), "gravel")]),
+                           ("sand", [(m(0.45), "gravel"), (m(high=-0.6), "clay")]),
+                           ("sand", [(m(0.2), "gravel")]), "sand")
 
 
 # Regional landforms (`src/terrain/landforms`): each region's biomes are
@@ -836,6 +986,46 @@ REGION_LOOKS = {
 }
 PARTICLES = ("minecraft:visual/ambient_particles",)
 
+# The Java provinces (pass 2): biomes of GoudaTry's own (Java EpicMegaBiomeRegions,
+# EpicArcticRegions, EpicVolcanicRegions), each a copy of a sensible vanilla base with the Java
+# biome's look and spawns (`JAVA_BIOMES`), in the order of `FAMILIES` in src/terrain/biomes.rs
+# after `HABITATS`. Their vegetation stays the base's (vanilla) until pass 3 replaces it. Like
+# the region biomes they join their base's tags but no surface-structure tags.
+JAVA_BIOMES.update({
+    "titan_redwood_valley": java_biome((True, 0.57, 0.87), {'water_color': '#3f76e4', 'foliage_color': '#447f62', 'grass_color': '#5faa56'},
+        {'sky_color': '#79a6ff', 'fog_color': '#c0d8ff', 'water_fog_color': '#050533'},
+        0.1, {'creature': [('sheep', 12, 4, 4), ('pig', 10, 4, 4), ('chicken', 10, 4, 4), ('cow', 8, 4, 4), ('wolf', 8, 4, 4), ('rabbit', 4, 2, 3), ('fox', 8, 2, 4)]}),
+    "cloud_canopy_highlands": java_biome((True, 0.54, 0.96), {'water_color': '#3598a2', 'foliage_color': '#385532', 'grass_color': '#45925a'},
+        {'sky_color': '#72be25', 'fog_color': '#a0a069', 'water_fog_color': '#040725'},
+        0.1, {'creature': [('sheep', 12, 4, 4), ('pig', 10, 4, 4), ('chicken', 10, 4, 4), ('cow', 8, 4, 4), ('wolf', 5, 4, 4)]}),
+    "colossal_arctic": java_biome((True, 0.0, 0.55), {'water_color': '#2e609d', 'foliage_color': '#808080', 'grass_color': '#959595'},
+        {'fog_color': '#b0ccd5', 'sky_color': '#9db9c9', 'water_fog_color': '#0b2844'},
+        0.1, {'creature': [('polar_bear', 1, 1, 2)], 'water_ambient': [('salmon', 15, 1, 5)], 'water_creature': [('squid', 1, 1, 4), ('nautilus', 2, 1, 1)]}),
+    "volcanic_caldera": java_biome((False, 1.6, 0.0), {'water_color': '#456d61', 'foliage_color': '#795b53', 'grass_color': '#795b53'},
+        {'fog_color': '#29272b', 'sky_color': '#423b3a', 'fog_start_distance': 48.0, 'fog_end_distance': 384.0,
+         'sky_fog_end_distance': 384.0, 'water_fog_color': '#040725'},
+        0.1, {}),
+})
+
+
+def province(base, title, look):
+    return {"base": base, "title": title, "look": look}
+
+
+PROVINCES = {
+    # Old-growth spruce for the giant trees, podzol and mossy boulders (Java: own redwoods).
+    "titan_redwood_valley": province("old_growth_spruce_taiga", "Titan Redwood Valley", "titan_redwood_valley"),
+    # Dark forest for a closed broadleaf canopy (Java: own cloud-canopy giants).
+    "cloud_canopy_highlands": province("dark_forest", "Cloud Canopy Highlands", "cloud_canopy_highlands"),
+    # Deep frozen ocean: polar bears, vanilla icebergs (until the Java ones are ported).
+    "colossal_arctic": province("deep_frozen_ocean", "Colossal Arctic", "colossal_arctic"),
+    # Stony peaks: no trees or animals; vegetation fails on the volcanic rock anyway.
+    "volcanic_caldera": province("stony_peaks", "Volcanic Caldera", "volcanic_caldera"),
+    "volcanic_caldera_blackstone": province("stony_peaks", "Volcanic Caldera Blackstone", "volcanic_caldera"),
+    "volcanic_caldera_magma": province("stony_peaks", "Volcanic Caldera Magma", "volcanic_caldera"),
+    "volcanic_caldera_ash": province("stony_peaks", "Volcanic Caldera Ash", "volcanic_caldera"),
+}
+
 
 def no_particles(biome):
     for k in PARTICLES:
@@ -915,19 +1105,23 @@ def surface_rules():
 
     branches = [
         when(g("warm_ocean"), put("ground/warm_sea_floor", WARM_FLOOR)),
-        when(g("frozen_ocean", "deep_frozen_ocean"), put("ground/frozen_sea_floor", FROZEN_FLOOR)),
+        when(g("frozen_ocean", "deep_frozen_ocean", "colossal_arctic"), put("ground/frozen_sea_floor", FROZEN_FLOOR)),
+        when(g("cold_ocean", "deep_cold_ocean"), put("ground/cold_sea_floor", COLD_FLOOR)),
+        when(g("lukewarm_ocean", "deep_lukewarm_ocean"), put("ground/lukewarm_sea_floor", LUKEWARM_FLOOR)),
         when(g("ocean", "deep_ocean"), put("ground/sea_floor", OCEAN_FLOOR)),
         when(g("river"), put("ground/river_bed", RIVER_BED)),
         when(g("frozen_river"), put("ground/frozen_river_bed", FROZEN_RIVER_BED)),
-        when(g("beach"), put("ground/beach", BEACH)),
+        when(g("beach", "snowy_beach"), put("ground/beach", BEACH)),
         when(g("stony_shore"), put("ground/stony_shore", STONY_SHORE)),
     ]
     for cls, palettes in CLASSES.items():
         for climate, tree in palettes.items():
-            members = [f"{b}_{cls}" for b in LAND if CLIMATE[b] == climate]
+            members = [f"{b}_{cls}" for b in ALL_LAND if CLIMATE[b] == climate]
             branches.append(when(g(*members), put(f"ground/{cls}_{climate}", tree)))
-    for b in LAND:
+    for b in ALL_LAND:
         branches.append(when(g(b), put(f"ground/{b}", SOILS[b])))
+    for b, tree in VOLCANIC.items():
+        branches.append(when(g(b), put(f"ground/{b}", tree)))
     files["ground"] = seq(*branches)
 
     regions = []
@@ -954,7 +1148,8 @@ def surface_rules():
 
 def print_strips(load):
     """The family strip table: each family's roots, and the copied biomes that carry them."""
-    bases = sorted(set(BIOMES) | {region_base(s, m)[0] for s in REGIONS.values() for m in s["materials"]})
+    bases = sorted(set(COPIES) | {p["base"] for p in PROVINCES.values()}
+                   | {region_base(s, m)[0] for s in REGIONS.values() for m in s["materials"]})
     features = {b: {f.removeprefix("minecraft:") for step in load(f"data/minecraft/worldgen/biome/{b}.json")["features"]
                     for f in step} for b in bases}
     for fam, roots in FAMILIES.items():
@@ -963,6 +1158,48 @@ def print_strips(load):
         for r in roots:
             where = [b for b in bases if r in features[b]]
             print(f"      {r}: {', '.join(where) if where else '(in no copied biome)'}")
+
+
+def check_families():
+    """The family lists against src/terrain/biomes.rs (`LAND`, `FAMILIES`, `FAMILY_LAND`), and
+    every family's climate, soil, look and base; answer the problems."""
+    problems = []
+    with open(os.path.join(ROOT, "src/terrain/biomes.rs"), encoding="utf-8") as f:
+        rs = f.read()
+
+    def array(name, kind):
+        found = re.search(rf"pub const {name}: &\[{kind}\] = &\[(.*?)\];", rs, re.S)
+        if not found:
+            problems.append(f"biomes.rs: no {name}")
+            return ""
+        return found.group(1)
+
+    bases = re.findall(r'"goudatry:([a-z_]+)"', array("BIOMES", "&str"))
+    land = [bases[int(i)] for i in re.findall(r"\d+", array("LAND", "u16"))]
+    if land != LAND:
+        problems.append(f"LAND differs from biomes.rs: {land}")
+    families = re.findall(r'"goudatry:([a-z_]+)"', array("FAMILIES", "&str"))
+    if families != HABITATS + list(PROVINCES):
+        problems.append(f"HABITATS + PROVINCES differ from FAMILIES in biomes.rs: {families}")
+    family_land = [re.sub(r"(?<!^)(?=[A-Z])", "_", n).lower()
+                   for n in re.findall(r"Family::(\w+)", array("FAMILY_LAND", "Family"))]
+    if family_land != FAMILY_LAND:
+        problems.append(f"FAMILY_LAND differs from biomes.rs: {family_land}")
+    for b in ALL_LAND:
+        if b not in CLIMATE:
+            problems.append(f"CLIMATE: no climate for {b}")
+        if b not in SOILS:
+            problems.append(f"SOILS: no soil for {b}")
+    for b in FAMILY_LAND:
+        if b not in HABITATS and b not in PROVINCES:
+            problems.append(f"FAMILY_LAND: {b} is no family")
+    for b, spec in PROVINCES.items():
+        if spec["look"] not in JAVA_BIOMES:
+            problems.append(f"PROVINCES {b}: no Java look {spec['look']}")
+    for b in VOLCANIC:
+        if b not in PROVINCES:
+            problems.append(f"VOLCANIC: {b} is no province")
+    return problems
 
 
 def check(names, load):
@@ -1074,6 +1311,7 @@ def check(names, load):
     for g in groups:
         if g not in REGION_LOOKS:
             problems.append(f"REGION_LOOKS: no Java biome for {g}")
+    problems += check_families()
     if problems:
         raise SystemExit("Data check failed:\n  " + "\n  ".join(problems))
     return (f"checked {len(counts['blocks'])} blocks, {len(counts['features'])} placed features, "
@@ -1099,7 +1337,7 @@ def main():
     # Biome copies, minus vanilla's valuable ores and the switched-on families.
     removed = 0
     base_strip = strip_patterns(f"@{f}" for f in sorted(BASE_STRIPS))
-    for b in BIOMES:
+    for b in COPIES:
         biome = load(f"{data}worldgen/biome/{b}.json")
         removed += len(strip(biome, ORES))
         family_removed = strip(biome, base_strip)
@@ -1107,7 +1345,18 @@ def main():
             print(f"  {b}: left out {', '.join(f.removeprefix('minecraft:') for f in family_removed)}")
         no_particles(biome)
         dump(f"data/goudatry/worldgen/biome/{b}.json", biome)
-        if b in LAND:
+        if b in ALL_LAND:
+            for g in GROUNDS:
+                dump(f"data/goudatry/worldgen/biome/{b}_{g}.json", biome)
+    # The Java provinces: their base's features (minus ores and switched-on families), the Java look.
+    for b, spec in PROVINCES.items():
+        biome = load(f"{data}worldgen/biome/{spec['base']}.json")
+        removed += len(strip(biome, ORES))
+        strip(biome, base_strip)
+        apply_look(biome, JAVA_BIOMES[spec["look"]])
+        biome["effects"].pop("grass_color_modifier", None)  # the Java grass colour as it is
+        dump(f"data/goudatry/worldgen/biome/{b}.json", biome)
+        if b in ALL_LAND:
             for g in GROUNDS:
                 dump(f"data/goudatry/worldgen/biome/{b}_{g}.json", biome)
     # Region copies, minus the vegetation their own decoration replaces, with the Java look.
@@ -1124,8 +1373,9 @@ def main():
             dump(f"data/goudatry/worldgen/biome/{name}_{mat}.json", biome)
     if unmatched:
         raise SystemExit("Strip entries that match no feature of their biome:\n  " + "\n  ".join(unmatched))
-    print(f"{len(BIOMES)} biomes copied with {len(LAND) * len(GROUNDS)} ground variants, "
-          f"{len(region_biomes())} region biomes, {removed} ore features left out")
+    print(f"{len(COPIES)} biomes copied ({len(HABITATS)} of the families) and {len(PROVINCES)} provinces, "
+          f"with {len(ALL_LAND) * len(GROUNDS)} ground variants, {len(region_biomes())} region biomes, "
+          f"{removed} ore features left out")
 
     # Vanilla biome tags that name an original directly gain our copy.
     prefix = f"{data}tags/worldgen/biome/"
@@ -1134,11 +1384,11 @@ def main():
         rel = name[len(prefix):-len(".json")]
         values = load(name)["values"]
         add = []
-        for b in BIOMES:
+        for b in COPIES:
             if f"minecraft:{b}" not in values or b in SKIP_TAGS.get(rel, set()):
                 continue
             add.append(f"goudatry:{b}")
-            if b in LAND:
+            if b in ALL_LAND:
                 surface_structure = rel.startswith("has_structure/") and rel not in STEEP_STRUCTURES
                 add += [f"goudatry:{b}_{g}" for g in GROUNDS
                         if not (surface_structure and g in ("cliffs", "scree"))]
@@ -1146,6 +1396,11 @@ def main():
             for name, spec in REGIONS.items():
                 add += [f"goudatry:{name}_{m}" for m in spec["materials"]
                         if f"minecraft:{region_base(spec, m)[0]}" in values]
+            for b, spec in PROVINCES.items():
+                if f"minecraft:{spec['base']}" in values and b not in SKIP_TAGS.get(rel, set()):
+                    add.append(f"goudatry:{b}")
+                    if b in ALL_LAND:
+                        add += [f"goudatry:{b}_{g}" for g in GROUNDS]
         target = f"data/minecraft/tags/worldgen/biome/{rel}.json"
         if add:
             dump(target, {"replace": False, "values": add})
@@ -1155,10 +1410,14 @@ def main():
     print(f"{tags} vanilla biome tags extended")
 
     ours = ([f"goudatry:{b}" for b in BIOMES] + [f"goudatry:{b}_{g}" for g in GROUNDS for b in LAND]
-            + [f"goudatry:{b}" for b in region_biomes()])
+            + [f"goudatry:{b}" for b in region_biomes()]
+            + [f"goudatry:{b}" for b in HABITATS + list(PROVINCES)]
+            + [f"goudatry:{b}_{g}" for g in GROUNDS for b in FAMILY_LAND])
     dump("data/goudatry/tags/worldgen/biome/wild.json", {"values": ours})
+    # `biomes::is_wild_water`.
     dump("data/goudatry/tags/worldgen/biome/has_structure/wild_water.json",
-         {"values": ["goudatry:river", "goudatry:frozen_river", "goudatry:deep_ocean", "goudatry:deep_frozen_ocean"]})
+         {"values": ["goudatry:river", "goudatry:frozen_river", "goudatry:deep_ocean", "goudatry:deep_frozen_ocean",
+                     "goudatry:deep_cold_ocean", "goudatry:deep_lukewarm_ocean", "goudatry:colossal_arctic"]})
     dump("data/goudatry/tags/worldgen/biome/has_structure/ancient_city.json", {"values": ["goudatry:deep_dark"]})
     # The decoration starts anywhere in the Wild Overworld: every biome of ours.
     dump("data/goudatry/tags/worldgen/biome/has_structure/wild_decor.json", {"values": ours})
@@ -1168,7 +1427,7 @@ def main():
     rule_prefix = f"{data}worldgen/material_rule/"
     rules = {n[len(rule_prefix):-len(".json")] for n in names
              if n.startswith(rule_prefix) and n.endswith(".json")}
-    twins = {f"minecraft:{b}": f"goudatry:{b}" for b in BIOMES}
+    twins = {f"minecraft:{b}": f"goudatry:{b}" for b in COPIES}
 
     def rewrite(node, refs):
         if isinstance(node, str):
@@ -1215,11 +1474,13 @@ def main():
     lang_path = os.path.join(ROOT, "assets/goudatry/lang/en_us.json")
     with open(lang_path, encoding="utf-8") as f:
         lang = json.load(f)
-    for b in BIOMES:
-        lang[f"biome.goudatry.{b}"] = vanilla_lang[f"biome.minecraft.{b}"]
-        if b in LAND:
+    titles = {b: vanilla_lang[f"biome.minecraft.{b}"] for b in COPIES}
+    titles.update({b: spec["title"] for b, spec in PROVINCES.items()})
+    for b, title in titles.items():
+        lang[f"biome.goudatry.{b}"] = title
+        if b in ALL_LAND:
             for g, name in GROUNDS.items():
-                lang[f"biome.goudatry.{b}_{g}"] = f"{vanilla_lang[f'biome.minecraft.{b}']} {name}"
+                lang[f"biome.goudatry.{b}_{g}"] = f"{title} {name}"
     for name, spec in REGIONS.items():
         for mat in spec["materials"]:
             lang[f"biome.goudatry.{name}_{mat}"] = region_base(spec, mat)[1]

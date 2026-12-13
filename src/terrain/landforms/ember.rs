@@ -97,6 +97,7 @@ pub(crate) fn probe(host: &Geography, x: i32, z: i32) -> Sample {
         delta: false,
         riparian: 0.0,
         ravine: 0.0,
+        falling_from: None,
     }
 }
 

@@ -15,6 +15,23 @@
 //! from the water course and alone in its column; and small scrub oaks in 47%
 //! of the 64-block cells, on benches and plateau at least 200 blocks from the
 //! water: a 2-block log under a leaf mound of radius 2.
+//!
+//! **River-margin scenes** (Java `EpicWetMarginScenes`, the shared engine in
+//! [`margin`], which the Storm Coast uses too). A chunk gets one scene try in
+//! 28%, rooted 5-10 blocks into it along both axes. In the canyon the root
+//! must be dry owned ground within 7 blocks of the river level, with its four
+//! neighbours within 2 blocks of it, and river water within 4 blocks
+//! (diamond, radius 5 at the corners) whose surface is within 2 blocks of the
+//! root. Then 55% of scenes are gravel bars (a 21-column disc of radius
+//! sqrt(5), one block high, a sixth of the outer columns skipped, each column
+//! within 1 block of the root), and the rest an oak log 3-6 blocks long lying
+//! along x or z on level ground. Every column of a scene must be dry owned
+//! ground clear of the canyon's other decoration, or the scene is dropped.
+//! The Java azalea-crowned "tree" variant needed fertile soil, which the
+//! canyon (red sand over strata) never has, so it is left out, and so is the
+//! Java soil check (sand, gravel or grass), which the region surface would
+//! always fail. The canyon's ground and water come from its own profile: an
+//! owned column is entirely the canyon's, river included.
 
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
@@ -22,6 +39,7 @@ use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
 use super::{bound, cell, dry, key, smooth, wet, Band};
+use margin::{Column, Scene, Shape};
 
 pub const GRID: i32 = 12_288;
 /// `strata`: layered terracotta and sandstone walls under red sand;
@@ -51,11 +69,13 @@ pub struct GrandCanyon {
     seed: u64,
     host: Geography,
     sites: Memo<(i32, i32), Option<Province>>,
+    /// River-margin scenes by chunk.
+    scenes: Memo<(i32, i32), Option<Scene>>,
 }
 
 impl GrandCanyon {
     pub fn new(seed: u64, host: Geography) -> Self {
-        Self { seed, host, sites: Memo::new(512) }
+        Self { seed, host, sites: Memo::new(512), scenes: Memo::new(1024) }
     }
 
     pub fn province(&self, gx: i32, gz: i32) -> Option<Province> {
@@ -220,9 +240,12 @@ const DEAD_BUSH: &str = "minecraft:dead_bush";
 const CACTUS: &str = "minecraft:cactus";
 const OAK_LOG: &str = "minecraft:oak_log[axis=y]";
 const OAK_LEAVES: &str = "minecraft:oak_leaves[persistent=true]";
+const GRAVEL: &str = "minecraft:gravel";
+const OAK_LOG_X: &str = "minecraft:oak_log[axis=x]";
+const OAK_LOG_Z: &str = "minecraft:oak_log[axis=z]";
 
 /// Every block `details` may name (see `super::Band`).
-pub const DECOR_BLOCKS: &[&str] = &[DEAD_BUSH, CACTUS, OAK_LOG, OAK_LEAVES];
+pub const DECOR_BLOCKS: &[&str] = &[DEAD_BUSH, CACTUS, OAK_LOG, OAK_LEAVES, GRAVEL, OAK_LOG_X, OAK_LOG_Z];
 
 /// The top solid block of ground at height `h` (`density::floor_top` - 1).
 fn top(h: f64) -> i32 {
@@ -236,14 +259,10 @@ fn band(out: &mut Vec<Band>, from: i32, to: i32, block: &'static str) {
     }
 }
 
-impl super::Features for GrandCanyon {
-    /// Dead bushes, cacti on level benches and small plateau scrub on dry
-    /// ground inside the faded rim (Java `details`).
-    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
-        let Some(p) = self.profile(x, z) else { return };
-        if p.fade < 0.98 || p.wet {
-            return;
-        }
+impl GrandCanyon {
+    /// Dead bushes, cacti on level benches and small plateau scrub on a dry,
+    /// owned column (Java `details`).
+    fn scatter(&self, p: &Profile, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
         let salt = p.province.salt;
         let start = out.len();
         let h = mix(salt ^ (x as i64).wrapping_mul(73_856_093) as u64 ^ (z as i64).wrapping_mul(19_349_663) as u64);
@@ -294,5 +313,288 @@ impl super::Features for GrandCanyon {
                 }
             }
         }
+    }
+
+    /// An owned column as a scene sees it: its top block when dry, its river
+    /// level when under water (the canyon's reshape, Java's `wet` depth test).
+    fn margin_column(&self, x: i32, z: i32) -> Column {
+        match self.profile(x, z) {
+            Some(p) if p.fade >= 0.98 => {
+                if p.wet && p.river_y as f64 > p.height.floor() {
+                    Column { ground: None, water: Some(p.river_y) }
+                } else {
+                    Column { ground: Some(top(p.height)), water: None }
+                }
+            }
+            _ => Column::NONE,
+        }
+    }
+
+    /// The river-margin scene of chunk (cx, cz), if any.
+    pub fn scene(&self, cx: i32, cz: i32) -> Option<Scene> {
+        self.scenes.get_or_compute(key(cx, cz), || {
+            margin::plan(
+                self.seed,
+                cx,
+                cz,
+                |x, z| self.margin_column(x, z),
+                |x, z, floor, pick| {
+                    let p = self.profile(x, z)?;
+                    if (floor - p.river_y).abs() > 7 {
+                        return None;
+                    }
+                    Some(if pick < 55 { Shape::Bar(GRAVEL) } else { Shape::Log { x: OAK_LOG_X, z: OAK_LOG_Z } })
+                },
+                |x, z, floor, from, to| {
+                    let Some(p) = self.profile(x, z) else { return true };
+                    if p.wet {
+                        return true;
+                    }
+                    let mut others = Vec::new();
+                    self.scatter(&p, x, z, floor, &mut others);
+                    margin::clear(&others, from, to)
+                },
+            )
+        })
+    }
+}
+
+impl super::Features for GrandCanyon {
+    /// Dead bushes, cacti on level benches and small plateau scrub on dry
+    /// ground inside the faded rim (Java `details`), and the river-margin
+    /// scenes.
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(p) = self.profile(x, z) else { return };
+        if p.fade < 0.98 {
+            return;
+        }
+        if !p.wet {
+            self.scatter(&p, x, z, floor, out);
+        }
+        if let Some(scene) = self.scene(x.div_euclid(16), z.div_euclid(16)) {
+            scene.details(x, z, floor, out);
+        }
+    }
+}
+
+/// Java `EpicWetMarginScenes`: small natural scenes by the water, one try per
+/// chunk, shared by the Grand Canyon and the Storm Coast. A region supplies
+/// its columns (dry ground it owns, and water surfaces), picks a shape for
+/// the root, and says whether its own decoration leaves a run clear; the
+/// geometry, odds and checks are the Java ones.
+///
+/// - One chunk in four (28%) tries a scene, rooted at 5-10 blocks into the
+///   chunk along both axes (all of it stays inside the chunk).
+/// - The root must be dry ground with its four neighbours within 2 blocks of
+///   it, and water within 4 blocks of it (a diamond with radius 5 at the
+///   corners) whose surface is within 2 blocks of the root.
+/// - Shapes: a log 3-6 blocks long one block over level ground along x or z;
+///   a bar (the 21 columns within sqrt(5)) or rocks (the 13 within 2), one
+///   block high (rocks: two in the middle five), each column within 1 block
+///   of the root, a sixth of the outer columns left out.
+/// - Every column must be ground the region owns, and every run clear of the
+///   region's other decoration, or the whole scene is dropped.
+///
+/// A scene's runs are placed only on a column whose top block is still the
+/// planned one, so a later region's change never leaves one floating.
+pub(crate) mod margin {
+    use std::cell::Cell;
+
+    use super::super::super::noise::mix;
+    use super::super::fungal::wmul;
+    use super::super::{bound, Band};
+
+    /// Most runs a scene has (a bar).
+    const MAX: usize = 21;
+    /// Scene lookups reach this far from the root.
+    const REACH: i32 = 4;
+    const SPAN: usize = (2 * REACH + 1) as usize;
+
+    /// A column as a scene sees it: the top block of dry ground the region
+    /// owns, and the surface level of water over it (Java `visibleTopY`).
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct Column {
+        pub ground: Option<i32>,
+        pub water: Option<i32>,
+    }
+
+    impl Column {
+        pub const NONE: Column = Column { ground: None, water: None };
+    }
+
+    /// A scene's shape and blocks.
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) enum Shape {
+        /// A log lying along x or z, with the block for each axis.
+        Log { x: &'static str, z: &'static str },
+        Bar(&'static str),
+        Rocks(&'static str),
+    }
+
+    /// `from..=to` of `block` over column (x, z), whose top block is `ground`.
+    #[derive(Clone, Copy, Debug)]
+    struct Run {
+        x: i32,
+        z: i32,
+        ground: i32,
+        from: i32,
+        to: i32,
+        block: &'static str,
+    }
+
+    impl Run {
+        const EMPTY: Run = Run { x: 0, z: 0, ground: 0, from: 0, to: -1, block: "" };
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct Scene {
+        runs: [Run; MAX],
+        len: usize,
+    }
+
+    impl Scene {
+        fn push(&mut self, run: Run) -> Option<()> {
+            *self.runs.get_mut(self.len)? = run;
+            self.len += 1;
+            Some(())
+        }
+
+        /// The scene's bands over column (x, z), whose top block is `floor`.
+        pub(crate) fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+            for r in &self.runs[..self.len] {
+                if r.x == x && r.z == z && r.ground == floor {
+                    out.push(Band { from: r.from, to: r.to, block: r.block });
+                }
+            }
+        }
+    }
+
+    /// Whether no band of `others` meets `from..=to`.
+    pub(crate) fn clear(others: &[Band], from: i32, to: i32) -> bool {
+        !others.iter().any(|b| b.from <= to && b.to >= from)
+    }
+
+    /// The columns round a root, each looked up once.
+    struct Window<F> {
+        x: i32,
+        z: i32,
+        get: F,
+        cache: [Cell<Option<Column>>; SPAN * SPAN],
+    }
+
+    impl<F: Fn(i32, i32) -> Column> Window<F> {
+        fn at(&self, x: i32, z: i32) -> Column {
+            let (i, k) = (x - self.x + REACH, z - self.z + REACH);
+            if !(0..SPAN as i32).contains(&i) || !(0..SPAN as i32).contains(&k) {
+                return (self.get)(x, z);
+            }
+            let slot = &self.cache[i as usize * SPAN + k as usize];
+            if let Some(c) = slot.get() {
+                return c;
+            }
+            let c = (self.get)(x, z);
+            slot.set(Some(c));
+            c
+        }
+
+        fn ground(&self, x: i32, z: i32) -> Option<i32> {
+            self.at(x, z).ground
+        }
+    }
+
+    /// The scene of chunk (cx, cz), if it gets one. `column` reads the
+    /// region's columns; `choose` gets the root and its top block and a
+    /// percentile, and picks a shape or refuses; `clear` says whether
+    /// `from..=to` over column (x, z) with top block `floor` misses the
+    /// region's other decoration.
+    pub(crate) fn plan(
+        seed: u64,
+        cx: i32,
+        cz: i32,
+        column: impl Fn(i32, i32) -> Column,
+        choose: impl FnOnce(i32, i32, i32, i64) -> Option<Shape>,
+        clear: impl Fn(i32, i32, i32, i32, i32) -> bool,
+    ) -> Option<Scene> {
+        let h = mix(seed ^ 0x5343_454E_4553_3139 ^ mix(wmul(cx, 3329)) ^ mix(wmul(cz, 7927)));
+        if bound(h, 100) >= 28 {
+            return None;
+        }
+        let x = cx * 16 + 5 + bound(mix(h ^ 11), 6) as i32;
+        let z = cz * 16 + 5 + bound(mix(h ^ 23), 6) as i32;
+        let w = Window { x, z, get: column, cache: std::array::from_fn(|_| Cell::new(None)) };
+        let floor = w.ground(x, z)?;
+        let shape = choose(x, z, floor, bound(mix(h ^ 37), 100))?;
+        // Gentle: the four neighbours within 2 blocks.
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if w.ground(x + dx, z + dz).is_none_or(|g| (g - floor).abs() > 2) {
+                return None;
+            }
+        }
+        if !near_water(&w, x, z, floor) {
+            return None;
+        }
+        let scene = geometry(&w, h, x, z, floor, shape)?;
+        scene.runs[..scene.len].iter().all(|r| clear(r.x, r.z, r.ground, r.from, r.to)).then_some(scene)
+    }
+
+    /// Java `nearWater(x, floor, z, 4)`.
+    fn near_water<F: Fn(i32, i32) -> Column>(w: &Window<F>, x: i32, z: i32, floor: i32) -> bool {
+        for dx in -REACH..=REACH {
+            for dz in -REACH..=REACH {
+                if dx.abs() + dz.abs() > REACH + 1 {
+                    continue;
+                }
+                if w.at(x + dx, z + dz).water.is_some_and(|level| (level - floor).abs() <= 2) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Java `geometry` for the log, bar and rocks shapes.
+    fn geometry<F: Fn(i32, i32) -> Column>(
+        w: &Window<F>,
+        h: u64,
+        x: i32,
+        z: i32,
+        floor: i32,
+        shape: Shape,
+    ) -> Option<Scene> {
+        let mut scene = Scene { runs: [Run::EMPTY; MAX], len: 0 };
+        let along_x = bound(mix(h ^ 71), 2) == 0;
+        match shape {
+            Shape::Log { x: block_x, z: block_z } => {
+                let length = 3 + bound(mix(h ^ 61), 4) as i32;
+                let block = if along_x { block_x } else { block_z };
+                for i in -2..length - 2 {
+                    let (xx, zz) = if along_x { (x + i, z) } else { (x, z + i) };
+                    if w.ground(xx, zz)? != floor {
+                        return None;
+                    }
+                    scene.push(Run { x: xx, z: zz, ground: floor, from: floor + 1, to: floor + 1, block })?;
+                }
+            }
+            Shape::Bar(block) | Shape::Rocks(block) => {
+                let bar = matches!(shape, Shape::Bar(_));
+                for dx in -2..=2_i32 {
+                    for dz in -2..=2_i32 {
+                        let include = if bar { dx * dx + dz * dz <= 5 } else { dx * dx + dz * dz <= 4 };
+                        let skip = dx.abs() + dz.abs() > 1
+                            && bound(mix(h ^ wmul(dx, 71_933) ^ wmul(dz, 39_317)), 6) == 0;
+                        if !include || skip {
+                            continue;
+                        }
+                        let g = w.ground(x + dx, z + dz)?;
+                        if (g - floor).abs() > 1 {
+                            return None;
+                        }
+                        let height = if !bar && dx.abs() + dz.abs() < 2 { 2 } else { 1 };
+                        scene.push(Run { x: x + dx, z: z + dz, ground: g, from: g + 1, to: g + height, block })?;
+                    }
+                }
+            }
+        }
+        (scene.len > 0).then_some(scene)
     }
 }

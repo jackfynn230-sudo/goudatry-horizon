@@ -19,6 +19,19 @@
             "type": "minecraft:condition",
             "if_true": {
               "type": "minecraft:noise_threshold",
+              "noise": "goudatry:habitat_patch",
+              "min_threshold": 0.35,
+              "max_threshold": 1.7976931348623157e+308
+            },
+            "then_run": {
+              "type": "minecraft:block",
+              "result_state": "minecraft:clay"
+            }
+          },
+          {
+            "type": "minecraft:condition",
+            "if_true": {
+              "type": "minecraft:noise_threshold",
               "noise": "goudatry:ground_mosaic",
               "min_threshold": 0.3,
               "max_threshold": 1.7976931348623157e+308

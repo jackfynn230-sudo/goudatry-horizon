@@ -601,6 +601,7 @@ pub(crate) fn plain(col: Column) -> Sample {
         delta: false,
         riparian: 0.0,
         ravine: 0.0,
+        falling_from: None,
     }
 }
 

@@ -53,7 +53,7 @@
 //! rows, 3 in 8; the rest stays stone), the vault ribs and whole supports'
 //! capitals calcite (rib tips sea lantern now and then), and the rubble calcite
 //! or tuff. The canyon bridges of `EpicOceanRockField` belong to the submarine
-//! canyons, not ported yet.
+//! canyons (`ocean::geology`).
 
 use std::f64::consts::PI;
 use std::ops::RangeInclusive;

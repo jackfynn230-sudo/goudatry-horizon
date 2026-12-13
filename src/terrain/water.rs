@@ -5,8 +5,15 @@
 //! with one global fluid: water below sea level, but lava below Y -54. Two kinds
 //! of GoudaTry water need more:
 //!
-//! - rivers and lakes, whose surfaces sit above sea level;
+//! - rivers and lakes, whose surfaces sit above sea level, including the
+//!   regions' contained pools (`landforms::mystical`, the Storm Coast rock
+//!   pools), which carry their water on the reshaped `Sample` the same way;
 //! - the deep sea below Y -54, which would otherwise be lava.
+//!
+//! Any land column whose sample has a water surface above its floor
+//! (`biomes::land_water`) gets one: a pool at least three blocks across in both
+//! directions always covers one of the five columns `quart_biome` reads per
+//! quart, so its chunk starts.
 //!
 //! The structure's set (`data/goudatry/worldgen/structure_set/wild_water.json`)
 //! tries every chunk. A chunk gets a start only when one of its quarts has one of
@@ -23,7 +30,7 @@ use std::sync::Arc;
 
 use mod_api::{
     BlockKey, BlockMetadata, BlockState, BoundingBox, Compound, FoundStructure, GenerationContext,
-    PieceContext, Registrar, StructureError, StructurePiece, StructureType, Tag,
+    PieceContext, Registrar, StateConstraint, StructureError, StructurePiece, StructureType, Tag,
 };
 
 use super::biomes::{is_wild_water, land_water, quart_biome, LAVA_LINE};
@@ -74,6 +81,8 @@ impl Keys {
 #[derive(Clone, Copy, Debug)]
 struct States {
     water: BlockState,
+    /// Falling water (`level=8`), for waterfall curtains.
+    falling: BlockState,
     lava: BlockState,
     dirt: BlockState,
     grass: BlockState,
@@ -93,6 +102,8 @@ impl States {
         };
         Ok(Self {
             water: of(k.water)?,
+            falling: BlockState::of(m, k.water, &[StateConstraint::new("level", "8")])
+                .map_err(|e| StructureError(format!("{WILD_WATER}: falling water state: {e:?}")))?,
             lava: of(k.lava)?,
             dirt: of(k.dirt)?,
             grass: of(k.grass)?,
@@ -226,7 +237,8 @@ impl StructurePiece for WaterPiece {
                 for y in f.bottom..=f.top {
                     match cx.block([x, y, z]) {
                         Some(b) if cx.is_air(b) || b == st.lava => {
-                            cx.set_block([x, y, z], st.water);
+                            let falls = s.falling_from.is_some_and(|from| y >= from);
+                            cx.set_block([x, y, z], if falls { st.falling } else { st.water });
                         }
                         _ => {}
                     }

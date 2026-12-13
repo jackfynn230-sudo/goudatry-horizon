@@ -6,9 +6,26 @@
 //! provinces lifted into mountains up to about 1,400 blocks, with wide glacial
 //! troughs cut through the highest ranges. Rivers and lakes are carved later
 //! by the drainage model; this is the uncarved land.
+//!
+//! Two provinces are part of the land itself, so drainage, regions and far
+//! terrain all see them:
+//!
+//! - **Cloud Highlands** (Java `EpicCloudHighlands`): wet temperate uplands on
+//!   mountain provinces, lifted a further 390 to 850 blocks (less hanging-basin
+//!   incision of up to 160) over transitions several kilometres wide, so they
+//!   stand 340 to 1,210 above the sea. Gated by a 5.4 km province field,
+//!   moisture, uplift and distance inland, exactly as Java. [`Geography::cloud_highland`]
+//!   is the province strength; inside strong temperate provinces the snowline
+//!   rises to Y 1,210 (Java `EpicCloudCanopyEcology` via the contract), so the
+//!   canopy highlands stay green.
+//! - **Volcanoes** (`super::volcanic`): dormant cones and calderas added on top
+//!   of the finished relief.
 
+use super::climate::Climate;
 use super::noise::{clamp01, field, field01, ramp, salt, smooth, value};
 use super::fmath::Portable;
+use super::ocean::Seafloor;
+use super::volcanic::Volcanoes;
 
 /// Lowest block of the Overworld.
 pub const MIN_Y: i32 = -1024;
@@ -19,6 +36,12 @@ pub const SEA_LEVEL: i32 = 96;
 
 /// Continentalness below this is ocean. Chosen so about 60% of the world is sea.
 const COAST: f64 = 0.090;
+
+/// Cloud Highland strength from which the snowline starts to rise (Java's
+/// cloud biome needs more than 0.37), and the snowline it rises to.
+const CLOUD_SNOW_FROM: f64 = 0.30;
+const CLOUD_SNOW_FULL: f64 = 0.44;
+const CLOUD_SNOWLINE: f64 = 1_210.0;
 
 /// One column of uncarved geography.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +80,10 @@ mod fields {
     pub const TROUGH_MEANDER: u64 = 0x6B4C_2D81_3A74;
     pub const SNOW_BROAD: u64 = 0x1983_DA4F_EAF2;
     pub const SNOW_LOCAL: u64 = 0x47A8_C323_5B15;
+    pub const CLOUD_PROVINCE: u64 = 0x434C_4F55_4448_4947; // "CLOUDHIG"
+    pub const CLOUD_RIDGE: u64 = 0x434C_4F55_4452_4944; // "CLOUDRID"
+    pub const CLOUD_SHELVES: u64 = 0x5348_454C_5645_5331; // "SHELVES1"
+    pub const CLOUD_BASIN: u64 = 0x4841_4E47_494E_4731; // "HANGING1"
 }
 
 /// The macro geography of one world. Cheap to build and copy; holds only salts.
@@ -73,6 +100,16 @@ pub struct Geography {
     trough_meander: u64,
     snow_broad: u64,
     snow_local: u64,
+    cloud_province: u64,
+    cloud_ridge: u64,
+    cloud_shelves: u64,
+    cloud_basin: u64,
+    /// Moisture gates the Cloud Highlands, temperature their snowline.
+    climate: Climate,
+    /// The sea floor's own geology (see `ocean`).
+    pub seafloor: Seafloor,
+    /// The volcanoes (see `volcanic`).
+    pub volcanoes: Volcanoes,
 }
 
 impl Geography {
@@ -90,6 +127,13 @@ impl Geography {
             trough_meander: salt(seed, TROUGH_MEANDER),
             snow_broad: salt(seed, SNOW_BROAD),
             snow_local: salt(seed, SNOW_LOCAL),
+            cloud_province: salt(seed, CLOUD_PROVINCE),
+            cloud_ridge: salt(seed, CLOUD_RIDGE),
+            cloud_shelves: salt(seed, CLOUD_SHELVES),
+            cloud_basin: salt(seed, CLOUD_BASIN),
+            climate: Climate::new(seed),
+            seafloor: Seafloor::new(seed),
+            volcanoes: Volcanoes::new(seed),
         }
     }
 
@@ -126,17 +170,26 @@ impl Geography {
         depth += 340.0 * trench * offshore;
 
         let floor = (SEA_LEVEL as f64 - depth).max(MIN_Y as f64 + 70.0);
+        let floor = self.seafloor.reshape(x, z, floor, offshore, continentalness).max(MIN_Y as f64 + 70.0);
         Column { surface_y: floor, ocean: true, continentalness, uplift: 0.0, trench }
     }
 
-    /// Coast to plains to foothills; some provinces become great ranges.
+    /// Coast to plains to foothills; some provinces become great ranges, some
+    /// cloud highlands, and a few carry a volcano.
     fn land(&self, x: f64, z: f64, continentalness: f64, signed: f64) -> Column {
+        let (natural, uplift) = self.relief(x, z, signed);
+        let surface_y = natural + self.volcanoes.lift(x, z, natural);
+        Column { surface_y, ocean: false, continentalness, uplift, trench: 0.0 }
+    }
+
+    /// The land's height before any volcano, and its uplift. `signed` is the
+    /// continental field past the coast (at least 0).
+    fn relief(&self, x: f64, z: f64, signed: f64) -> (f64, f64) {
         let inland = smooth(clamp01(signed * 3.3));
         let relief = field01(self.lowland_relief, x, z, 920.0);
         let mut y = SEA_LEVEL as f64 + 2.0 + 200.0 * inland + 57.0 * inland * relief;
 
-        let province = field01(self.province, x, z, 9_500.0);
-        let uplift = smooth(clamp01((province - 0.48) * 2.5)) * inland;
+        let uplift = self.uplift(x, z, inland);
         // Ridges are stretched (1.75 km by 2.35 km) so ranges have a grain.
         let ridge = smooth(clamp01(1.0 - value(self.ridge, x / 1_750.0, z / 2_350.0).abs()));
         let shoulder = field01(self.shoulder, x, z, 3_600.0);
@@ -152,13 +205,83 @@ impl Geography {
             y -= 112.0 * glaciated * floor;
         }
 
-        let surface_y = y.clamp(SEA_LEVEL as f64 + 1.0, MAX_Y as f64 - 24.0);
-        Column { surface_y, ocean: false, continentalness, uplift, trench: 0.0 }
+        // Cloud Highlands lift real rock before drainage sees it.
+        let y = self.cloud_lift(x, z, inland, uplift, y);
+        (y.clamp(SEA_LEVEL as f64 + 1.0, MAX_Y as f64 - 24.0), uplift)
     }
 
-    /// Alpine snowline: about Y 750, drifting slowly by region.
+    /// 0..1 strength of the mountain-building province, given how far inland.
+    fn uplift(&self, x: f64, z: f64, inland: f64) -> f64 {
+        let province = field01(self.province, x, z, 9_500.0);
+        smooth(clamp01((province - 0.48) * 2.5)) * inland
+    }
+
+    /// The land height of a column without its volcano, or `None` at sea. The
+    /// volcanoes choose their sites on this, so they never see each other.
+    pub(crate) fn uplands(&self, x: f64, z: f64) -> Option<f64> {
+        let signed = self.continentalness(x, z) - COAST;
+        (signed >= 0.0).then(|| self.relief(x, z, signed).0)
+    }
+
+    /// Java `EpicCloudHighlands.influence`: a 5.4 km province field, wet
+    /// climate, a mountain province and distance inland, each with a broad ramp.
+    /// The cheap gates go first; moisture (the dearest field) is read last.
+    fn cloud_influence(&self, x: f64, z: f64, inland: f64, uplift: f64) -> f64 {
+        if uplift <= 0.14 || inland <= 0.22 {
+            return 0.0;
+        }
+        let province = field01(self.cloud_province, x, z, 5_400.0);
+        if province <= 0.44 {
+            return 0.0;
+        }
+        let wet = self.climate.moisture(x, z);
+        ramp(province, 0.44, 0.65) * ramp(wet, 0.49, 0.73) * ramp(uplift, 0.14, 0.39) * ramp(inland, 0.22, 0.52)
+    }
+
+    /// Java `EpicCloudHighlands.elevation`: mountain shoulders 390 to 850 above
+    /// the midlands with undulating forest shelves, less up to 160 of hanging
+    /// basins. Never lowers the land.
+    fn cloud_lift(&self, x: f64, z: f64, inland: f64, uplift: f64, y: f64) -> f64 {
+        let impact = self.cloud_influence(x, z, inland, uplift);
+        if impact < 1e-5 {
+            return y;
+        }
+        let ridge = field01(self.cloud_ridge, x, z, 1_800.0);
+        let shelves = field01(self.cloud_shelves, x, z, 1_250.0);
+        let bench = ramp(shelves, 0.43, 0.52);
+        let lift = impact * (390.0 + 150.0 * ridge + 310.0 * bench);
+        let basin = field01(self.cloud_basin, x, z, 2_800.0);
+        let incision = impact * 160.0 * smooth(clamp01((0.51 - basin) / 0.35));
+        y.max((y + lift - incision).min(MAX_Y as f64 - 56.0))
+    }
+
+    /// 0..1 strength of a Cloud Highland province at (x, z): wet temperate
+    /// uplands lifted 340 to 1,210 above the sea (Java `EpicCloudHighlands`).
+    /// The biome source puts the Cloud Canopy biomes where this is strong
+    /// (Java: above 0.37, with temperature 0.22 to 0.84, moisture at least 0.52
+    /// and the ground 340 to 1,210 above the sea). 0 at sea.
+    pub fn cloud_highland(&self, x: f64, z: f64) -> f64 {
+        let signed = self.continentalness(x, z) - COAST;
+        if signed < 0.0 {
+            return 0.0;
+        }
+        let inland = smooth(clamp01(signed * 3.3));
+        self.cloud_influence(x, z, inland, self.uplift(x, z, inland))
+    }
+
+    /// Alpine snowline: about Y 750, drifting slowly by region. Inside strong,
+    /// temperate Cloud Highlands it rises to Y 1,210, so the canopy stays green.
     pub fn snowline_y(&self, x: f64, z: f64) -> f64 {
-        750.0 + 135.0 * field(self.snow_broad, x, z, 11_600.0) + 45.0 * field(self.snow_local, x, z, 2_300.0)
+        let line = 750.0 + 135.0 * field(self.snow_broad, x, z, 11_600.0) + 45.0 * field(self.snow_local, x, z, 2_300.0);
+        let cloud = self.cloud_highland(x, z);
+        if cloud <= CLOUD_SNOW_FROM {
+            return line;
+        }
+        // Java raises it only under the Cloud Canopy biome (temperature 0.22 to 0.84).
+        let temperature = self.climate.temperature(x, z);
+        let temperate = ramp(temperature, 0.20, 0.24) * (1.0 - ramp(temperature, 0.82, 0.86));
+        let raise = ramp(cloud, CLOUD_SNOW_FROM, CLOUD_SNOW_FULL) * temperate;
+        line + (line.max(CLOUD_SNOWLINE) - line) * raise
     }
 
     /// Steepest rise per block, by central differences over 12 blocks.

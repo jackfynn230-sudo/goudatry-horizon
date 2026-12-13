@@ -36,12 +36,32 @@
 //! floor is the gravel beach, so `details` caps each arch and stack top with
 //! one basalt block, as the Java built them. A leg or stack starts three
 //! blocks under this region's own estimate of the sea floor. No voids.
+//!
+//! **Shore scenes** (Java `EpicWetMarginScenes`, through the engine in
+//! `super::canyon::margin`). A chunk gets one scene try in 28%, rooted 5-10
+//! blocks into it along both axes. The root must be dry ground this coast
+//! owns (beach gravel, basalt or blackstone, all of which the Java allowed),
+//! its four neighbours within 2 blocks of it, with the sea, a rock pool or a
+//! river within 4 blocks (diamond, radius 5 at the corners) whose surface is
+//! within 2 blocks of the root. Then 35% of scenes are spruce driftwood, a log
+//! 3-6 blocks long lying along x or z on level ground; 40% basalt rocks and
+//! 25% blackstone rocks, the 13 columns within 2 blocks (two high in the
+//! middle five, one elsewhere, a sixth of the outer ones left out), each
+//! within 1 block of the root. No scene column may hold an arch or stack. The
+//! ground is the river-carved column (this region's own copy of the drainage,
+//! as `basins.rs` does) under this coast's reshape: the coast is the only
+//! region that reshapes its columns. Each try reads at most the 81 columns
+//! within 4 blocks of its root, once each.
 
+use super::super::density::floor_top;
+use super::super::drainage::Drainage;
 use super::super::fmath::Portable;
 use super::super::geography::{Geography, SEA_LEVEL};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
+use super::canyon::margin::{self, Column, Scene, Shape};
+use super::mystical::carved;
 use super::thermal::{Family, RegionLayout, Site};
 use super::{bound, cell, dry, key, smooth, Band};
 
@@ -121,6 +141,10 @@ pub struct StormCoast {
     pools: Memo<(i32, i32), Option<Pool>>,
     arches: Memo<SiteKey, Option<Arch>>,
     stacks: Memo<SiteKey, Option<Stack>>,
+    /// The world's rivers and lakes, for the shore scenes' ground.
+    drainage: Drainage,
+    /// Shore scenes by chunk.
+    scenes: Memo<(i32, i32), Option<Scene>>,
 }
 
 impl StormCoast {
@@ -132,6 +156,8 @@ impl StormCoast {
             pools: Memo::new(1024),
             arches: Memo::new(1024),
             stacks: Memo::new(2048),
+            drainage: Drainage::new(seed, host),
+            scenes: Memo::new(1024),
         }
     }
 
@@ -425,9 +451,56 @@ impl StormCoast {
 }
 
 const BASALT_BLOCK: &str = "minecraft:basalt[axis=y]";
+const BLACKSTONE: &str = "minecraft:blackstone";
+const SPRUCE_LOG_X: &str = "minecraft:spruce_log[axis=x]";
+const SPRUCE_LOG_Z: &str = "minecraft:spruce_log[axis=z]";
 
 /// Every block `details` may name (see `super::Band`).
-pub const DECOR_BLOCKS: &[&str] = &[BASALT_BLOCK];
+pub const DECOR_BLOCKS: &[&str] = &[BASALT_BLOCK, BLACKSTONE, SPRUCE_LOG_X, SPRUCE_LOG_Z];
+
+// ---- shore scenes -----------------------------------------------------------------
+
+impl StormCoast {
+    /// A column as a shore scene sees it: the river-carved ground under this
+    /// coast's reshape; dry ground only where the coast owns it and no arch
+    /// or stack stands.
+    fn margin_column(&self, x: i32, z: i32) -> Column {
+        let s = self.reshape(carved(&self.host, &self.drainage, x, z), x, z);
+        if s.water_depth() > 0.0 {
+            return Column { ground: None, water: s.water_y.map(|w| w.floor() as i32) };
+        }
+        if s.ocean() || !self.owns(x, z) {
+            return Column::NONE;
+        }
+        let mut rock = false;
+        self.rock(x, z, |_, _, _| rock = true);
+        Column { ground: (!rock).then(|| floor_top(&s) - 1), water: None }
+    }
+
+    /// The shore scene of chunk (cx, cz), if any.
+    pub fn scene(&self, cx: i32, cz: i32) -> Option<Scene> {
+        self.scenes.get_or_compute(key(cx, cz), || {
+            margin::plan(
+                self.seed,
+                cx,
+                cz,
+                |x, z| self.margin_column(x, z),
+                |_, _, _, pick| {
+                    Some(if pick < 35 {
+                        Shape::Log { x: SPRUCE_LOG_X, z: SPRUCE_LOG_Z }
+                    } else if pick < 75 {
+                        Shape::Rocks(BASALT_BLOCK)
+                    } else {
+                        Shape::Rocks(BLACKSTONE)
+                    })
+                },
+                // The coast's only other decoration caps arches and stacks,
+                // whose columns are not ground here.
+                |_, _, _, _, _| true,
+            )
+        })
+    }
+}
 
 impl super::Features for StormCoast {
     /// Sea stacks and sea arches (the Java `details` basalt runs).
@@ -442,12 +515,18 @@ impl super::Features for StormCoast {
     }
 
     /// One basalt block on each arch and stack top, over the surface rules'
-    /// gravel beach cap.
+    /// gravel beach cap, and the shore scenes.
     fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        if self.region(x, z).is_none() {
+            return;
+        }
         self.rock(x, z, |_, _, top| {
             if top > floor {
                 out.push(Band { from: top, to: top, block: BASALT_BLOCK });
             }
         });
+        if let Some(scene) = self.scene(x.div_euclid(16), z.div_euclid(16)) {
+            scene.details(x, z, floor, out);
+        }
     }
 }
