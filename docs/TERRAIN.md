@@ -10,7 +10,7 @@ Horizon reads noise settings only from a **world's own data packs**, never from 
 
 So the worldgen ships as a data pack, `goudatry-worldgen.zip`: the noise settings, our noises, the surface rules, the dimension type, the preset and its `normal` tag (26.3 data format 121). `tools/install_gtmod.py` builds it from the same commit as the mod (`dist/goudatry-worldgen.zip`, its description naming the commit) and:
 
-- puts a copy in the instance folder (`%APPDATA%/horizon/instances/gtmod/goudatry-worldgen.zip`) to add on Create World;
+- puts a copy in the instance's `new-world-datapacks` folder (`%APPDATA%/horizon/instances/gtmod/new-world-datapacks/`), where Horizon's Create World screen looks for data packs for new worlds (the folder name is read from Horizon's program; whether the pack then shows already on or must be turned on under Data Packs is for the play-test);
 - installs it into every world of the instance whose saved world settings name `goudatry:wild_overworld` (or that already has it), enabled as `file/goudatry-worldgen.zip` in the world's `datapacks.json`, and replaces it there on every install so worlds keep pack and mod in step.
 
 A world keeps its pack, so it's one step per new world. A server needs the zip in its world's `datapacks` folder. `tools/release.py` doesn't ship the pack yet; it must before a terrain release to Jace.
@@ -18,7 +18,7 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 **Still unknown, for the play-test:**
 
 - whether Horizon takes our dimension type from the pack. Every log so far said "the dimension type of minecraft:overworld is not one the game accepts; the level keeps the vanilla build height" (Y -64 to 320), possibly only because it was never in a data pack. The SDK allows a build height up to Y 2031, so Y -1024 to 1536 should fit.
-- whether Horizon offers a way to add a file pack on Create World. If not: create the world, let the first load fail, and the next install adds the pack.
+- whether the pack shows under Data Packs on Create World from `new-world-datapacks`. A world whose creation failed has no `level.dat` and isn't listed, so "create it, let it fail, add the pack after" doesn't work.
 
 ## Status: ground materials pass (Dec 12), built into GTmod, awaiting play-test
 
@@ -91,8 +91,8 @@ Earlier still, the far-terrain pass (Dec 12) moved the land onto Horizon's densi
 
 ### Play-test
 
-1. In the Horizon launcher, play **GTmod**. (A world made at 18:10 on Dec 12, "New World", already has the pack: open it and skip to step 3.) Wait until a build has finished: `install_gtmod.py` puts the new data in place before `native-build` compiles the matching code, and a launch in between runs new data on old code. On Dec 12 that crashed at world load with "minecraft:overworld is not a noise generator".
-2. Create a new world. Under Data Packs, add `goudatry-worldgen.zip` from the instance folder and turn it on; then under World Type pick **Wild Overworld**. If there's no way to add it, create the world anyway: its first load fails, and the next install puts the pack in. If the game reports a data pack error, copy its message; that's question 1 below.
+1. In the Horizon launcher, play **GTmod**. Wait until a build has finished: `install_gtmod.py` puts the new data in place before `native-build` compiles the matching code, and a launch in between runs new data on old code. On Dec 12 that crashed at world load with "minecraft:overworld is not a noise generator".
+2. Create a new world. Under Data Packs, check that "goudatry-worldgen.zip" is listed and turned on (move it to the selected side if not); then under World Type pick **Wild Overworld**. If the game reports a data pack error, copy its message; that's question 1 below.
 3. Fly around in Creative and look for:
    - wide oceans with shelves and deep basins; dive one deep basin and check there's no lava at the bottom;
    - plains rising to foothills, with some huge ranges and snow on the high peaks;

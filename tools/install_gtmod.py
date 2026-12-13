@@ -9,7 +9,8 @@ This script does the proper install:
 2. Copies it to <instance>/horizon-native-mods/goudatry.hmod.
 3. Turns it on with `mod.goudatry:true` in <instance>/horizon-mods.txt.
 4. Packs the Wild Overworld's worldgen as a data pack, dist/goudatry-worldgen.zip, and puts it
-   in the instance folder (to add on Create World) and in every world of the instance that uses
+   in <instance>/new-world-datapacks (where Horizon's Create World screen finds data packs for
+   new worlds) and in every world of the instance that uses
    the Wild Overworld or already has it, enabled in that world's datapacks.json.
 
 Why a data pack: Horizon reads noise settings (and with them our surface rules, noises, the
@@ -137,10 +138,15 @@ def wild_world(world: str) -> bool:
 
 def install_pack(pack: str, instance: str) -> None:
     folder = os.path.join(INSTANCES, instance)
-    spare = os.path.join(folder, PACK)
+    stale = os.path.join(folder, PACK)  # where an earlier install put it
+    if os.path.exists(stale):
+        os.remove(stale)
+    offered = os.path.join(folder, "new-world-datapacks")
+    os.makedirs(offered, exist_ok=True)
+    spare = os.path.join(offered, PACK)
     shutil.copyfile(pack, spare + ".tmp")
     os.replace(spare + ".tmp", spare)
-    print(f"worldgen pack to add on Create World -> {spare}")
+    print(f"worldgen pack for new worlds -> {spare}")
     saves = os.path.join(folder, "saves")
     for name in sorted(os.listdir(saves)) if os.path.isdir(saves) else []:
         world = os.path.join(saves, name)
