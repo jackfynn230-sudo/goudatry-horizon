@@ -185,7 +185,32 @@ FAMILIES = {
 }
 
 # Families whose vanilla roots leave the base biomes (pass 3 adds each family as it ports it).
-BASE_STRIPS = set()
+# small_mushroom is in BIOME_STRIPS instead: the taiga keeps vanilla's mushrooms, which the
+# canopy fungi family (flora/taiga_fungi.rs) adds to, as Java's did.
+BASE_STRIPS = {
+    # Trees (src/terrain/flora): conifer, old_growth, cold_tree, jungle, bamboo, savanna,
+    # mangrove, shore_tree, island_fungus, woodland, tall_birch, dark_forest, open_land,
+    # cherry, pale_garden, forest_rock.
+    "conifer", "old_growth", "cold_tree",
+    "jungle", "bamboo", "savanna", "mangrove", "shore_tree", "island_fungus",
+    "woodland", "tall_birch", "dark_forest", "open_land", "cherry", "pale_garden",
+    "pale_moss_patch", "forest_rock",
+    # Ground cover: grass, flowers, special plants, shrubs, crops, cactus and cane, lilies.
+    "grass", "flower", "special", "shrub", "ground_crop", "column_plant", "waterlily",
+}
+
+# Families one biome copy leaves out beyond BASE_STRIPS, with its ground variants.
+BIOME_STRIPS = {
+    # Mushroom fields: the small-mushroom family replaces vanilla's there only.
+    "mushroom_fields": ["@small_mushroom"],
+}
+
+# Provinces whose Java biomes had no vanilla vegetation at all: the giants and their ground
+# (flora/redwood*.rs, flora/cloud_canopy.rs) are all that grows there.
+BARE_PROVINCES = {"titan_redwood_valley", "cloud_canopy_highlands"}
+VEGETATION = ["trees_*", "patch_*", "flower_*", "wildflowers_*", "brown_mushroom_*",
+              "red_mushroom_*", "forest_rock", "dark_forest_vegetation", "birch_tall",
+              "bamboo*", "mushroom_island_vegetation", "pale_*"]
 
 # What each region group leaves out: "@family" (all its roots) or a feature id or fnmatch
 # pattern, without the namespace. A group is a region, or a Cosmic or Frontier kind (by its
@@ -1340,7 +1365,7 @@ def main():
     for b in COPIES:
         biome = load(f"{data}worldgen/biome/{b}.json")
         removed += len(strip(biome, ORES))
-        family_removed = strip(biome, base_strip)
+        family_removed = strip(biome, base_strip + strip_patterns(BIOME_STRIPS.get(b, [])))
         if family_removed:
             print(f"  {b}: left out {', '.join(f.removeprefix('minecraft:') for f in family_removed)}")
         no_particles(biome)
@@ -1353,6 +1378,8 @@ def main():
         biome = load(f"{data}worldgen/biome/{spec['base']}.json")
         removed += len(strip(biome, ORES))
         strip(biome, base_strip)
+        if b in BARE_PROVINCES:
+            strip(biome, VEGETATION)
         apply_look(biome, JAVA_BIOMES[spec["look"]])
         biome["effects"].pop("grass_color_modifier", None)  # the Java grass colour as it is
         dump(f"data/goudatry/worldgen/biome/{b}.json", biome)

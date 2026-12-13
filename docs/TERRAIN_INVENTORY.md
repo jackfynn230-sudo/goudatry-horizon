@@ -78,34 +78,34 @@ Java: all of these run in `applyBiomeDecoration` after vanilla features, with th
 
 | Java class(es) | What it is | Status | Size | Depends on (vanilla features to strip) |
 |---|---|---|---|---|
-| `EpicTreeSites`, `EpicTreeAdmission`, `EpicDecorationModels`, `EpicDecorationSampling`, `EpicPlanningCache` | Shared tree infrastructure: priority inhibition between tree sizes; cross-chunk whole-or-absent tree verdict (reads neighbour chunks) | **not ported** | 371 | Must come first. In Rust, the verdict should be pure: plan-versus-plan, plus the core column. `PieceContext` can read blocks only inside its region |
-| `EpicConiferField/Native` | Taiga spruces and pines | **not ported** | 184 | `trees_taiga` |
-| `EpicOldGrowthField/Native` + `EpicOldGrowthMushroom*` | Giant and small old-growth conifers, fallen spruce, podzol caps, under-canopy fungi | **not ported** | 282 | Old-growth biomes; `trees_old_growth_*` |
-| `EpicColdTreeField/Native` | Snowy, grove and windswept trees, with snow-root dirt | **not ported** | 192 | `trees_snowy`, `trees_grove`, `trees_windswept_*` |
-| `EpicWoodlandField/Native` | Oak and birch broadleaf trees, with nests and litter | **not ported** | 166 | `trees_birch_and_oak_leaf_litter`, `trees_birch` |
-| `EpicTallBirchField/Native` | Normal and tall birches, fallen logs, nests | **not ported** | 144 | `birch_tall` |
-| `EpicDarkForestField/Native` | Mixed dark forest, fungi, fallen wood, litter | **not ported** | 197 | `dark_forest_vegetation` |
-| `EpicOpenLandField/Native` | Sparse meadow and plains trees, flower-forest mix, wooded-badlands litter | **not ported** | 172 | `trees_plains`, `trees_meadow`, `trees_flower_forest`, `trees_badlands` |
-| `EpicCherryField/Native` | Spreading cherry branches, hanging foliage, nests | **not ported** | 181 | Cherry grove biome; `trees_cherry` |
-| `EpicPaleGardenField/Native` + `EpicPaleMossPatch*` | Pale oaks, natural creaking hearts, hanging moss, moss ground and carpets | **not ported** | 395 | `pale_garden_vegetation`, `pale_moss_patch` |
-| `EpicJungleField/Native` + `EpicDenseJungleField` | Jungle cohorts, bushes, fallen logs, understory | **not ported** | 404 | `trees_jungle`, `trees_sparse_jungle`, `bamboo_vegetation` |
-| `EpicBambooField/Native` | Bamboo stands with podzol | **not ported** | 102 | `bamboo`, `bamboo_light` |
-| `EpicSavannaField/Native` | Forked acacias, oaks, fallen oak | **not ported** | 176 | `trees_savanna`, `trees_windswept_savanna` |
-| `EpicMangroveField/Native` | Mangroves with roots in the soil and water column | **not ported** | 307 | Mangrove biome; `trees_mangrove` |
-| `EpicShoreTreeField/Native` | Swamp and bank oaks with vines overhanging water | **not ported** | 225 | `trees_swamp`, `trees_water` |
-| `EpicIslandFungusField/Native` + `EpicSmallMushroomField/Native` | Giant mushrooms and mushrooms in mushroom fields | **not ported** | 232 | Mushroom fields biome; `mushroom_island_vegetation` |
-| `EpicCanopyMushroomField/Native`, `EpicTaigaFungalPatchField/Native` | Mushrooms and podzol microhabitats under owned conifer crowns | **not ported** | 257 | Conifers |
-| `EpicRedwoodField/Native` | Giant redwoods: 3x3, 6x6 and 8x8 trunks, crowns 85 to 190+ tall, on a 32-block grid | **not ported** | 315 | Redwood biome and blocks |
-| `EpicRedwoodGroundField/Native` | Redwood boulders, nurse logs, tree ferns, soil | **not ported** | 366 | Redwood biome |
-| `EpicCloudCanopyField/Native` | Cloud Canopy broadleaf giants (limbs, epiphytes, hanging moss, vines) | **not ported** | 363 | Cloud biome and blocks |
-| `EpicForestRockField/Native` | Three-lobe forest boulders | **not ported** | 119 | `forest_rock` |
-| `EpicGrassField/Native` + `EpicGroundcoverPatches` | Short grass, fern and tall-plant pairs in seeded patches | **not ported** | 595 | `patch_grass_*`, `patch_tall_grass*`, `patch_large_fern` |
-| `EpicFlowerField/Native` + `EpicSpecialField/Native` | Flowers, petals, wildflowers, sunflowers, leaf litter, firefly bushes | **not ported** | 515 | `flower_*`, `wildflowers_*`, `patch_sunflower`, `patch_leaf_litter`, `patch_firefly_bush_*` |
-| `EpicShrubField/Native` | Berry bushes, dead bushes, dry grass, bushes | **not ported** | 79 | `patch_berry_*`, `patch_dead_bush*`, `patch_dry_grass_*`, `patch_bush` |
-| `EpicGroundCropField/Native` | Pumpkins and melons | **not ported** | 85 | `patch_pumpkin`, `patch_melon*` |
-| `EpicColumnPlantField/Native` | Cactus and sugar cane with real shoreline support | **not ported** | 79 | `patch_cactus_*`, `patch_sugar_cane*` |
-| `EpicWaterlilyField/Native` | Lily pads on real water | **not ported** | 131 | `patch_waterlily` |
-| `EpicHabitatScenes/Native` | Small scenes in the Shattered, Karst, Cenote and Fungal regions: young pines and broadleaves, boulders, fallen logs, rooted stumps | **not ported** | 461 | Regions (ported) |
+| `EpicTreeSites`, `EpicTreeAdmission`, `EpicDecorationModels`, `EpicDecorationSampling`, `EpicPlanningCache` | Shared tree infrastructure: priority inhibition between tree sizes; cross-chunk whole-or-absent tree verdict (reads neighbour chunks) | **ported (pass 3)** | 371 | Must come first. In Rust, the verdict should be pure: plan-versus-plan, plus the core column. `PieceContext` can read blocks only inside its region |
+| `EpicConiferField/Native` | Taiga spruces and pines | **ported (pass 3)** | 184 | `trees_taiga` |
+| `EpicOldGrowthField/Native` + `EpicOldGrowthMushroom*` | Giant and small old-growth conifers, fallen spruce, podzol caps, under-canopy fungi | **ported (pass 3)** | 282 | Old-growth biomes; `trees_old_growth_*` |
+| `EpicColdTreeField/Native` | Snowy, grove and windswept trees, with snow-root dirt | **ported (pass 3)** | 192 | `trees_snowy`, `trees_grove`, `trees_windswept_*` |
+| `EpicWoodlandField/Native` | Oak and birch broadleaf trees, with nests and litter | **ported (pass 3)** | 166 | `trees_birch_and_oak_leaf_litter`, `trees_birch` |
+| `EpicTallBirchField/Native` | Normal and tall birches, fallen logs, nests | **ported (pass 3)** | 144 | `birch_tall` |
+| `EpicDarkForestField/Native` | Mixed dark forest, fungi, fallen wood, litter | **ported (pass 3)** | 197 | `dark_forest_vegetation` |
+| `EpicOpenLandField/Native` | Sparse meadow and plains trees, flower-forest mix, wooded-badlands litter | **ported (pass 3)** | 172 | `trees_plains`, `trees_meadow`, `trees_flower_forest`, `trees_badlands` |
+| `EpicCherryField/Native` | Spreading cherry branches, hanging foliage, nests | **ported (pass 3)** | 181 | Cherry grove biome; `trees_cherry` |
+| `EpicPaleGardenField/Native` + `EpicPaleMossPatch*` | Pale oaks, natural creaking hearts, hanging moss, moss ground and carpets | **ported (pass 3)** | 395 | `pale_garden_vegetation`, `pale_moss_patch` |
+| `EpicJungleField/Native` + `EpicDenseJungleField` | Jungle cohorts, bushes, fallen logs, understory | **ported (pass 3)** | 404 | `trees_jungle`, `trees_sparse_jungle`, `bamboo_vegetation` |
+| `EpicBambooField/Native` | Bamboo stands with podzol | **ported (pass 3)** | 102 | `bamboo`, `bamboo_light` |
+| `EpicSavannaField/Native` | Forked acacias, oaks, fallen oak | **ported (pass 3)** | 176 | `trees_savanna`, `trees_windswept_savanna` |
+| `EpicMangroveField/Native` | Mangroves with roots in the soil and water column | **ported (pass 3)** | 307 | Mangrove biome; `trees_mangrove` |
+| `EpicShoreTreeField/Native` | Swamp and bank oaks with vines overhanging water | **ported (pass 3)** | 225 | `trees_swamp`, `trees_water` |
+| `EpicIslandFungusField/Native` + `EpicSmallMushroomField/Native` | Giant mushrooms and mushrooms in mushroom fields | **ported (pass 3)** | 232 | Mushroom fields biome; `mushroom_island_vegetation` |
+| `EpicCanopyMushroomField/Native`, `EpicTaigaFungalPatchField/Native` | Mushrooms and podzol microhabitats under owned conifer crowns | **ported (pass 3)** | 257 | Conifers |
+| `EpicRedwoodField/Native` | Giant redwoods: 3x3, 6x6 and 8x8 trunks, crowns 85 to 190+ tall, on a 32-block grid | **ported (pass 3)** | 315 | Redwood biome and blocks |
+| `EpicRedwoodGroundField/Native` | Redwood boulders, nurse logs, tree ferns, soil | **ported (pass 3)** | 366 | Redwood biome |
+| `EpicCloudCanopyField/Native` | Cloud Canopy broadleaf giants (limbs, epiphytes, hanging moss, vines) | **ported (pass 3)** | 363 | Cloud biome and blocks |
+| `EpicForestRockField/Native` | Three-lobe forest boulders | **ported (pass 3)** | 119 | `forest_rock` |
+| `EpicGrassField/Native` + `EpicGroundcoverPatches` | Short grass, fern and tall-plant pairs in seeded patches | **ported (pass 3)** | 595 | `patch_grass_*`, `patch_tall_grass*`, `patch_large_fern` |
+| `EpicFlowerField/Native` + `EpicSpecialField/Native` | Flowers, petals, wildflowers, sunflowers, leaf litter, firefly bushes | **ported (pass 3)** | 515 | `flower_*`, `wildflowers_*`, `patch_sunflower`, `patch_leaf_litter`, `patch_firefly_bush_*` |
+| `EpicShrubField/Native` | Berry bushes, dead bushes, dry grass, bushes | **ported (pass 3)** | 79 | `patch_berry_*`, `patch_dead_bush*`, `patch_dry_grass_*`, `patch_bush` |
+| `EpicGroundCropField/Native` | Pumpkins and melons | **ported (pass 3)** | 85 | `patch_pumpkin`, `patch_melon*` |
+| `EpicColumnPlantField/Native` | Cactus and sugar cane with real shoreline support | **ported (pass 3)** | 79 | `patch_cactus_*`, `patch_sugar_cane*` |
+| `EpicWaterlilyField/Native` | Lily pads on real water | **ported (pass 3)** | 131 | `patch_waterlily` |
+| `EpicHabitatScenes/Native` | Small scenes in the Shattered, Karst, Cenote and Fungal regions: young pines and broadleaves, boulders, fallen logs, rooted stumps | **ported (pass 3)** | 461 | Regions (ported) |
 | `EpicWetMargins`, `EpicWetMarginScenes`, `EpicTerrainEcology(Native)` | Connected habitat patches and complete natural scenes at water edges (gravel bars, driftwood), with protected landmark approaches; a completion pass that also runs ocean-floor and arctic accents | **not ported** | 492 | Drainage banks (ported) |
 | `EpicNativeSceneryDecorator` + `EpicFeaturePlacement` + `EpicSharedLavaPool` | Aggregate trees and sparse ruined towers (made for the LOD, but written as real blocks); seeded surface lava pools (radius 3 to 7, on a 256-block grid) | **not ported**. The ruins and lava pools are worth keeping; the rest is LOD baggage | 402 | Vanilla `lake_lava_surface` is still in every Rust biome |
 | `EpicStoneBlobsNative` | Granite, diorite, andesite, dirt and gravel blobs through the whole stone column; tuff and calcite in deepslate | **not ported**. Vanilla blobs remain at -64..320 | 95 | Extend `ores.rs`. Strip `ore_dirt`, `ore_granite_*` and the rest |

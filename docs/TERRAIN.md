@@ -23,6 +23,30 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
 
+### Pass 3: vegetation (Dec 12)
+
+Every vanilla tree, plant and patch on the land is now ours: 29 families in `src/terrain/flora/`, registered in `FAMILIES` (giants, then trees, then ground cover). Each one's vanilla features leave the biome copies through `BASE_STRIPS` in the generator.
+
+- **Giants:**
+  - Titan Redwoods (3x3, 6x6 and 8x8 trunks, 85 to 200 tall, on a 32-block grid) and their ground (`redwood.rs`, `redwood_ground.rs`): boulders, nurse logs, tree ferns, juveniles, moss and podzol.
+  - Cloud Canopy giants (`cloud_canopy.rs`): buttresses, limbs, three-deck crowns, epiphytes, hanging moss, vines.
+  - The two provinces carry no vanilla vegetation at all (`BARE_PROVINCES`), as in Java.
+  - Shapes are built once per tree and cached (`giants.rs`).
+- **Conifers and cold trees:** taiga spruces and pines, old growth with 2x2 giants, fallen spruces and podzol caps, snowy, grove and windswept trees, and the mushrooms and podzol under conifer crowns (`taiga_fungi.rs`, which adds to vanilla's taiga mushrooms).
+- **Broadleaf:** woodland oaks and birches with nests and litter, tall birch, dark forest with huge mushrooms, open-land trees (plains, meadow, flower forest, wooded badlands), cherry, pale garden with natural creaking hearts (no creaking), pale moss, forest rocks.
+- **Habitat scenes:** young pines and broadleaves, boulders, fallen logs and stumps in the Shattered Highlands, Karst Cenotes and Fungal Chasm; the one family that places on region columns.
+- **Warm and wet:** jungle (sparse and dense cohorts, 2x2 megas, cocoa, vines), bamboo with podzol, forked acacias, mangroves with roots in the water and hanging propagules, swamp and bank oaks, the mushroom fields' giant and small mushrooms.
+- **Ground cover:** grass and fern patches, the meadow and glade patches, flowers with every Java palette, petals, wildflowers, sunflowers, leaf litter, firefly bushes, berry and dead bushes, dry grass, pumpkins and melons, cactus and sugar cane, lily pads.
+- **Support check (`decor.rs`):** a plant run is written only if the block under it can hold it (grassy, sandy, clayey or gravelly by plant) or is the same plant. A plant whose predicted ground turned out to be stone is skipped instead of popping off.
+
+Not done:
+- Saplings still grow vanilla trees. The giants expose `RedwoodTree::grown` and `CanopyTree::planted` for the runtime pass.
+- Bee nests are empty: runs can't write block entities.
+- Ground is predicted from the biome and its ground class, not read, so trees can land on a surface-rule patch of another block.
+- The habitat scenes have no cave-route veto until caves are ported.
+- Watch chunk speed in mangrove, bamboo and giant forests.
+- Exact tree spots differ from Java; shapes, sizes, odds and biomes are Java's.
+
 ### Pass 2: geography and provinces (Dec 12), built into GTmod
 
 Built from main `1e6b154` as `native-11cd443-98f34e912f7e` (235 s).

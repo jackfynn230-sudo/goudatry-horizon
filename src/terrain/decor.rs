@@ -130,6 +130,13 @@ const PLANTS: &[&str] = &[
     "minecraft:cornflower",
     "minecraft:lily_of_the_valley",
     "minecraft:torchflower",
+    "goudatry:redwood_sapling",
+    "goudatry:redwood_fern_fronds",
+    "goudatry:cloud_canopy_sapling",
+    "goudatry:cloud_canopy_fern",
+    "goudatry:cloud_canopy_epiphyte",
+    "goudatry:cloud_canopy_vine",
+    "goudatry:cloud_canopy_hanging_moss",
     "minecraft:brown_mushroom",
     "minecraft:red_mushroom",
     "minecraft:sweet_berry_bush",
@@ -168,6 +175,62 @@ const SOILS: &[&str] = &[
     "minecraft:powder_snow",
 ];
 
+/// Ground a plant can stand on, by class (bits of [`Packed`] support needs).
+const GRASSY: u8 = 1;
+const SANDY: u8 = 2;
+const CLAYEY: u8 = 4;
+const GRAVELLY: u8 = 8;
+
+/// The ground classes of the blocks plants stand on.
+const GROUNDS: &[(&str, u8)] = &[
+    ("minecraft:dirt", GRASSY),
+    ("minecraft:coarse_dirt", GRASSY),
+    ("minecraft:rooted_dirt", GRASSY),
+    ("minecraft:grass_block", GRASSY),
+    ("minecraft:podzol", GRASSY),
+    ("minecraft:mycelium", GRASSY),
+    ("minecraft:mud", GRASSY),
+    ("minecraft:muddy_mangrove_roots", GRASSY),
+    ("minecraft:moss_block", GRASSY),
+    ("minecraft:pale_moss_block", GRASSY),
+    ("minecraft:farmland", GRASSY),
+    ("minecraft:sand", SANDY),
+    ("minecraft:red_sand", SANDY),
+    ("minecraft:suspicious_sand", SANDY),
+    ("minecraft:gravel", GRAVELLY),
+    ("minecraft:terracotta", CLAYEY),
+    ("minecraft:white_terracotta", CLAYEY),
+    ("minecraft:orange_terracotta", CLAYEY),
+    ("minecraft:yellow_terracotta", CLAYEY),
+    ("minecraft:brown_terracotta", CLAYEY),
+    ("minecraft:red_terracotta", CLAYEY),
+    ("minecraft:light_gray_terracotta", CLAYEY),
+    ("goudatry:silver_star_moss", GRASSY),
+];
+
+/// What ground a plant needs under the bottom of its run, so a plant whose
+/// predicted ground turned out to be stone, clay or terracotta is skipped
+/// rather than left to pop off. Plants not listed stand anywhere (mushrooms in
+/// shade, lily pads on water, vines and hanging plants).
+fn needs(block: &str) -> u8 {
+    match block {
+        "minecraft:cactus" => SANDY,
+        "minecraft:dead_bush" | "minecraft:short_dry_grass" | "minecraft:tall_dry_grass" => GRASSY | SANDY | CLAYEY,
+        "minecraft:sugar_cane" => GRASSY | SANDY,
+        "minecraft:bamboo" => GRASSY | SANDY | GRAVELLY,
+        "minecraft:short_grass" | "minecraft:fern" | "minecraft:tall_grass" | "minecraft:large_fern"
+        | "minecraft:bush" | "minecraft:firefly_bush" | "minecraft:sweet_berry_bush" | "minecraft:pink_petals"
+        | "minecraft:wildflowers" | "minecraft:sunflower" | "minecraft:lilac" | "minecraft:rose_bush"
+        | "minecraft:peony" | "minecraft:dandelion" | "minecraft:golden_dandelion" | "minecraft:open_eyeblossom"
+        | "minecraft:closed_eyeblossom" | "minecraft:poppy" | "minecraft:blue_orchid" | "minecraft:allium"
+        | "minecraft:azure_bluet" | "minecraft:red_tulip" | "minecraft:orange_tulip" | "minecraft:white_tulip"
+        | "minecraft:pink_tulip" | "minecraft:oxeye_daisy" | "minecraft:cornflower" | "minecraft:lily_of_the_valley"
+        | "minecraft:torchflower" | "minecraft:azalea" | "minecraft:flowering_azalea" => GRASSY,
+        b if b.ends_with("_sapling") => GRASSY,
+        _ => 0,
+    }
+}
+
 /// What a block already in the world is, for the placement rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -199,6 +262,10 @@ struct KeyTable {
     blocks: Vec<BlockKey>,
     water: BlockKey,
     kinds: HashMap<BlockKey, Kind>,
+    /// Ground classes of the blocks plants stand on.
+    grounds: HashMap<BlockKey, u8>,
+    /// By [`Table`] index: the ground a block needs under its run (0: any).
+    needs: Vec<u8>,
 }
 
 /// The block keys of every decoration block, and of the blocks the placement
@@ -219,7 +286,9 @@ impl Keys {
         for &id in SOILS {
             kinds.insert(key(id), Kind::Soil);
         }
-        Self(Arc::new(KeyTable { blocks, water, kinds }))
+        let grounds = GROUNDS.iter().map(|&(id, class)| (key(id), class)).collect();
+        let needs = table().names.iter().map(|&b| needs(block_id(b))).collect();
+        Self(Arc::new(KeyTable { blocks, water, kinds, grounds, needs }))
     }
 }
 
@@ -499,6 +568,16 @@ impl Placer<'_> {
                 cx.set_block([x, y, z], self.state(block_at(y)).dry);
             }
             return;
+        }
+        let need = self.keys.needs[r.block as usize];
+        if need != 0 {
+            let below = cx.block([x, r.from - 1, z]);
+            // The same plant below (a cactus or cane stack, a pair's lower half) holds it.
+            let stacked = below.is_some_and(|b| b.block() == self.keys.blocks[r.block as usize]);
+            let ground = below.map_or(0, |b| self.keys.grounds.get(&b.block()).copied().unwrap_or(0));
+            if !stacked && ground & need == 0 {
+                return;
+            }
         }
         if r.whole {
             for y in r.from..=r.to {

@@ -79,6 +79,39 @@
 
 pub mod example;
 pub mod sites;
+pub mod lush;
+pub mod jungle;
+pub mod bamboo;
+pub mod savanna;
+pub mod mangrove;
+pub mod shore_tree;
+pub mod island_fungus;
+pub mod small_mushroom;
+pub mod conifer;
+pub mod old_growth;
+pub mod cold_tree;
+pub mod taiga_fungi;
+pub mod cover;
+pub mod grass;
+pub mod flowers;
+pub mod shrubs;
+pub mod crops;
+pub mod column_plants;
+pub mod lilies;
+pub mod broadleaf;
+pub mod woodland;
+pub mod tall_birch;
+pub mod dark_forest;
+pub mod open_land;
+pub mod cherry;
+pub mod pale_garden;
+pub mod pale_moss;
+pub mod forest_rock;
+pub mod habitat_scenes;
+pub mod giants;
+pub mod redwood;
+pub mod redwood_ground;
+pub mod cloud_canopy;
 
 use std::any::Any;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -209,7 +242,40 @@ pub struct Entry {
 }
 
 /// Every decoration family, in placement order. Pass 3 adds one line each.
-pub const FAMILIES: &[Entry] = &[];
+pub const FAMILIES: &[Entry] = &[
+    // The giants first: their wood and crowns win over everything smaller.
+    redwood::ENTRY,
+    cloud_canopy::ENTRY,
+    redwood_ground::ENTRY,
+    // Trees.
+    conifer::ENTRY,
+    taiga_fungi::ENTRY,
+    old_growth::ENTRY,
+    forest_rock::ENTRY,
+    cold_tree::ENTRY,
+    woodland::ENTRY,
+    tall_birch::ENTRY,
+    dark_forest::ENTRY,
+    open_land::ENTRY,
+    cherry::ENTRY,
+    pale_garden::ENTRY,
+    pale_moss::ENTRY,
+    jungle::ENTRY,
+    bamboo::ENTRY,
+    savanna::ENTRY,
+    mangrove::ENTRY,
+    shore_tree::ENTRY,
+    island_fungus::ENTRY,
+    small_mushroom::ENTRY,
+    habitat_scenes::ENTRY,
+    // Ground cover last: it only fills air.
+    grass::ENTRY,
+    flowers::ENTRY,
+    shrubs::ENTRY,
+    crops::ENTRY,
+    column_plants::ENTRY,
+    lilies::ENTRY,
+];
 
 /// The families of one world.
 pub struct Flora {
