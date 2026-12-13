@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/casino/casino_velvet_rope_span"
+    },
+    "facing=east": {
+      "model": "goudatry:block/casino/casino_velvet_rope_span",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/casino/casino_velvet_rope_span",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/casino/casino_velvet_rope_span",
+      "y": 270
+    }
+  }
+}

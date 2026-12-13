@@ -1,0 +1,7 @@
+{
+  "type": "goudatry:metropolis",
+  "biomes": "#goudatry:has_structure/metropolis",
+  "spawn_overrides": {},
+  "step": "top_layer_modification",
+  "terrain_adaptation": "none"
+}

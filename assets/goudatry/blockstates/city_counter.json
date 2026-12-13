@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/city_fixtures/city_counter"
+    },
+    "facing=east": {
+      "model": "goudatry:block/city_fixtures/city_counter",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/city_fixtures/city_counter",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/city_fixtures/city_counter",
+      "y": 270
+    }
+  }
+}

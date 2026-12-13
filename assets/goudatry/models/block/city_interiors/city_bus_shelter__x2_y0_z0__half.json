@@ -1,0 +1,1 @@
+{"parent":"minecraft:block/block","textures":{"particle":"goudatry:block/city_interiors/oak","oak":"goudatry:block/city_interiors/oak"},"elements":[{"from":[0.0,16.0,14.3],"to":[16.0,17.1,16.0],"faces":{"north":{"texture":"#oak","uv":[0.0,6.9,16.0,8.0]},"up":{"texture":"#oak","uv":[0.0,14.3,16.0,16.0]},"down":{"texture":"#oak","uv":[0.0,0.0,16.0,1.7]}}}]}

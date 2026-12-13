@@ -1,6 +1,7 @@
 //! GoudaTry for Horizon (Minecraft 26.3 in Rust). One mod, one folder per feature under
 //! `src/<feature>/`; this file wires the features into Horizon's hooks.
 
+mod city;
 mod combat;
 mod ragdoll;
 mod injury;
@@ -80,6 +81,7 @@ impl Hooks for GoudaTry {
             }
         }
         terrain::register(r);
+        city::register(r);
     }
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {

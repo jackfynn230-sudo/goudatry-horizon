@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "goudatry:block/depot/depot_terminal_side",
+    "down": "goudatry:block/depot/depot_equipment_bottom",
+    "up": "goudatry:block/depot/depot_terminal_top",
+    "north": "goudatry:block/depot/depot_terminal_front",
+    "south": "goudatry:block/depot/depot_terminal_front",
+    "east": "goudatry:block/depot/depot_terminal_side",
+    "west": "goudatry:block/depot/depot_terminal_side"
+  }
+}

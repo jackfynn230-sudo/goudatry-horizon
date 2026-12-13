@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/metro_station/metro_busker_case"
+    },
+    "facing=east": {
+      "model": "goudatry:block/metro_station/metro_busker_case",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/metro_station/metro_busker_case",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/metro_station/metro_busker_case",
+      "y": 270
+    }
+  }
+}

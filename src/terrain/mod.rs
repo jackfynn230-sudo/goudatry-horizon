@@ -19,12 +19,12 @@ pub mod decor;
 pub mod density;
 pub mod drainage;
 pub mod flora;
-mod fmath;
+pub(crate) mod fmath;
 pub mod geography;
 pub mod horizon;
 pub mod landforms;
 pub mod locate;
-mod memo;
+pub(crate) mod memo;
 pub mod noise;
 pub mod ocean;
 pub mod ores;
@@ -49,6 +49,8 @@ pub struct World {
     pub climate: climate::Climate,
     pub drainage: Arc<drainage::Drainage>,
     pub landforms: Arc<landforms::Landforms>,
+    /// The world's metropolises (`crate::city`), which reshape the land in [`World::sample`].
+    pub cities: Arc<crate::city::Cities>,
 }
 
 /// One finished column of terrain: geography with rivers and lakes carved in.
@@ -91,12 +93,25 @@ impl World {
             climate: climate::Climate::new(seed),
             drainage: Arc::new(drainage::Drainage::new(seed, geography)),
             landforms: Arc::new(landforms::Landforms::new(seed, geography)),
+            cities: Arc::new(crate::city::Cities::new(seed, world_seed)),
         }
     }
 
-    /// The finished column at (x, z): rivers and lakes, then the regional
-    /// landforms on top.
+    /// The finished column at (x, z): the natural land, reshaped by a city where
+    /// one stands (`city::grade`). Every land consumer reads this one: the density
+    /// function, water, decor, biomes, spawn.
     pub fn sample(&self, x: f64, z: f64) -> Sample {
+        let s = self.natural(x, z);
+        match crate::city::grade(self, x, z) {
+            Some(floor) => crate::city::reshape(s, floor),
+            None => s,
+        }
+    }
+
+    /// The natural column at (x, z), without any city: rivers and lakes, then the
+    /// regional landforms on top. The city reads this one (its survey and
+    /// smoothing), so its own reshape never recurses.
+    pub fn natural(&self, x: f64, z: f64) -> Sample {
         self.landforms.reshape(self.carved(x, z), x, z)
     }
 

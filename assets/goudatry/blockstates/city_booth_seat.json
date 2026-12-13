@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/city_fixtures/city_booth_seat"
+    },
+    "facing=east": {
+      "model": "goudatry:block/city_fixtures/city_booth_seat",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/city_fixtures/city_booth_seat",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/city_fixtures/city_booth_seat",
+      "y": 270
+    }
+  }
+}

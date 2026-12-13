@@ -4,6 +4,8 @@ A rewrite of GoudaTry's Wild Overworld terrain. It's a clean slate: no old world
 
 The Nether belongs to Juiceter, so only the Overworld (and later the End Gate) is ours. Effects must be 3-D meshes, and everything must be server-authoritative.
 
+Cities: GoudaTry's metropolises reshape this terrain through `city::grade`; see [CITIES.md](CITIES.md).
+
 ## World data pack (Dec 12): how a Wild Overworld world starts
 
 Horizon reads noise settings only from a **world's own data packs**, never from a mod's `data/` folder (found Dec 12 from its logs, its prepared bundle and `horizon_mod_host.dll`). The mod's data still brings the biomes, tags and structures, but `goudatry:wild_overworld` (and with it our surface rules and noises) never loaded, so no Wild Overworld world could start after the far-terrain pass (`f857c3b`): world load crashed with `missing noise settings goudatry:wild_overworld`. The Dec 11 world loaded only because it used the old mod chunk generator `goudatry:wild`, which needs no noise settings. The SDK does allow our density function types in a data pack's noise settings.

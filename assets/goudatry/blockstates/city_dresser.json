@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"goudatry:block/city_interiors/city_dresser"},"facing=east":{"model":"goudatry:block/city_interiors/city_dresser","y":90},"facing=south":{"model":"goudatry:block/city_interiors/city_dresser","y":180},"facing=west":{"model":"goudatry:block/city_interiors/city_dresser","y":270}}}

@@ -1,0 +1,1 @@
+{"variants":{"facing=north":{"model":"goudatry:block/city_interiors/city_washing_machine"},"facing=east":{"model":"goudatry:block/city_interiors/city_washing_machine","y":90},"facing=south":{"model":"goudatry:block/city_interiors/city_washing_machine","y":180},"facing=west":{"model":"goudatry:block/city_interiors/city_washing_machine","y":270}}}

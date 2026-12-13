@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/casino/casino_deposit_boxes"
+    },
+    "facing=east": {
+      "model": "goudatry:block/casino/casino_deposit_boxes",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/casino/casino_deposit_boxes",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/casino/casino_deposit_boxes",
+      "y": 270
+    }
+  }
+}

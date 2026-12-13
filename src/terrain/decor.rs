@@ -421,6 +421,9 @@ fn build(world: &World, chunk_x: i32, chunk_z: i32) -> Option<Plan> {
         }
     }
 
+    // Columns a city manages are the city's to write (spec §8.2).
+    let city = crate::city::decor_city(world, chunk_x, chunk_z);
+
     let mut plan = Plan {
         starts: Vec::with_capacity(257),
         runs: Vec::new(),
@@ -434,6 +437,9 @@ fn build(world: &World, chunk_x: i32, chunk_z: i32) -> Option<Plan> {
     for z in z0..z0 + 16 {
         for x in x0..x0 + 16 {
             plan.starts.push(plan.runs.len() as u32);
+            if crate::city::suppresses_decor(city.as_deref(), x, z) {
+                continue;
+            }
             let s = world.sample(x as f64, z as f64);
             let floor = floor_top(&s) - 1;
             if regions {

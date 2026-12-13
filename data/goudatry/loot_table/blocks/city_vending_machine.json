@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "goudatry:city_vending_machine"
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        },
+        {
+          "condition": "minecraft:block_state_property",
+          "block": "goudatry:city_vending_machine",
+          "properties": {
+            "part": "anchor"
+          }
+        }
+      ]
+    }
+  ],
+  "random_sequence": "goudatry:blocks/city_vending_machine"
+}

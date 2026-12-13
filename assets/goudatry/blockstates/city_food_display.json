@@ -1,0 +1,93 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "goudatry:block/city_venues/city_food_display"
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "goudatry:block/city_venues/city_food_display",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "goudatry:block/city_venues/city_food_display",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "goudatry:block/city_venues/city_food_display",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "meal": "pizza",
+        "moving": "false"
+      },
+      "apply": {
+        "model": "goudatry:block/city_food_display/pizza"
+      }
+    },
+    {
+      "when": {
+        "meal": "ramen",
+        "moving": "false"
+      },
+      "apply": {
+        "model": "goudatry:block/city_food_display/ramen"
+      }
+    },
+    {
+      "when": {
+        "meal": "tacos",
+        "moving": "false"
+      },
+      "apply": {
+        "model": "goudatry:block/city_food_display/tacos"
+      }
+    },
+    {
+      "when": {
+        "meal": "bbq",
+        "moving": "false"
+      },
+      "apply": {
+        "model": "goudatry:block/city_food_display/bbq"
+      }
+    },
+    {
+      "when": {
+        "meal": "bakery",
+        "moving": "false"
+      },
+      "apply": {
+        "model": "goudatry:block/city_food_display/bakery"
+      }
+    },
+    {
+      "when": {
+        "meal": "grocery",
+        "moving": "false"
+      },
+      "apply": {
+        "model": "goudatry:block/city_food_display/grocery"
+      }
+    }
+  ]
+}

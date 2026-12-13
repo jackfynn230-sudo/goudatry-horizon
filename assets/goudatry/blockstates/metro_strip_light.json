@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=north,lit=true": {
+      "model": "goudatry:block/metro_station/metro_strip_light"
+    },
+    "facing=north,lit=false": {
+      "model": "goudatry:block/metro_station/metro_strip_light_unlit"
+    },
+    "facing=east,lit=true": {
+      "model": "goudatry:block/metro_station/metro_strip_light",
+      "y": 90
+    },
+    "facing=east,lit=false": {
+      "model": "goudatry:block/metro_station/metro_strip_light_unlit",
+      "y": 90
+    },
+    "facing=south,lit=true": {
+      "model": "goudatry:block/metro_station/metro_strip_light",
+      "y": 180
+    },
+    "facing=south,lit=false": {
+      "model": "goudatry:block/metro_station/metro_strip_light_unlit",
+      "y": 180
+    },
+    "facing=west,lit=true": {
+      "model": "goudatry:block/metro_station/metro_strip_light",
+      "y": 270
+    },
+    "facing=west,lit=false": {
+      "model": "goudatry:block/metro_station/metro_strip_light_unlit",
+      "y": 270
+    }
+  }
+}

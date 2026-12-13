@@ -17,6 +17,9 @@
     "goudatry:thin_ice",
     "goudatry:kryptonite_crystal",
     "goudatry:abyssal_mineral_nodules",
-    "goudatry:abyssal_riftstone"
+    "goudatry:abyssal_riftstone",
+    "goudatry:gray_concrete_slab",
+    "goudatry:white_concrete_slab",
+    "goudatry:yellow_concrete_slab"
   ]
 }

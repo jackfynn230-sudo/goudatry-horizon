@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/city_venues/city_play_swing_frame"
+    },
+    "facing=east": {
+      "model": "goudatry:block/city_venues/city_play_swing_frame",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/city_venues/city_play_swing_frame",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/city_venues/city_play_swing_frame",
+      "y": 270
+    }
+  }
+}

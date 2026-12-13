@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "footing=false": {
+      "model": "goudatry:block/city_fixtures/city_streetlight_pole"
+    },
+    "footing=true": {
+      "model": "goudatry:block/city_fixtures/city_streetlight_pole__footing"
+    }
+  }
+}

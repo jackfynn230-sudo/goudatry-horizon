@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/metro_station/metro_route_sign"
+    },
+    "facing=east": {
+      "model": "goudatry:block/metro_station/metro_route_sign",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/metro_station/metro_route_sign",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/metro_station/metro_route_sign",
+      "y": 270
+    }
+  }
+}

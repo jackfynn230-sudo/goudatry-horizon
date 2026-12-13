@@ -1,0 +1,282 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "fruit": "minecraft:block/red_wool",
+    "particle": "goudatry:block/city_venues/bowl",
+    "tray": "goudatry:block/city_venues/bowl"
+  },
+  "elements": [
+    {
+      "from": [
+        4,
+        3.5,
+        4
+      ],
+      "to": [
+        12,
+        3.9,
+        12
+      ],
+      "faces": {
+        "up": {
+          "texture": "#tray",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "down": {
+          "texture": "#tray",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "north": {
+          "texture": "#tray",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "east": {
+          "texture": "#tray",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "south": {
+          "texture": "#tray",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "west": {
+          "texture": "#tray",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        5,
+        3.9,
+        5
+      ],
+      "to": [
+        7.2,
+        6,
+        7.2
+      ],
+      "faces": {
+        "up": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "down": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "north": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "east": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "south": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "west": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        8.8,
+        3.9,
+        5.3
+      ],
+      "to": [
+        11.1,
+        6,
+        7.6
+      ],
+      "faces": {
+        "up": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "down": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "north": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "east": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "south": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "west": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        6.9,
+        3.9,
+        8.4
+      ],
+      "to": [
+        9.2,
+        6,
+        10.7
+      ],
+      "faces": {
+        "up": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "down": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "north": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "east": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "south": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        },
+        "west": {
+          "texture": "#fruit",
+          "uv": [
+            2,
+            2,
+            5,
+            5
+          ]
+        }
+      }
+    }
+  ]
+}

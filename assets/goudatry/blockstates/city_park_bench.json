@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/city_venues/city_park_bench"
+    },
+    "facing=east": {
+      "model": "goudatry:block/city_venues/city_park_bench",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/city_venues/city_park_bench",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/city_venues/city_park_bench",
+      "y": 270
+    }
+  }
+}

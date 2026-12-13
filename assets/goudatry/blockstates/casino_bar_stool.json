@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/casino/casino_bar_stool"
+    },
+    "facing=east": {
+      "model": "goudatry:block/casino/casino_bar_stool",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/casino/casino_bar_stool",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/casino/casino_bar_stool",
+      "y": 270
+    }
+  }
+}

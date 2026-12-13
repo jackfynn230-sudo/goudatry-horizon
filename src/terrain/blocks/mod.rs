@@ -13,6 +13,7 @@
 
 use mod_api::Block;
 
+pub mod city;
 pub mod ocean;
 pub mod regions;
 pub mod wild;
@@ -24,4 +25,5 @@ pub fn declare(out: &mut Vec<Block>) {
     woods::declare(out);
     wild::declare(out);
     ocean::declare(out);
+    city::declare(out);
 }

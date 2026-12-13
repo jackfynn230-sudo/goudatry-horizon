@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/city_fixtures/city_task_chair"
+    },
+    "facing=east": {
+      "model": "goudatry:block/city_fixtures/city_task_chair",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/city_fixtures/city_task_chair",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/city_fixtures/city_task_chair",
+      "y": 270
+    }
+  }
+}

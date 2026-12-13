@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "goudatry:block/metro_station/metro_platform_bench"
+    },
+    "facing=east": {
+      "model": "goudatry:block/metro_station/metro_platform_bench",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "goudatry:block/metro_station/metro_platform_bench",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "goudatry:block/metro_station/metro_platform_bench",
+      "y": 270
+    }
+  }
+}
