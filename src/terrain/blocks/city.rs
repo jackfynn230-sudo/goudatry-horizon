@@ -365,7 +365,37 @@ const HIT_BOX: [f64; 6] = [0.25, 0.0, 0.25, 0.75, 0.25, 0.75];
 /// The half-slab footing of a pole or step piece, in block units.
 const FOOTING: [f64; 6] = [0.0, 0.0, 0.0, 1.0, 0.5, 1.0];
 
+/// The most boxes the host takes in one state's shape.
+const MAX_BOXES: usize = 16;
+
+/// Folds a shape down to [`MAX_BOXES`]: while there are too many, the two boxes whose bounding
+/// box adds the least volume over the pair become that bounding box. Java's detailed outlines
+/// (the task chair's 21 boxes, the busker case's 22) lose only fine detail.
+fn cap_boxes(mut boxes: Vec<[f64; 6]>) -> Vec<[f64; 6]> {
+    let vol = |b: &[f64; 6]| (b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]);
+    let union = |a: &[f64; 6], b: &[f64; 6]| {
+        [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2]), a[3].max(b[3]), a[4].max(b[4]), a[5].max(b[5])]
+    };
+    while boxes.len() > MAX_BOXES {
+        let mut best = (f64::INFINITY, 0, 1);
+        for i in 0..boxes.len() {
+            for j in i + 1..boxes.len() {
+                let cost = vol(&union(&boxes[i], &boxes[j])) - vol(&boxes[i]) - vol(&boxes[j]);
+                if cost < best.0 {
+                    best = (cost, i, j);
+                }
+            }
+        }
+        let (_, i, j) = best;
+        let merged = union(&boxes[i], &boxes[j]);
+        boxes.swap_remove(j);
+        boxes[i] = merged;
+    }
+    boxes
+}
+
 fn shapes(properties: &[&str], values: BTreeMap<String, Vec<[f64; 6]>>) -> BlockShapes {
+    let values = values.into_iter().map(|(k, v)| (k, cap_boxes(v))).collect();
     BlockShapes { properties: properties.iter().map(|s| s.to_string()).collect(), values, default: None }
 }
 
