@@ -28,7 +28,7 @@ use mod_api::{BiomeSource, Registrar};
 use super::biomes::{biome_ids, quart_biome};
 use super::caves::{cave_biome, CavesType, WILD_CAVES};
 use super::decor::{self, WildDecor, WILD_DECOR};
-use super::density::{floor_top, FloorType, WILD_FLOOR};
+use super::density::{FloorType, LandType, WILD_FLOOR, WILD_LAND, floor_top};
 use super::memo::Memo;
 use super::ores::{self, WildOres, WILD_ORES};
 use super::shapes::{ShapesType, WILD_AIR, WILD_SOLID};
@@ -43,6 +43,7 @@ pub fn register(r: &mut dyn Registrar) {
     let ore_keys = ores::Keys::request(r);
     let decor_keys = decor::Keys::request(r);
     r.register_density_function_type(WILD_FLOOR, FloorType);
+    r.register_density_function_type(WILD_LAND, LandType);
     r.register_density_function_type(WILD_CAVES, CavesType);
     r.register_density_function_type(WILD_SOLID, ShapesType::solid());
     r.register_density_function_type(WILD_AIR, ShapesType::air());

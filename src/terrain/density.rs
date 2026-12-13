@@ -78,3 +78,42 @@ impl DensityFunction for Floor {
         }
     }
 }
+
+/// Registered id of the dry-land density function type.
+pub const WILD_LAND: &str = "goudatry:wild_land";
+
+/// How much a column is dry land, in [-1, 1]: -1 under any water (sea, river or
+/// lake) and in volcano calderas, else the height above sea level over 32 blocks.
+/// The noise settings' `spawn_target` asks for at least 0.2 (dry ground about 7
+/// blocks above the sea), so the game's own spawn search lands on dry land.
+pub fn land(world: &super::World, x: f64, z: f64) -> f32 {
+    let s = world.sample(x, z);
+    if s.ocean() || s.water_depth() > 0.0 || world.geography.volcanoes.at(x, z).is_some() {
+        return -1.0;
+    }
+    ((floor_top(&s) - SEA_LEVEL) as f32 / 32.0).clamp(-1.0, 1.0)
+}
+
+pub struct LandType;
+
+impl DensityFunctionType for LandType {
+    fn decode(&self, _json: &str) -> Result<Arc<dyn DensityFunction>, String> {
+        Ok(Arc::new(Land))
+    }
+}
+
+struct Land;
+
+impl DensityFunction for Land {
+    fn range(&self) -> [f32; 2] {
+        [-1.0, 1.0]
+    }
+
+    fn varies_with_y(&self) -> bool {
+        false
+    }
+
+    fn sample(&self, position: [i32; 3], seed: i64) -> f32 {
+        land(&world(seed), position[0] as f64, position[2] as f64)
+    }
+}

@@ -1,8 +1,10 @@
 //! The world spawn is never in the sea.
 //!
-//! The game picks the Overworld spawn near (0, 0) when it creates the world. About
-//! 60% of the Wild Overworld is ocean, so that is often open water, or even the deep
-//! sea floor. When the server has started, before any player joins, this checks the
+//! The game's own spawn search reads the noise settings' `spawn_target`, which asks
+//! for dry land through the density function `goudatry:wild_land` (`density::land`).
+//! This is the backup for when that search gives up (it looks within a few thousand
+//! blocks) or a spawn ends up wet some other way. When the server has started, before
+//! any player joins, this checks the
 //! spawn column against the terrain model (`World::sample`). If the column has water
 //! over it (sea, river or lake), it moves the world spawn to the nearest dry, fairly
 //! level land, as `/setworldspawn` would.
@@ -14,10 +16,12 @@
 //! and only when the spawn is wet, so a spawn already on land, or one moved by hand
 //! onto land, stays where it is.
 
-use mod_api::{BiomeSearch, ServerHost};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use mod_api::{BiomeSearch, LevelRef, ServerHost};
 
 use super::density::floor_top;
-use super::geography::SEA_LEVEL;
+use super::geography::{MAX_Y, MIN_Y, SEA_LEVEL};
 use super::horizon::world;
 use super::World;
 
@@ -31,23 +35,51 @@ const AROUND: i32 = 12;
 /// Most height difference to those points: no cliff edges or spires.
 const STEEP: i32 = 12;
 
+/// Set while the spawn still needs checking this server run.
+static PENDING: AtomicBool = AtomicBool::new(false);
+
 /// Called once the server has started (`server_started`).
 pub fn on_server_started(host: &mut dyn ServerHost) {
+    PENDING.store(true, Ordering::Relaxed);
+    check(host);
+}
+
+/// Called every server tick: finishes the check if the spawn wasn't chosen yet
+/// when the server started. Nothing to do once it's done.
+pub fn on_server_tick(host: &mut dyn ServerHost) {
+    if PENDING.load(Ordering::Relaxed) {
+        check(host);
+    }
+}
+
+fn check(host: &mut dyn ServerHost) {
     let Some(level) = host.level("minecraft:overworld") else { return };
+    let Some(spawn) = level.respawn_data(&*host) else { return }; // not chosen yet: next tick
+    PENDING.store(false, Ordering::Relaxed);
     let Some(seed) = level.seed(&*host) else { return };
-    let Some(spawn) = level.respawn_data(&*host) else { return };
-    let [x, _, z] = spawn.pos;
-    // Ours? Asks the level's own generator, without loading chunks.
-    let probe = BiomeSearch::new(spawn.pos, 0, 1, 64);
-    if level.find_closest_biome(&*host, "#goudatry:wild", probe).is_none() {
+    if !is_wild(host, level) {
         return;
     }
+    let [x, _, z] = spawn.pos;
     let w = world(seed);
     if wet(&w, x, z) {
         if let Some(pos) = find_land(&w, x, z) {
             level.set_respawn_data(host, pos, spawn.yaw, spawn.pitch);
         }
     }
+}
+
+/// Whether the level is a Wild Overworld: its tall dimension type, or our biomes
+/// at its spawn (asked of the level's generator, without loading chunks).
+pub fn is_wild(host: &mut dyn ServerHost, level: LevelRef) -> bool {
+    if let Some(shape) = level.dimension_shape(&*host) {
+        if shape.min_y == MIN_Y && shape.height == MAX_Y - MIN_Y {
+            return true;
+        }
+    }
+    let pos = level.respawn_data(&*host).map_or([0, 0, 0], |s| s.pos);
+    let probe = BiomeSearch::new(pos, 0, 1, 64);
+    level.find_closest_biome(&*host, "#goudatry:wild", probe).is_some()
 }
 
 /// Whether the column at (x, z) has water over it.

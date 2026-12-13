@@ -54,6 +54,7 @@ PACK = "goudatry-worldgen.zip"
 PACK_DIRS = (
     "data/goudatry/worldgen/noise_settings/", "data/goudatry/worldgen/noise/",
     "data/goudatry/worldgen/material_rule/", "data/goudatry/dimension_type/",
+    "data/goudatry/worldgen/density_function/",
 )
 # 26.3's data pack format.
 PACK_FORMAT = 121

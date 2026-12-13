@@ -84,10 +84,15 @@ impl Hooks for GoudaTry {
 
     fn register_commands(&self, _host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         injury::commands::register(event.commands);
+        terrain::locate::register(event.commands);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
-        if injury::commands::run(host, event) { Flow::Cancel } else { Flow::Continue }
+        if injury::commands::run(host, event) || terrain::locate::run(host, event) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
     }
 
     // ---- damage ----
@@ -170,6 +175,10 @@ impl Hooks for GoudaTry {
     }
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        if matches!(event.phase, ServerTickPhase::ServerTickStart { .. }) {
+            terrain::spawn::on_server_tick(host);
+            terrain::locate::on_server_tick(host);
+        }
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
             combat::server::tick(host);
             ragdoll::server::tick(host);

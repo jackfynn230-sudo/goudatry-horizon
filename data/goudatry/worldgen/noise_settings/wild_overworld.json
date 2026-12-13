@@ -101,6 +101,13 @@
     }
   },
   "material_rule": "goudatry:overworld",
-  "spawn_target": [],
+  "spawn_target": [
+    {
+      "goudatry:wild_land": [
+        0.2,
+        1.0
+      ]
+    }
+  ],
   "debug_functions": []
 }

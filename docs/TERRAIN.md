@@ -21,15 +21,33 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 ## World spawn on land (Dec 13)
 
-Jack asked that the world spawn is never in an ocean. The game picks the spawn near (0, 0) when it creates a world, and about 60% of the Wild Overworld is sea, so it was often open water. `src/terrain/spawn.rs` runs in the `server_started` hook, before any player joins:
+Jack asked that the world spawn is never in an ocean. About 60% of the Wild Overworld is sea.
 
-- It only acts in a world whose Overworld uses our biome source: it asks the level's generator for `#goudatry:wild` at the spawn.
-- If the spawn column has water over it (sea, river or lake) in the terrain model, it searches outward in rings 32 blocks apart, up to 8,192 blocks. It picks the nearest column that is dry, at least 2 blocks above sea level, not in a volcano caldera, and level with four points 12 blocks around it (no sandbars, cliff edges or spires). Then it moves the world spawn there, as `/setworldspawn` does.
-- The search reads only the terrain model, so it loads no chunks and can't disagree with the generator.
-- A spawn already on land, or moved by hand onto land, stays put. A spawn moved by hand into water is moved back to land at the next server start.
-- An existing world whose spawn is in the sea gets moved at its next load.
+**First try (`f11dd1a`, build `native-11cd443-813587e2212c`) didn't work.** Jack's new world "New World (1)" (seed -2652917950584030663) still spawned at (8, 64, 8), where chunk (0, 0) is water from Y -64 to 95. Two causes, the second confirmed:
+- the backup hook (below) moved nothing, and mods have no log, so the failing step is unknown;
+- the game's own spawn search had nothing to go on: the noise settings' `spawn_target` was empty, so it took (0, 0).
 
-Checked with `cargo check` only; not play-tested. Built into GTmod as `native-11cd443-813587e2212c` (main `f11dd1a`).
+**Fix (Dec 13):**
+- **The game's own spawn search now looks for land.** In 26.3 `spawn_target` names density functions by registry id with the range wanted. A new density function type, `goudatry:wild_land` (`density::land`), is -1 under any water and in volcano calderas, else the height above sea level over 32 blocks, clamped to 1. It's registered as `data/goudatry/worldgen/density_function/wild_land.json`, which now ships in the world pack. `spawn_target` is `[{"goudatry:wild_land": [0.2, 1.0]}]`: dry ground about 7 blocks or more above the sea.
+- **Backup, `src/terrain/spawn.rs`:**
+  - When the server starts (and on the following ticks if the spawn isn't chosen yet), it checks the spawn column against the terrain model.
+  - If the column is wet, it searches outward in rings 32 blocks apart, up to 8,192 blocks, for the nearest column that is dry, at least 2 blocks above the sea, outside volcano calderas and level with four points 12 blocks around. Then it moves the world spawn there, as `/setworldspawn` does.
+  - It recognises a Wild Overworld by its dimension's height (Y -1024 to 1536), or else by asking the generator for `#goudatry:wild` at the spawn.
+  - It loads no chunks.
+- A spawn already on land stays put. A spawn moved by hand into water is moved back to land at the next start. An existing world whose spawn is wet gets moved at its next load, but the search change only helps new worlds.
+
+Checked with `cargo check` only; not play-tested.
+
+## `/wildlocate`: biomes tens of thousands of blocks out (Dec 13)
+
+Vanilla's `/locate biome` stops at 6,400 blocks, too short for this world's huge biomes and rare regions. `/wildlocate <biome> [radius]` (op level 2, `src/terrain/locate.rs`) searches the terrain model with the world seed, using the same functions as the biome source, so it loads and generates no chunks:
+
+- `<biome>`: a biome name without its namespace; the chat box completes every one. Ground variants count too: `plains` also finds `plains_cliffs`. A region name alone (`grand_canyon`) finds any of its biomes.
+- `[radius]`: in blocks, 60,000 by default, at most 100,000.
+- It runs on its own thread, one search at a time, and answers in chat with the position, the distance, how long it took and a `/tp` line. A cave biome (lush caves, dripstone caves, deep dark) gets an "under X Z, about Y" answer instead of a `/tp` into rock.
+- Grid spacing: 32 blocks near you, widening with distance to 192 blocks from about 37,000 out. A biome much narrower than the spacing far away can be missed. Cave biomes are checked every 48 blocks down each column.
+
+Checked with `cargo check` only; not play-tested. Search time at 60,000 blocks isn't measured.
 
 ## The full terrain port (Dec 12 on)
 
@@ -402,7 +420,8 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/flora/` | The flora families (trees, ground cover), tree sites and footprints |
 | `src/terrain/blocks/` | The terrain's own blocks |
 | `src/terrain/landforms/` | The regional landforms: one module per region, `Landforms` (the chain and the surface owner) in `mod.rs` |
-| `src/terrain/spawn.rs` | Moves a world spawn that's in water to the nearest dry, level land when the server starts |
+| `src/terrain/spawn.rs` | Backup for the land spawn: moves a wet world spawn to the nearest dry, level land when the server starts |
+| `src/terrain/locate.rs` | `/wildlocate`: seed-based biome search out to 100,000 blocks, on its own thread |
 | `src/terrain/horizon.rs` | Registers the density function types, the biome source `goudatry:wild` (cave biomes underground) and the structure types; one shared `World` per seed |
 | `tools/gen_terrain_data.py` | Writes the biome copies and ground variants, tags, our surface rules and patch noises, the ancient city and biome names from the 26.3 jar; run it again after a game update or a palette change |
 | `data/goudatry/worldgen/world_preset/wild_overworld.json` | Overworld: `minecraft:noise` with our noise settings and biome source; Nether and End stay vanilla |

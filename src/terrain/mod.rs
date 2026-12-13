@@ -23,6 +23,7 @@ mod fmath;
 pub mod geography;
 pub mod horizon;
 pub mod landforms;
+pub mod locate;
 mod memo;
 pub mod noise;
 pub mod ocean;
