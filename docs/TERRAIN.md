@@ -23,7 +23,9 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
 
-### Pass 3: vegetation (Dec 12)
+### Pass 3: vegetation (Dec 12), built into GTmod
+
+Built from main `031974a` as `native-11cd443-9548fd94230a` (410 s).
 
 Every vanilla tree, plant and patch on the land is now ours: 29 families in `src/terrain/flora/`, registered in `FAMILIES` (giants, then trees, then ground cover). Each one's vanilla features leave the biome copies through `BASE_STRIPS` in the generator.
 
