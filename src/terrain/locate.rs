@@ -17,12 +17,19 @@
 //!   192 blocks from about 37,000 out), so a biome much smaller than the spacing far
 //!   away can be missed. Cave biomes (lush caves, dripstone caves, deep dark) are
 //!   searched at depths down the column.
+//!
+//! `/wildlocate city [landmark] [radius]` finds the nearest GoudaTry city instead (or
+//! the nearest with that landmark: `airport`, `zoo`, `casino`, `stadium`, ...), with
+//! the same radius and thread; see `city::locate`. It answers with the centre, the
+//! distance, the city's landmarks and a `/tp` to a street.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
 use mod_api::{Command, CommandArgumentValue, CommandSource, PlayerRef, RunModCommandEvent, ServerHost, Text};
+
+use crate::city::locate::{self as city, Target};
 
 use super::biomes::{biome_ids, quart_biome, DEEP_DARK, DRIPSTONE_CAVES, LUSH_CAVES};
 use super::caves::{cave_biome, CAVE_BOTTOM};
@@ -52,6 +59,10 @@ pub fn register(commands: &mut Vec<Command>) {
         commands.push(Command::op(&format!("{NAME} {n} [radius:integer]"), 2));
     }
     commands.push(Command::op(&format!("{NAME} <biome:word> [radius:integer]"), 2));
+    commands.push(Command::op(&format!("{NAME} city [radius:integer]"), 2));
+    for (n, _) in city::TARGETS {
+        commands.push(Command::op(&format!("{NAME} city {n} [radius:integer]"), 2));
+    }
 }
 
 /// Runs `/wildlocate`; false for any other command.
@@ -92,6 +103,11 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
         return true;
     }
     let Some(pos) = player.entity().position(&*host) else { return true };
+    if name == "city" {
+        let what = event.command.literals.get(2).cloned();
+        run_city(host, player, seed, pos, radius, what);
+        return true;
+    }
 
     let short = name.trim_start_matches("goudatry:").trim_start_matches("minecraft:").to_lowercase();
     let ids = biome_ids();
@@ -147,6 +163,58 @@ pub fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
         BUSY.store(false, Ordering::Release);
     });
     true
+}
+
+/// `/wildlocate city [landmark]`: the search runs on its own thread, like a biome's.
+fn run_city(host: &mut dyn ServerHost, player: PlayerRef, seed: i64, pos: [f64; 3], radius: i32, what: Option<String>) {
+    let say = |host: &mut dyn ServerHost, s: String| {
+        let _ = host.commands().feedback(Text::literal(&s));
+    };
+    let (label, target) = match what.as_deref() {
+        None => ("city", Target::City),
+        Some(w) => match city::TARGETS.iter().find(|(n, _)| *n == w) {
+            Some(&(n, t)) => (n, t),
+            None => {
+                say(host, format!("No city landmark is called {w}."));
+                return;
+            }
+        },
+    };
+    if BUSY.swap(true, Ordering::AcqRel) {
+        say(host, "A search is already running; try again when it answers.".into());
+        return;
+    }
+    say(host, format!("Searching up to {radius} blocks for the nearest {label}. The answer comes in chat."));
+    let (x0, z0) = (pos[0].floor() as i32, pos[2].floor() as i32);
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        let w = world(seed);
+        let found = city::search(&w, x0, z0, radius, target);
+        let secs = started.elapsed().as_secs_f64();
+        let line = match found {
+            Ok(f) => {
+                let [x, y, z] = f.spot;
+                let (cx, cz) = f.centre;
+                let has = if f.has.is_empty() { String::new() } else { format!(" It has: {}.", f.has.join(", ")) };
+                if target == Target::City {
+                    let d = (((cx - x0) as f64).powi(2) + ((cz - z0) as f64).powi(2)).sqrt();
+                    format!("Nearest GoudaTry city: centre {cx} {cz}, {d:.0} blocks away.{has} (Searched in {secs:.1} s.) /tp @s {x} {y} {z}")
+                } else {
+                    let d = (((x - x0) as f64).powi(2) + ((z - z0) as f64).powi(2)).sqrt();
+                    format!("Nearest {label}: {x} {y} {z}, {d:.0} blocks away, in the city centred at {cx} {cz} (searched in {secs:.1} s). /tp @s {x} {y} {z}")
+                }
+            }
+            Err(n) if n >= city::MAX_PLANS => {
+                format!("None of the {n} nearest cities has a {label} (searched in {secs:.1} s). Try again from farther away.")
+            }
+            Err(0) => format!("No GoudaTry city within {radius} blocks (searched in {secs:.1} s)."),
+            Err(n) => format!("None of the {n} cities within {radius} blocks has a {label} (searched in {secs:.1} s)."),
+        };
+        if let Ok(mut done) = DONE.lock() {
+            done.push((player, line));
+        }
+        BUSY.store(false, Ordering::Release);
+    });
 }
 
 /// Called every server tick: tells finished searches to their players.

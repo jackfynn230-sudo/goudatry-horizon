@@ -10,7 +10,7 @@ use crate::city::types::{cheb, CityId, MAX_REACH, REGION};
 use crate::terrain::volcanic::Volcanoes;
 
 /// Lowest a centre sits in its cell (4,096 − 512) and the jitter span.
-const CENTRE_LO: i32 = REGION / 2 - 512;
+pub(crate) const CENTRE_LO: i32 = REGION / 2 - 512;
 const CENTRE_HI: i32 = REGION / 2 + 512;
 
 /// `mix64(2 * 0x6A09E667F3BCC909)`, the placement salt.

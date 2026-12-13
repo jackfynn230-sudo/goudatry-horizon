@@ -135,6 +135,8 @@ Vanilla's `/locate biome` stops at 6,400 blocks, too short for this world's huge
 
 Checked with `cargo check` only; not play-tested. Search time at 60,000 blocks isn't measured.
 
+**Cities (Dec 13).** `/wildlocate city [radius]` finds the nearest GoudaTry city, and `/wildlocate city <landmark> [radius]` the nearest city with that landmark: `airport`, `airport_bridge`, `casino`, `depot`, `doofenshmirtz`, `empire_state`, `hospital`, `launch_complex`, `opera`, `port`, `space_needle`, `stadium`, `stark_tower`, `star_labs`, `suspension_bridge` or `zoo` (the chat box completes them). Same radius, thread and op level as a biome search. The code is `src/city/locate.rs`; see `docs/CITIES.md`. The answer gives the city centre, the distance, the city's landmarks and a `/tp` to a street: a crossing near the centre, or just in front of the landmark.
+
 ## The full terrain port (Dec 12 on)
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
@@ -507,7 +509,7 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/blocks/` | The terrain's own blocks |
 | `src/terrain/landforms/` | The regional landforms: one module per region, `Landforms` (the chain and the surface owner) in `mod.rs` |
 | `src/terrain/spawn.rs` | Backup for the land spawn: moves a wet world spawn to the nearest dry, level land when the server starts |
-| `src/terrain/locate.rs` | `/wildlocate`: seed-based biome search out to 100,000 blocks, on its own thread |
+| `src/terrain/locate.rs` | `/wildlocate`: seed-based biome and city search out to 100,000 blocks, on its own thread (cities: `src/city/locate.rs`) |
 | `src/terrain/horizon.rs` | Registers the density function types, the biome source `goudatry:wild` (cave biomes underground) and the structure types; one shared `World` per seed |
 | `tools/gen_terrain_data.py` | Writes the biome copies and ground variants, tags, our surface rules and patch noises, the ancient city and biome names from the 26.3 jar; run it again after a game update or a palette change |
 | `data/goudatry/worldgen/world_preset/wild_overworld.json` | Overworld: `minecraft:noise` with our noise settings and biome source; Nether and End stay vanilla |

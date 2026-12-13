@@ -2,7 +2,7 @@
 
 A rebuild of the Java mod's metropolitan cities, not a 1:1 port. It keeps the creative design: rare, huge cities, a road-first layout, districts, fully explorable furnished buildings and the landmarks. It drops Java's legacy layouts (v1/v2), feature profiles, LOD preview code, persisted-region bookkeeping and test districts, and fixes the bugs Java had (see "Fixed from Java" below). Everything is server-side worldgen, pure in the seed and position, and chunk-order independent.
 
-Code: `src/city/`. Custom blocks: `src/terrain/blocks/city.rs`. Data: `data/goudatry/worldgen/structure/metropolis.json`, `structure_set/metropolis.json`, `tags/worldgen/biome/has_structure/metropolis.json`. Status (Dec 13): integrated and built from main `640fe9d` as GTmod `native-11cd443-c8a74d075a42`; not yet play-tested. It needs a new world. To find a city, fly far: cities are rare (one per 8,192-block cell at most); there is no `/locate` helper for them yet.
+Code: `src/city/`. Custom blocks: `src/terrain/blocks/city.rs`. Data: `data/goudatry/worldgen/structure/metropolis.json`, `structure_set/metropolis.json`, `tags/worldgen/biome/has_structure/metropolis.json`. Status (Dec 13): integrated and built from main `640fe9d` as GTmod `native-11cd443-c8a74d075a42`; not yet play-tested. It needs a new world. Cities are rare (one per 8,192-block cell at most, about one per 24.6k x 24.6k blocks) and vanilla `/locate structure` only reaches about 1,600 blocks. Use `/wildlocate city [radius]` or `/wildlocate city <landmark> [radius]` instead (see "Finding a city" below).
 
 ## What a city is
 
@@ -44,10 +44,20 @@ The city reshapes the land at density level, through `city::grade` in `terrain::
   - `managed` covers the columns whose surface the city writes. Wild decor keeps off them. Since Dec 13 this includes the hospital lot.
   - `touches_chunk` decides which chunks get a metropolis piece. Since Dec 13 this includes the hospital lot.
 
+## Finding a city
+
+`/wildlocate city [radius]` (op level 2; `src/city/locate.rs`, wired into `src/terrain/locate.rs`) finds the nearest city from the seed alone, out to 100,000 blocks (60,000 by default). It loads no chunks.
+- It walks the region cells in rings out from the player. A cell has a city exactly when `plan::accept` passes, which is the test `plan::build` makes, so the answer can't disagree with worldgen. The walk stops once no unseen cell can hold a nearer centre.
+- It answers with the centre, the distance, the city's landmarks and a `/tp` to the signalised crossing nearest the centre, at street height (`grades::grade`; one more block on a half-slab grade).
+- `/wildlocate city <landmark>` finds the nearest city that has the landmark, and sends you to the landmark's front, three blocks out, or to the terminal curb for `airport`. It builds the nearest cities' plans in order, at most 8, and they stay cached for worldgen. Landmark names: `airport`, `airport_bridge`, `casino`, `depot`, `doofenshmirtz`, `empire_state`, `hospital` (outside the door of the regional hospital), `launch_complex`, `opera`, `port` (the coast frame's origin), `space_needle`, `stadium`, `stark_tower`, `star_labs`, `suspension_bridge` and `zoo`.
+
+Checked with `cargo check` only; not play-tested.
+
 ## Module map
 
 | Path | What |
 |---|---|
+| `locate.rs` | The `/wildlocate city` search: ring walk over `plan::accept`, standing spots per landmark |
 | `mod.rs` | `Cities` (per world: candidate lookup, plan cache, hospital fallback); the terrain hooks `grade`, `reshape`, `suppresses_decor`; `register` (block entities, then the structure type) |
 | `types.rs` | Shared types: `CityPlan` and its accessors, `ColumnCtx`, `ChunkCtx`, `BlockSink`, `ColumnWriter`/`OverlayWriter`, lots, landmarks, stations, sites |
 | `plan/` | The plan core: `placement`, `survey`, `roads`, `grades` (street grades plus the reshape `resolve`/`floor`/`grade`/`column_grade`), `transit_grades`, `zones`, `lots`, `reservations`, `hooks` (masks plus the gameplay query API) |

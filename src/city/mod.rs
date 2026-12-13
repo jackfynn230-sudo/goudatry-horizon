@@ -25,6 +25,7 @@ pub mod blocks;
 pub mod chunk;
 pub mod hash;
 pub mod landmarks;
+pub mod locate;
 pub mod plan;
 pub mod registry;
 pub mod sites;

@@ -70,19 +70,27 @@ pub struct PlanData {
     pub y_max: i32,
 }
 
-/// Candidate test, survey, suitability, then the full plan (spec §1-3, §4.1-4.2).
-pub fn build(world: &World, id: CityId) -> Option<CityPlan> {
-    let seed = world.cities.seed;
-    let site = placement::site(seed, id)?;
+/// The candidate test (spec §1.2-1.3): cell `id` holds a city when it is a placement
+/// candidate, its centre is off every volcanic cone and its survey passes. Cheap (a few
+/// hashes and 9 natural samples); [`build`] and `/wildlocate city` both decide by it.
+pub fn accept(world: &World, id: CityId) -> Option<(placement::Site, survey::Survey)> {
+    let site = placement::site(world.cities.seed, id)?;
     let (cx, cz) = (site.centre_x, site.centre_z);
-    let volcanoes = world.geography.volcanoes;
-
     // §1.3.1: no city on a volcanic cone (the cone's outline with an 8% margin).
-    if placement::volcanic(&volcanoes, cx, cz, 0.0) {
+    if placement::volcanic(&world.geography.volcanoes, cx, cz, 0.0) {
         return None;
     }
     // §1.3.2: the terrain survey.
     let survey = survey::survey(world, cx, cz)?;
+    Some((site, survey))
+}
+
+/// Candidate test, survey, suitability, then the full plan (spec §1-3, §4.1-4.2).
+pub fn build(world: &World, id: CityId) -> Option<CityPlan> {
+    let seed = world.cities.seed;
+    let (site, survey) = accept(world, id)?;
+    let (cx, cz) = (site.centre_x, site.centre_z);
+    let volcanoes = world.geography.volcanoes;
 
     let mut plan = CityPlan::empty(id, seed, site.layout_seed, cx, cz, survey.centre_y);
     plan.world_seed = world.cities.world_seed;
