@@ -22,7 +22,7 @@ This pass moves the land shape onto Horizon's density-function system:
 - The sea level the game uses for spawning, rain and maps is now 96, matching our sea; the first slice's generator was given vanilla's 63.
 - The dimension type was rebuilt from 26.3's own Overworld file, with only the height and cloud height changed.
 
-Checked with `cargo check` only (no warnings in terrain code) against SDK `11cd443`. **Not launched or play-tested yet.**
+Checked with `cargo check` only (no warnings in terrain code) against SDK `11cd443`. Built into GTmod on Dec 12 as `native-11cd443-ce48bf8dd7ec` (from main `f857c3b`, installed with `tools/install_gtmod.py`). Not released to Jace. **Not launched or play-tested yet.**
 
 ### Known limits
 
