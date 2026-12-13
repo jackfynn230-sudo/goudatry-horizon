@@ -306,6 +306,147 @@ WARM_FLOOR = ground("sand", "sand", deep="sandstone", ceiling="sandstone")
 FROZEN_FLOOR = ground("gravel", "gravel", mix=[(m(0.3), "sand")])
 
 
+# Regional landforms (`src/terrain/landforms`): each region's biomes are
+# goudatry:<region>_<material>, in the order of the Rust `Region::ALL` and each
+# module's `MATERIALS`. A material's recipe is the Java `EpicChunkGenerator.terrainBlock`
+# branch: `top` on the surface block, `layers` [(depth below it, block)], then `below`
+# (a block, or "rock" for the region's banded rock) down to `to_depth` under the surface.
+# `rock` is (period, [(from, block)], lowest y, highest y): Java's rock(y) on
+# floorMod(y, period), each band running from its `from` to the next one's.
+
+
+def recipe(top, layers=(), below=None, to_depth=0):
+    return {"top": top, "layers": list(layers), "below": below, "to_depth": to_depth}
+
+
+REGIONS = {
+    "grand_canyon": {
+        "title": "Grand Canyon", "base": "badlands",
+        "rock": (104, [(0, "white_terracotta"), (7, "orange_terracotta"), (30, "sandstone"),
+                       (35, "terracotta"), (62, "red_terracotta"), (80, "red_sandstone")], -120, 1000),
+        "materials": {
+            "strata": recipe("red_sand", [(1, "red_sand")], "rock", 512),
+            "river": recipe("gravel", [(1, "gravel")], "rock", 512),
+        },
+    },
+    "primeval_basin": {
+        "title": "Primeval Basin", "base": "jungle",
+        "materials": {
+            "moss": recipe("moss_block", [(1, "dirt"), (2, "dirt"), (3, "dirt"), (4, "dirt")]),
+            "litter": recipe("coarse_dirt", [(1, "dirt"), (2, "dirt"), (3, "dirt"), (4, "dirt")]),
+        },
+    },
+    "stone_spires": {
+        "title": "Stone Spires", "base": "meadow",
+        "rock": (96, [(0, "calcite"), (5, "andesite"), (29, "tuff"), (40, "stone")], -200, 1400),
+        "materials": {
+            "rock": recipe("rock", [], "rock", 512),
+            "soil": recipe("grass_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "rock", 512),
+            "scree": recipe("gravel", [(1, "gravel"), (2, "gravel")], "rock", 512),
+        },
+    },
+    "thermal_terraces": {
+        "title": "Thermal Terraces", "base": "savanna",
+        "materials": {
+            "calcite": recipe("calcite", [], "calcite", 32),
+            "ochre": recipe("orange_terracotta", [], "calcite", 32),
+            "yellow": recipe("yellow_terracotta", [], "calcite", 32),
+            "pale": recipe("white_terracotta", [], "calcite", 32),
+        },
+    },
+    "fungal_chasm": {
+        "title": "Fungal Chasm", "base": "mushroom_fields",
+        "rock": (57, [(0, "calcite"), (5, "deepslate"), (19, "tuff")], -400, 1200),
+        "materials": {
+            "moss": recipe("moss_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "rock", 512),
+            "mycelium": recipe("mycelium", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "rock", 512),
+            "rock": recipe("rock", [], "rock", 512),
+        },
+    },
+    "storm_coast": {
+        "title": "Storm Coast", "base": "stony_shore",
+        "materials": {
+            "basalt": recipe("basalt", [], "basalt", 32),
+            "beach": recipe("gravel", [], "basalt", 32),
+            "pool": recipe("blackstone", [], "basalt", 32),
+        },
+    },
+    "dune_sea": {
+        "title": "Dune Sea", "base": "desert",
+        "materials": {
+            "sand": recipe("sand", [(1, "sand"), (2, "sand"), (3, "sand")], "sandstone", 128),
+            "salt": recipe("calcite", [(d, "calcite") for d in range(1, 6)], "sandstone", 128),
+            "rib": recipe("red_sandstone", [(d, "red_sandstone") for d in range(1, 13)], "sandstone", 128),
+            "oasis": recipe("grass_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "sandstone", 128),
+            "bed": recipe("sand", [(1, "sand"), (2, "sand"), (3, "sand")], "sandstone", 128),
+        },
+    },
+    "shattered_highlands": {
+        "title": "Shattered Highlands", "base": "windswept_hills",
+        "rock": (88, [(0, "calcite"), (5, "andesite"), (25, "tuff"), (38, "stone")], -200, 1400),
+        "materials": {
+            "rock": recipe("rock", [], "rock", 512),
+            "soil": recipe("grass_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "rock", 512),
+            "scree": recipe("gravel", [(1, "gravel"), (2, "gravel")], "rock", 512),
+        },
+    },
+    "karst_cenotes": {
+        "title": "Karst Cenotes", "base": "sparse_jungle",
+        "rock": (109, [(0, "stone"), (8, "diorite"), (25, "calcite")], -200, 1200),
+        "materials": {
+            "rock": recipe("rock", [], "rock", 256),
+            "moss": recipe("moss_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "rock", 256),
+            "silt": recipe("clay", [(1, "clay"), (2, "clay"), (3, "clay")], "rock", 256),
+        },
+    },
+}
+
+
+# Starfall's own blocks (Java goudatry:starfall_regolith, starfall_glass, silver_star_moss)
+# don't exist yet; vanilla stand-ins until mod blocks do.
+REGIONS["starfall_basin"] = {
+    "title": "Starfall Basin", "base": "pale_garden",
+    "materials": {
+        "regolith": recipe("tuff", [], "tuff", 12),
+        "glass": recipe("obsidian", [(1, "obsidian"), (2, "obsidian"), (3, "obsidian")], "tuff", 12),
+        "moss": recipe("pale_moss_block", [(1, "pale_moss_block"), (2, "pale_moss_block"), (3, "pale_moss_block")], "tuff", 12),
+    },
+}
+
+
+def region_biomes():
+    return [f"{r}_{m}" for r, spec in REGIONS.items() for m in spec["materials"]]
+
+
+def depth(n):
+    """The block `n` under the surface (0: the surface block itself), counting down from air."""
+    return {"type": "minecraft:stone_depth", "surface_type": "floor", "offset": n,
+            "add_surface_depth": False, "secondary_depth_range": 0}
+
+
+def rock_rule(rock):
+    period, bands, low, high = rock
+    rules = []
+    for k in range(high // period, low // period - 1, -1):
+        for start, name in reversed(bands):
+            y = k * period + start
+            if low <= y <= high:
+                rules.append(when(above(y), block(name)))
+    return seq(*rules)
+
+
+def region_ground(spec, r):
+    # A "rock" top is the banded rock itself, from the surface block down.
+    near = [] if r["top"] == "rock" else [when(depth(0), block(r["top"]))]
+    near += [when(depth(d), block(b)) for d, b in r["layers"]]
+    rules = [when({"type": "minecraft:above_preliminary_surface"}, seq(*near))] if near else []
+    if r["below"] == "rock":
+        rules.append(when(depth(r["to_depth"]), "goudatry:overworld/regions/" + spec["_name"] + "_rock"))
+    elif r["below"]:
+        rules.append(when(depth(r["to_depth"]), block(r["below"])))
+    return seq(*rules)
+
+
 def surface_rules():
     """Write our noises and the `goudatry:overworld` rule tree; answer how many files."""
     for name, params in NOISES.items():
@@ -338,10 +479,20 @@ def surface_rules():
         branches.append(when(g(b), put(f"ground/{b}", SOILS[b])))
     files["ground"] = seq(*branches)
 
+    regions = []
+    for name, spec in REGIONS.items():
+        spec["_name"] = name
+        if "rock" in spec:
+            files[f"regions/{name}_rock"] = rock_rule(spec["rock"])
+        for mat, r in spec["materials"].items():
+            regions.append(when(g(f"{name}_{mat}"), put(f"regions/{name}_{mat}", region_ground(spec, r))))
+    files["regions"] = seq(*regions)
+
     files[""] = seq(
         "minecraft:bedrock_floor",
         "goudatry:overworld/copper_ore_vein",
         "goudatry:overworld/iron_ore_vein",
+        when(g(*region_biomes()), "goudatry:overworld/regions"),
         when({"type": "minecraft:above_preliminary_surface"}, "goudatry:overworld/ground"),
         "goudatry:overworld/underground",
     )
@@ -375,8 +526,14 @@ def main():
         if b in LAND:
             for g in GROUNDS:
                 dump(f"data/goudatry/worldgen/biome/{b}_{g}.json", biome)
+    for name, spec in REGIONS.items():
+        biome = load(f"{data}worldgen/biome/{spec['base']}.json")
+        biome["features"] = [[f for f in step if f.removeprefix("minecraft:") not in ORES]
+                             for step in biome["features"]]
+        for mat in spec["materials"]:
+            dump(f"data/goudatry/worldgen/biome/{name}_{mat}.json", biome)
     print(f"{len(BIOMES)} biomes copied with {len(LAND) * len(GROUNDS)} ground variants, "
-          f"{removed} ore features left out")
+          f"{len(region_biomes())} region biomes, {removed} ore features left out")
 
     # Vanilla biome tags that name an original directly gain our copy.
     prefix = f"{data}tags/worldgen/biome/"
@@ -393,6 +550,12 @@ def main():
                 surface_structure = rel.startswith("has_structure/") and rel not in STEEP_STRUCTURES
                 add += [f"goudatry:{b}_{g}" for g in GROUNDS
                         if not (surface_structure and g in ("cliffs", "scree"))]
+        for name, spec in REGIONS.items():
+            if f"minecraft:{spec['base']}" not in values:
+                continue
+            if rel.startswith("has_structure/") and rel not in STEEP_STRUCTURES:
+                continue
+            add += [f"goudatry:{name}_{m}" for m in spec["materials"]]
         target = f"data/minecraft/tags/worldgen/biome/{rel}.json"
         if add:
             dump(target, {"replace": False, "values": add})
@@ -401,7 +564,8 @@ def main():
             os.remove(os.path.join(ROOT, target))
     print(f"{tags} vanilla biome tags extended")
 
-    ours = [f"goudatry:{b}" for b in BIOMES] + [f"goudatry:{b}_{g}" for g in GROUNDS for b in LAND]
+    ours = ([f"goudatry:{b}" for b in BIOMES] + [f"goudatry:{b}_{g}" for g in GROUNDS for b in LAND]
+            + [f"goudatry:{b}" for b in region_biomes()])
     dump("data/goudatry/tags/worldgen/biome/wild.json", {"values": ours})
     dump("data/goudatry/tags/worldgen/biome/has_structure/wild_water.json",
          {"values": ["goudatry:river", "goudatry:frozen_river", "goudatry:deep_ocean", "goudatry:deep_frozen_ocean"]})
@@ -467,6 +631,9 @@ def main():
         if b in LAND:
             for g, name in GROUNDS.items():
                 lang[f"biome.goudatry.{b}_{g}"] = f"{vanilla_lang[f'biome.minecraft.{b}']} {name}"
+    for name, spec in REGIONS.items():
+        for mat in spec["materials"]:
+            lang[f"biome.goudatry.{name}_{mat}"] = spec["title"]
     dump("assets/goudatry/lang/en_us.json", lang)
 
 

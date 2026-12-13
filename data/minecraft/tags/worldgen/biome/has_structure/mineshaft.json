@@ -28,6 +28,21 @@
     "goudatry:swamp_banks",
     "goudatry:swamp_riverside",
     "goudatry:lush_caves",
-    "goudatry:dripstone_caves"
+    "goudatry:dripstone_caves",
+    "goudatry:thermal_terraces_calcite",
+    "goudatry:thermal_terraces_ochre",
+    "goudatry:thermal_terraces_yellow",
+    "goudatry:thermal_terraces_pale",
+    "goudatry:fungal_chasm_moss",
+    "goudatry:fungal_chasm_mycelium",
+    "goudatry:fungal_chasm_rock",
+    "goudatry:storm_coast_basalt",
+    "goudatry:storm_coast_beach",
+    "goudatry:storm_coast_pool",
+    "goudatry:dune_sea_sand",
+    "goudatry:dune_sea_salt",
+    "goudatry:dune_sea_rib",
+    "goudatry:dune_sea_oasis",
+    "goudatry:dune_sea_bed"
   ]
 }

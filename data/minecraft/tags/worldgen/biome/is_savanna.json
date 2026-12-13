@@ -5,6 +5,10 @@
     "goudatry:savanna_cliffs",
     "goudatry:savanna_scree",
     "goudatry:savanna_banks",
-    "goudatry:savanna_riverside"
+    "goudatry:savanna_riverside",
+    "goudatry:thermal_terraces_calcite",
+    "goudatry:thermal_terraces_ochre",
+    "goudatry:thermal_terraces_yellow",
+    "goudatry:thermal_terraces_pale"
   ]
 }

@@ -15,6 +15,9 @@
     "goudatry:jagged_peaks_cliffs",
     "goudatry:jagged_peaks_scree",
     "goudatry:jagged_peaks_banks",
-    "goudatry:jagged_peaks_riverside"
+    "goudatry:jagged_peaks_riverside",
+    "goudatry:stone_spires_rock",
+    "goudatry:stone_spires_soil",
+    "goudatry:stone_spires_scree"
   ]
 }

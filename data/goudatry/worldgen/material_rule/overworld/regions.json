@@ -1,0 +1,315 @@
+{
+  "type": "minecraft:sequence",
+  "sequence": [
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:grand_canyon_strata"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/grand_canyon_strata"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:grand_canyon_river"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/grand_canyon_river"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:primeval_basin_moss"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/primeval_basin_moss"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:primeval_basin_litter"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/primeval_basin_litter"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:stone_spires_rock"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/stone_spires_rock"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:stone_spires_soil"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/stone_spires_soil"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:stone_spires_scree"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/stone_spires_scree"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thermal_terraces_calcite"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thermal_terraces_calcite"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thermal_terraces_ochre"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thermal_terraces_ochre"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thermal_terraces_yellow"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thermal_terraces_yellow"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thermal_terraces_pale"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thermal_terraces_pale"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:fungal_chasm_moss"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/fungal_chasm_moss"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:fungal_chasm_mycelium"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/fungal_chasm_mycelium"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:fungal_chasm_rock"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/fungal_chasm_rock"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:storm_coast_basalt"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/storm_coast_basalt"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:storm_coast_beach"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/storm_coast_beach"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:storm_coast_pool"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/storm_coast_pool"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:dune_sea_sand"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/dune_sea_sand"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:dune_sea_salt"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/dune_sea_salt"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:dune_sea_rib"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/dune_sea_rib"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:dune_sea_oasis"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/dune_sea_oasis"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:dune_sea_bed"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/dune_sea_bed"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:shattered_highlands_rock"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/shattered_highlands_rock"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:shattered_highlands_soil"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/shattered_highlands_soil"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:shattered_highlands_scree"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/shattered_highlands_scree"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:karst_cenotes_rock"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/karst_cenotes_rock"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:karst_cenotes_moss"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/karst_cenotes_moss"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:karst_cenotes_silt"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/karst_cenotes_silt"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:starfall_basin_regolith"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/starfall_basin_regolith"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:starfall_basin_glass"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/starfall_basin_glass"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:starfall_basin_moss"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/starfall_basin_moss"
+    }
+  ]
+}

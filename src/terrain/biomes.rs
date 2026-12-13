@@ -10,6 +10,12 @@
 //! (`goudatry:overworld/ground`, written by `tools/gen_terrain_data.py`) give each
 //! class its own ground. Far terrain runs the same rules, so it shows them too.
 //!
+//! **Regional landforms.** Where a region of `landforms` owns the surface, the
+//! quart takes that region's biome for its material, `goudatry:<region>_<material>`
+//! (`grand_canyon_strata`, `dune_sea_oasis`, ...): the same channel, so the data
+//! pack's surface rules can lay each region's own ground. They follow the ground
+//! variants in index order.
+//!
 //! Every biome here is GoudaTry's own copy of a vanilla one
 //! (`tools/gen_terrain_data.py`), so the mod can change them without touching other
 //! world types: the copies leave out vanilla's ores (`ores` places its own), and the
@@ -18,6 +24,7 @@
 //! can't place: the `goudatry:wild_water` structure starts only there.
 
 use super::density::floor_top;
+use super::landforms::{Material, Region};
 use super::geography::SEA_LEVEL;
 use super::{Sample, World};
 
@@ -84,7 +91,24 @@ pub fn biome_ids() -> Vec<String> {
             ids.push(format!("{}_{g}", BIOMES[b as usize]));
         }
     }
+    for r in Region::ALL {
+        for m in r.materials() {
+            ids.push(format!("goudatry:{}_{m}", r.name()));
+        }
+    }
     ids
+}
+
+/// The index of a region's biome for one of its materials.
+pub fn region_biome(m: Material) -> u16 {
+    let mut i = BIOMES.len() + GROUNDS.len() * LAND.len();
+    for r in Region::ALL {
+        if r == m.region {
+            return (i + m.index as usize) as u16;
+        }
+        i += r.materials().len();
+    }
+    unreachable!("every region is in Region::ALL")
 }
 
 /// The index of `base`'s variant for ground class `g` (`base` itself when it has none).
@@ -157,10 +181,14 @@ pub fn quart_biome(world: &World, qx: i32, qz: i32) -> u16 {
             return b;
         }
     }
+    let s = world.sample(cx, cz);
+    if let Some(m) = world.landforms.material(&s, cx, cz) {
+        return region_biome(m);
+    }
     if !LAND.contains(&centre) {
         return centre;
     }
-    match ground(world, &world.sample(cx, cz), cx, cz) {
+    match ground(world, &s, cx, cz) {
         Some(g) => variant(centre, g),
         None => centre,
     }

@@ -19,6 +19,43 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 **Pack-only installs.** A change only to the pack's files (surface rules, our noises, noise settings, dimension type: what `tools/gen_terrain_data.py` writes there) needs no `native-build`: `python tools/install_gtmod.py --worldgen-only` puts the new pack in `new-world-datapacks` and every Wild Overworld world in a few seconds, and the build Jack is testing (injuries, combat) stays as it is. It refuses if the commit changes anything else in the mod against the installed `goudatry.hmod` (Rust code, biomes, tags, assets): the pack calls our density functions and reads our biomes, so those need the full install and build. Worldgen only changes in chunks not generated yet: look at new ground, or make a new world. The installed `.hmod` then keeps old copies of the pack's files, which Horizon doesn't read; the next full install refreshes them.
 
+## Status: regional landforms pass (Dec 12), built into GTmod, awaiting play-test
+
+The first ten of the Java Wild Overworld's regional reshapers (`EpicWorldgenContract`'s column chain), ported to `src/terrain/landforms/`. Each region has its own seeded grid of possible sites. It claims a site only where the plain geography suits it, and reshapes the land after rivers and lakes, in the Java order:
+
+| Region | Module | What it is |
+|---|---|---|
+| Grand Canyon | `canyon.rs` | A 7 by 4.6 km gorge province on a 12,288-block grid: meandering trunk river, four tributaries, stepped walls up to about 285 blocks, flat-capped buttes; banded terracotta and sandstone walls |
+| Primeval Basin | `basins.rs` | Warm, wet fern basins sunk into the land; moss and litter floors |
+| Stone Spires | `spires.rs` | Fields of tall rock towers; calcite, andesite, tuff and stone bands |
+| Thermal Terraces | `thermal.rs` | Stepped calcite terraces with pools, ochre, yellow and pale crusts. Also holds `RegionLayout`, the Java `EpicNewRegionLayout`, which places the next four |
+| Storm Coast | `storm_coast.rs` | Basalt coasts with gravel beaches and rock pools |
+| Fungal Chasm | `fungal.rs` | Deep chasms with moss and mycelium rims; calcite, deepslate and tuff bands |
+| Dune Sea | `dunes.rs` | Dune fields with red sandstone ribs, salt flats and oases |
+| Shattered Highlands | `shattered.rs` | Broken highland gorges; banded rock, soil and scree |
+| Karst Cenotes | `karst.rs` | Limestone karst with collapse bowls up to 164 deep and open pools |
+| Starfall Basin | `starfall.rs` | Impact craters with regolith, glass and moss |
+
+**Surfaces.** `Landforms::material` picks a region and one of its materials for a reshaped column. The biome source turns that into the region's biome for it, `goudatry:<region>_<material>` (31 biomes, e.g. `grand_canyon_strata`, `dune_sea_oasis`). The data pack's `overworld/regions` rules lay each one's Java blocks (`EpicChunkGenerator.terrainBlock`): the top block and layers near the surface, then a fill or the region's banded rock (`floorMod(y, period)`) down to 12-512 blocks under the surface, so canyon and spire walls show their bands. The recipes are `REGIONS` in `tools/gen_terrain_data.py`, and their names must match each module's `MATERIALS`. Each region biome copies a vanilla biome for colours, mobs and trees (canyon: badlands; basin: jungle; spires: meadow; terraces: savanna; storm coast: stony shore; chasm: mushroom fields; dunes: desert; highlands: windswept hills; karst: sparse jungle; starfall: pale garden) and joins its tags, minus surface-structure tags, like the cliffs.
+
+**Find them:** `/locate biome goudatry:grand_canyon_strata` (or any region's biome) should work, since the biome source picks them.
+
+**Left out, for later passes:**
+- Each region's decoration: cacti, palms, tree ferns, giant mushrooms, spires' oaks, karst azalea groves and cliff spruces.
+- The true 3-D parts: Shattered Highlands' rock bridges and caverns, fungal grottos, Starfall's glass halo and amethyst star.
+- Starfall's runtime effects (low gravity, floating fragments).
+- The sky island and volcanic region reservations.
+- The second-generation regions (Cosmic, Frontier, Moonwake, Thunderroot, Hollowmoon, Ember Orchard, Mirrorglass, ocean passages).
+
+Starfall's own blocks don't exist yet: tuff stands in for regolith, obsidian for impact glass, pale moss for silver star moss.
+
+**Approximations:**
+- Site checks read the plain geography, not the river-carved land, so a site only avoids sea, not rivers.
+- Climate gates use our `Climate` fields with the Java thresholds.
+- Each region builds its own copy of the regions it keeps clear of, so their site lookups run more than once. That costs time only on the first lookup of each site.
+
+Checked with `cargo check` only (no warnings in terrain code); the generated data was checked: every rule reference resolves, every block exists, and every region biome has its file. BUILD_PENDING
+
 ## Status: ground materials pass (Dec 12), built into GTmod, awaiting play-test
 
 GoudaTry's own ground, as surface rules, so far terrain shows it too. Vanilla's surface rules can read a block's biome, height, depth under the ground, the water over it, local steepness and named noises, but none of our column data, and Horizon's SDK has no mod rule types. So the column data rides on the biome:
@@ -118,6 +155,7 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/caves.rs` | The density function type `goudatry:wild_caves` (caverns, tunnels, crawlways) and the 3-D cave biomes |
 | `src/terrain/ores.rs` | The structure type `goudatry:wild_ores`: ore veins by depth below the ground |
 | `src/terrain/water.rs` | The structure type `goudatry:wild_water`: river and lake water and beds, deep-sea water below Y -54 |
+| `src/terrain/landforms/` | The regional landforms: one module per region, `Landforms` (the chain and the surface owner) in `mod.rs` |
 | `src/terrain/horizon.rs` | Registers the density function types, the biome source `goudatry:wild` (cave biomes underground) and the structure types; one shared `World` per seed |
 | `tools/gen_terrain_data.py` | Writes the biome copies and ground variants, tags, our surface rules and patch noises, the ancient city and biome names from the 26.3 jar; run it again after a game update or a palette change |
 | `data/goudatry/worldgen/world_preset/wild_overworld.json` | Overworld: `minecraft:noise` with our noise settings and biome source; Nether and End stay vanilla |
@@ -146,10 +184,12 @@ All core code is plain Rust with no SDK types besides StrictMath. It's determini
 8. Does the ground look right: rock on the steep faces rather than grass, scree high up, banks and riverside along the water? Too much or too little of any of them? Do the cliffs' streaks look good?
 9. Does far terrain show the same ground colours as the near chunks (grey cliffs, gravel scree, sand banks)?
 
+10. Do the regions look right? Use `/locate biome goudatry:<region>_<material>`: `grand_canyon_strata`, `primeval_basin_moss`, `stone_spires_rock`, `thermal_terraces_calcite`, `storm_coast_basalt`, `fungal_chasm_moss`, `dune_sea_sand`, `shattered_highlands_rock`, `karst_cenotes_rock`, `starfall_basin_regolith`. Do canyon and spire walls show their bands? Do the region edges blend into the land around them? Did chunk generation get slower?
+
 ## Next passes
 
 - GoudaTry's biome families and custom biome JSON: Redwood, Cloud Canopy and the regional biomes.
-- Regional landforms: Grand Canyon, Spires, Thermal Terraces, Storm Coast, Dune Seas, Karst, Starfall and the others.
+- Regional landforms, second generation: Cosmic, Frontier, Moonwake, Thunderroot, Hollowmoon, Ember Orchard, Mirrorglass, ocean passages. Plus the first ten's decoration, 3-D features (bridges, caverns, grottos), Starfall's blocks and gravity.
 - Caves: the planned cave network (named systems, underground rivers) on top of the noise caves.
 - Geodes, dungeons and the other underground features at depth below the ground, like the ores.
 - Decoration from pure seeded plans. With no mod feature types yet, it goes in through structure pieces like `goudatry:wild_water`.

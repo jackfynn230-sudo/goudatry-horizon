@@ -19,6 +19,7 @@ pub trait Portable {
     /// `self.atan2(x)`, with `self` as y.
     fn patan2(self, x: f64) -> f64;
     fn phypot(self, other: f64) -> f64;
+    fn ppow(self, exponent: f64) -> f64;
 }
 
 impl Portable for f64 {
@@ -41,5 +42,9 @@ impl Portable for f64 {
     #[inline]
     fn phypot(self, other: f64) -> f64 {
         sm::hypot(self, other)
+    }
+    #[inline]
+    fn ppow(self, exponent: f64) -> f64 {
+        sm::pow(self, exponent)
     }
 }

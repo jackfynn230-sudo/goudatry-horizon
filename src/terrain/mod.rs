@@ -19,6 +19,7 @@ pub mod drainage;
 mod fmath;
 pub mod geography;
 pub mod horizon;
+pub mod landforms;
 mod memo;
 pub mod noise;
 pub mod ores;
@@ -39,6 +40,7 @@ pub struct World {
     pub geography: geography::Geography,
     pub climate: climate::Climate,
     pub drainage: Arc<drainage::Drainage>,
+    pub landforms: Arc<landforms::Landforms>,
 }
 
 /// One finished column of terrain: geography with rivers and lakes carved in.
@@ -78,11 +80,18 @@ impl World {
             geography,
             climate: climate::Climate::new(seed),
             drainage: Arc::new(drainage::Drainage::new(seed, geography)),
+            landforms: Arc::new(landforms::Landforms::new(seed, geography)),
         }
     }
 
-    /// The finished column at (x, z).
+    /// The finished column at (x, z): rivers and lakes, then the regional
+    /// landforms on top.
     pub fn sample(&self, x: f64, z: f64) -> Sample {
+        self.landforms.reshape(self.carved(x, z), x, z)
+    }
+
+    /// The column with rivers and lakes carved in, before any regional landform.
+    pub fn carved(&self, x: f64, z: f64) -> Sample {
         let base = self.geography.column(x, z);
         if base.ocean {
             return Sample {

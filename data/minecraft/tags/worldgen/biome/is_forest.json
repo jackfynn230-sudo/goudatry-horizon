@@ -25,6 +25,9 @@
     "goudatry:grove_cliffs",
     "goudatry:grove_scree",
     "goudatry:grove_banks",
-    "goudatry:grove_riverside"
+    "goudatry:grove_riverside",
+    "goudatry:starfall_basin_regolith",
+    "goudatry:starfall_basin_glass",
+    "goudatry:starfall_basin_moss"
   ]
 }
