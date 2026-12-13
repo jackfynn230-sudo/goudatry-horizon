@@ -19,7 +19,7 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 **Pack-only installs.** A change only to the pack's files (surface rules, our noises, noise settings, dimension type: what `tools/gen_terrain_data.py` writes there) needs no `native-build`: `python tools/install_gtmod.py --worldgen-only` puts the new pack in `new-world-datapacks` and every Wild Overworld world in a few seconds, and the build Jack is testing (injuries, combat) stays as it is. It refuses if the commit changes anything else in the mod against the installed `goudatry.hmod` (Rust code, biomes, tags, assets): the pack calls our density functions and reads our biomes, so those need the full install and build. Worldgen only changes in chunks not generated yet: look at new ground, or make a new world. The installed `.hmod` then keeps old copies of the pack's files, which Horizon doesn't read; the next full install refreshes them.
 
-## Status: 3-D shapes and decoration pass (Dec 12), not yet built
+## Status: 3-D shapes and decoration pass (Dec 12), built into GTmod, awaiting play-test
 
 Each region can now name, per column, three things beyond its height (`landforms::Features`):
 
@@ -60,6 +60,8 @@ Notes:
   - the Shattered Highlands' banded-rock shells around caverns;
   - the runtime effects (low gravity, storms).
 - The decoration structure recomputes each column's runs. Watch chunk generation speed in the regions.
+
+Built from main `4e0101b` as `native-11cd443-daf54a4baab9` (44 s), with the worldgen pack installed in new worlds and the Wild Overworld world "New World".
 
 Play-test: in each region, do the shapes stand where they should, the decoration sit on the ground rather than floating or buried, and far terrain show the arches, bridges and terraces? Any data pack error at world creation would name `structure/wild_decor.json` or the noise settings.
 
