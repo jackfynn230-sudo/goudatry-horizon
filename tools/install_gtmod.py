@@ -25,7 +25,13 @@ because an open window can write its old settings back.
 The package is made from a commit (default HEAD), never from the working files, so another
 session's unsaved edits can't slip into it.
 
-Usage: python tools/install_gtmod.py [--instance gtmod] [--ref HEAD] [--package-only]
+With --worldgen-only it does step 4 alone: no .hmod, so no native-build either, and the build
+Jack is testing (injuries, combat) stays as it is. It refuses when the commit changes anything
+else in the mod (Rust code, biomes, tags, assets) compared with the installed goudatry.hmod:
+the pack and the mod's code must match, so that needs the full install and native-build.
+Worldgen changes only reach chunks not generated yet: look at new ground, or make a new world.
+
+Usage: python tools/install_gtmod.py [--instance gtmod] [--ref HEAD] [--package-only | --worldgen-only]
 """
 import argparse
 import gzip
@@ -43,10 +49,11 @@ TOP_FILES = {"horizon-mod.toml", "Cargo.toml", "Cargo.lock", "icon.png"}
 TOP_DIRS = ("src/", "assets/", "data/")
 # The worldgen Horizon reads only from a world's data packs.
 PACK = "goudatry-worldgen.zip"
+# The World Type preset is not here: Horizon lists it from the mod's data and logs a world's
+# data pack copy as "files the generator does not read".
 PACK_DIRS = (
     "data/goudatry/worldgen/noise_settings/", "data/goudatry/worldgen/noise/",
-    "data/goudatry/worldgen/material_rule/", "data/goudatry/worldgen/world_preset/",
-    "data/goudatry/dimension_type/", "data/minecraft/tags/worldgen/world_preset/",
+    "data/goudatry/worldgen/material_rule/", "data/goudatry/dimension_type/",
 )
 # 26.3's data pack format.
 PACK_FORMAT = 121
@@ -171,12 +178,34 @@ def install_pack(pack: str, instance: str) -> None:
         print(f"worldgen pack installed and enabled in world \"{name}\"")
 
 
+def mod_unchanged(instance: str, ref: str) -> None:
+    """Exits unless commit `ref` matches the installed .hmod in everything but the pack's files."""
+    mod_id = manifest_value("id", ref)
+    installed = os.path.join(INSTANCES, instance, "horizon-native-mods", f"{mod_id}.hmod")
+    if not os.path.isfile(installed):
+        sys.exit(f"no installed {installed}: do the full install and native-build first")
+    with zipfile.ZipFile(installed) as z:
+        have = {n: z.read(n) for n in z.namelist() if not n.startswith(PACK_DIRS)}
+    files = git("ls-tree", "-r", "--name-only", ref).decode("utf-8").split("\n")
+    want = [f for f in files if (f in TOP_FILES or f.startswith(TOP_DIRS)) and not f.startswith(PACK_DIRS)]
+    changed = sorted(set(have) ^ set(want)) + sorted(f for f in want if f in have and have[f] != git("show", f"{ref}:{f}"))
+    if changed:
+        sys.exit("the mod itself changed since the installed build (" + ", ".join(changed[:5])
+                 + (", ..." if len(changed) > 5 else "") + "): run the full install and native-build")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--instance", default="gtmod")
     ap.add_argument("--ref", default="HEAD")
     ap.add_argument("--package-only", action="store_true")
+    ap.add_argument("--worldgen-only", action="store_true")
     args = ap.parse_args()
+    if args.worldgen_only:
+        mod_unchanged(args.instance, args.ref)
+        install_pack(worldgen_pack(args.ref), args.instance)
+        print("worldgen pack only: no native-build needed; it shows in chunks generated from now on")
+        return
     hmod = package(args.ref)
     if not args.package_only:
         install(hmod, args.instance, args.ref)
