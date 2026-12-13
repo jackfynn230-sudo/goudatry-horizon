@@ -30,7 +30,7 @@ use std::collections::HashSet;
 use super::giants::per_chunk;
 use super::{probe, ChunkInfo, ColumnInfo, Entry, Family, Run};
 use super::super::biomes::{family, ground_of, Family as Biome, Ground};
-use super::super::geography::{MAX_Y, MIN_Y};
+use super::super::geography::{y, MAX_Y, MIN_Y};
 use super::super::noise::mix;
 use super::super::ocean::arctic::jrandom::JavaRandom;
 use super::super::World;
@@ -235,15 +235,17 @@ impl IceSpikes {
                     }
                 }
             }
-            // The root, down through the bed.
+            // The root, down through the bed: vanilla's `y > 50`, an absolute
+            // height (46 under the old sea), so old Y 50 in the raised world.
             let mut generated: HashSet<(i32, i32, i32)> = occupied.clone();
             generated.extend(voxels.list.iter().copied());
             let pw = (width - 1).clamp(0, 1);
+            let y_floor = y(50);
             for dx in -pw..=pw {
                 for dz in -pw..=pw {
                     let mut y = origin - 1;
                     let mut run = if dx.abs() == 1 && dz.abs() == 1 { r.next_int(5) } else { 50 };
-                    while y > 50 {
+                    while y > y_floor {
                         let s = cols.state(x + dx, y, z + dz, &generated);
                         if !s.replaceable() && s != Block::PackedIce {
                             break;

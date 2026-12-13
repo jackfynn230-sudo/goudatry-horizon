@@ -16,11 +16,11 @@
       "if_true": {
         "type": "minecraft:vertical_gradient",
         "false_at_and_above": {
-          "absolute": 8
+          "absolute": 612
         },
         "random_name": "minecraft:deepslate",
         "true_at_and_below": {
-          "absolute": 0
+          "absolute": 604
         }
       },
       "then_run": {

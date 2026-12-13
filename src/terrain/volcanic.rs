@@ -8,8 +8,9 @@
 //! **Sites.** Each 8,192-block cell has a 64% chance of a candidate cone, its
 //! centre inset 2,048 to 6,143 blocks into the cell, radius 780 to 1,300 and
 //! height 380 to 620. A candidate becomes a volcano only on inland mid-height
-//! ground: the centre stands 130 to 430, and eight samples 1.12 radii out are
-//! all land at 116 to 620 (clear of the coast and of cloud escarpments). The
+//! ground: the centre stands at Y 734 to 1,034 (old 130 to 430), and eight
+//! samples 1.12 radii out are all land at Y 720 to 1,224 (old 116 to 620),
+//! clear of the coast and of cloud escarpments. The
 //! warp (7 and 11 lobes, at most +5.7%) keeps every cone inside its own cell,
 //! so one cell lookup answers any column.
 //!
@@ -32,7 +33,7 @@
 use std::sync::OnceLock;
 
 use super::fmath::Portable;
-use super::geography::{Geography, SEA_LEVEL};
+use super::geography::{yf, Geography, SEA_LEVEL};
 use super::landforms::{Band, Features};
 use super::memo::Memo;
 use super::noise::{clamp01, mix, salt, smooth};
@@ -41,8 +42,14 @@ use super::noise::{clamp01, mix, salt, smooth};
 pub const GRID: i32 = 8192;
 /// Inside this radial fraction is the caldera.
 const CALDERA: f64 = 0.24;
-/// Highest a cone may stand.
-const TOP: f64 = 1_300.0;
+/// Highest a cone may stand (old Y 1,300).
+const TOP: f64 = yf(1_300.0);
+/// The centre's land must stand in this range (old Y 130 to 430).
+const CENTRE_LOW: f64 = yf(130.0);
+const CENTRE_HIGH: f64 = yf(430.0);
+/// The eight rim samples' land must stand in this range (old Y 116 to 620).
+const RIM_LOW: f64 = yf(116.0);
+const RIM_HIGH: f64 = yf(620.0);
 /// Largest warp of the outline, `1 + 0.035 + 0.022`.
 const MAX_WARP: f64 = 1.057;
 
@@ -129,13 +136,13 @@ impl Volcanoes {
         sites().get_or_compute((self.salt, cx, cz), || {
             let geo = Geography::new(self.seed);
             let base = geo.uplands(c.x, c.z)?;
-            if !(130.0..=430.0).contains(&base) {
+            if !(CENTRE_LOW..=CENTRE_HIGH).contains(&base) {
                 return None;
             }
             let edge = (c.radius * 1.12).ceil();
             for (ex, ez) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0)] {
                 let y = geo.uplands(c.x + ex * edge, c.z + ez * edge)?;
-                if !(116.0..=620.0).contains(&y) {
+                if !(RIM_LOW..=RIM_HIGH).contains(&y) {
                     return None;
                 }
             }
@@ -166,7 +173,7 @@ impl Volcanoes {
     }
 
     /// Height added to the land at (x, z) by a cone, given the land there.
-    /// The result stays within sea level + 1 and Y 1,300.
+    /// The result stays within sea level + 1 and Y 1,904 (old 1,300).
     pub fn lift(&self, x: f64, z: f64, land_y: f64) -> f64 {
         let Some((c, base, r, angle)) = self.find(x, z) else { return 0.0 };
         let blend = smooth(clamp01((1.0 - r) / 0.20));

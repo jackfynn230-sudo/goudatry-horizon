@@ -27,11 +27,11 @@
 //! basin passes 0.30: 3 to 7 leaning slabs 140 to 280 tall, 10 to 21 in
 //! half-length and 43% as thick, in deepslate with tuff and calcite bands. Abyssal nodules: one
 //! 32-block cell in eleven holds a blackstone lump of radius 1 to 3 and 1 to 4 tall
-//! on quiet basin floors 350 to 760 deep.
+//! on quiet basin floors 350 to 720 deep.
 //!
 //! **Abyssal starfields** (`starfield`, 1,024-block cells, 38 in 100 roll):
 //! four to six knots spiralling out 108 to 180 blocks from a centre on quiet
-//! silt 400 to 790 deep (0.48 or warmer, off rifts and vents), each of four
+//! silt 400 to 720 deep (0.48 or warmer, off rifts and vents), each of four
 //! rosettes 9 to 14 blocks out: five-lobed blackstone-rooted calcite mounds of
 //! radius 3 to 5 and 2 to 5 tall with a pearlescent froglight heart, clear of every
 //! vent. A field needs 12 rosettes; one in four adds a 12 to 20 tall calcite

@@ -51,13 +51,14 @@ impl Starfield {
         Self { sea, fields: Memo::new(512) }
     }
 
-    /// Java `habitat`: quiet temperate silt 400 to 790 deep, off rifts and vents.
+    /// Java `habitat`: quiet temperate silt 400 to 720 deep (Java 790; the soft
+    /// sea floor of Dec 13 puts trench floors at 740-748), off rifts and vents.
     fn habitat(&self, x: i32, z: i32, c: &Column) -> bool {
         let (fx, fz) = (x as f64, z as f64);
         let depth = c.water_depth();
         c.ocean
             && depth > 400.0
-            && depth < 790.0
+            && depth < 720.0
             && self.sea.silt(fx, fz, top(c))
             && self.sea.temperature(fx, fz) >= 0.48
             && self.sea.rift(fx, fz) < 0.18

@@ -1,7 +1,7 @@
 //! Ores by depth below the ground, as the structure `goudatry:wild_ores`.
 //!
 //! Vanilla places ores at fixed heights made for a Y -64 to 320 world. Here the
-//! ground runs from about Y -900 (deep sea floors) to 1,400 (peaks), so GoudaTry
+//! ground runs from about Y -48 (the deepest sea floors) to 2,000 (peaks), so GoudaTry
 //! measures each ore's depth from the local surface instead (the Java Wild
 //! Overworld's design): a mountain has ores all the way through, and the deep world
 //! is worth mining. The biome copies leave vanilla's valuable ore features out.
@@ -14,30 +14,34 @@
 //! | iron | 34 | 28-240 |
 //! | copper | 21 | 24-150 |
 //! | gold | 8 | 90-380 |
-//! | redstone | 14 | 160-530 (never above Y 64) |
+//! | redstone | 14 | 160-530 (never above Y 668, old 64) |
 //! | lapis | 7 | 100-410 |
-//! | diamond | 5 | 220-680 (never above Y 64) |
-//! | emerald | 4 | 30-170, only under mountains |
+//! | diamond | 5 | 220-680 (never above Y 668, old 64) |
+//! | emerald | 4 | 30-170, only under mountains (ground over Y 1,004, old 400) |
 //!
 //! Plus a rich lode in one cell in 16 (copper, or iron under mountains: a big
 //! ellipsoid with some granite or tuff through it) and a deep tail of 8 veins per
 //! cell (diamond, redstone, gold, lapis, iron) from 600 blocks under the ground
-//! down to the bottom of the world. Ore only replaces natural stone, so structures
-//! and other blocks keep theirs; below Y 0, or in deepslate or tuff, it is the
+//! (and never above Y 424, old -180) down to the bottom of the world. Ore only
+//! replaces natural stone, so structures and other blocks keep theirs; below
+//! Y 604 (old 0, where the deepslate starts), or in deepslate or tuff, it is the
 //! deepslate ore.
+//!
+//! Absolute heights from before the Dec 13 world raise are written `y(N)`
+//! (`geography::RAISE`).
 //!
 //! **Stone blobs** (Java `EpicStoneBlobsNative`, ecology 32) then mottle the
 //! stone: one blob per 52 blocks of depth per chunk, from the chunk's ground (at
 //! its centre) down to the bottom of the world, each at a seeded depth in its
 //! 52-block slot and a seeded column of the chunk. A blob is an ellipsoid 1.8-4.0
 //! blocks across each horizontal radius and 1.4-3.0 tall with a ragged edge. At
-//! or above Y 0 it is granite, diorite or andesite (24 in 100 each), dirt (14) or
-//! gravel (14); below Y 0, in the deepslate, tuff (70), gravel (20) or calcite
+//! or above Y 604 (old 0) it is granite, diorite or andesite (24 in 100 each),
+//! dirt (14) or gravel (14); below it, in the deepslate, tuff (70), gravel (20) or calcite
 //! (10). Blobs only replace plain stone and deepslate, after the ores, so ores,
 //! caves, surface materials and structures keep theirs, and they cross chunk
 //! lines cleanly (each chunk writes its share of its own and its eight
 //! neighbours' blobs). Java placed them at fixed heights from Y -1018 up to the
-//! chunk's top and skipped half of those in Y 0-128 where vanilla's own blobs
+//! chunk's top and skipped half of those in (old) Y 0-128 where vanilla's own blobs
 //! were; here depth is measured from the ground, as the ores' is, and vanilla's
 //! blob features (`ore_dirt`, `ore_gravel`, `ore_granite_*`, `ore_diorite_*`,
 //! `ore_andesite_*`, `ore_tuff`) are meant to leave the biome copies, so every
@@ -57,7 +61,7 @@ use mod_api::{
 use super::biomes::{biome_at, JAGGED_PEAKS, SNOWY_SLOPES};
 use super::density::floor_top;
 use super::fmath::Portable;
-use super::geography::{MAX_Y, MIN_Y};
+use super::geography::{y, MAX_Y, MIN_Y};
 use super::horizon::world;
 use super::memo::Memo;
 use super::noise::mix;
@@ -67,6 +71,15 @@ use super::World;
 pub const WILD_ORES: &str = "goudatry:wild_ores";
 
 const CELL: i32 = 32;
+/// Diamond and redstone never sit above this (old Y 64).
+const DEEP_ORES_BELOW: i32 = y(64);
+/// Ground above this counts as a mountain (old Y 400): emeralds, iron lodes.
+const MOUNTAIN_TOP: i32 = y(400);
+/// The deep tail stays under this (old Y -180).
+const DEEP_TAIL_CEILING: i32 = y(-180);
+/// Deepslate (and the deepslate ores and blobs) below this (old Y 0), as the
+/// surface rules' deepslate gradient.
+const DEEPSLATE_TOP: i32 = y(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -178,13 +191,13 @@ fn plan_cell(world: &World, gx: i32, gz: i32) -> Vec<Vein> {
             let top = floor(x, z);
             if kind == Kind::Emerald {
                 let b = biome_at(world, x as f64, z as f64);
-                if !(top > 400 || b == JAGGED_PEAKS || b == SNOWY_SLOPES) {
+                if !(top > MOUNTAIN_TOP || b == JAGGED_PEAKS || b == SNOWY_SLOPES) {
                     continue;
                 }
             }
             let mut y = top - (least + pick(h >> 37, (most - least + 1) as u32));
-            if matches!(kind, Kind::Diamond | Kind::Redstone) && y > 64 {
-                y = 64 - pick(h >> 27, 160);
+            if matches!(kind, Kind::Diamond | Kind::Redstone) && y > DEEP_ORES_BELOW {
+                y = DEEP_ORES_BELOW - pick(h >> 27, 160);
             }
             if y < MIN_Y + 16 {
                 continue;
@@ -198,7 +211,7 @@ fn plan_cell(world: &World, gx: i32, gz: i32) -> Vec<Vein> {
     if pick(cell >> 21, 16) == 0 {
         let (x, z) = (gx * CELL + 16, gz * CELL + 16);
         let top = floor(x, z);
-        let kind = if top > 400 { Kind::Iron } else { Kind::Copper };
+        let kind = if top > MOUNTAIN_TOP { Kind::Iron } else { Kind::Copper };
         let h = mix(cell ^ 0x4C4F_4445_53);
         let y = top - 70 - pick(h, 220);
         if y > MIN_Y + 24 {
@@ -218,7 +231,7 @@ fn plan_cell(world: &World, gx: i32, gz: i32) -> Vec<Vein> {
             _ => Kind::Iron,
         };
         let (x, z) = (gx * CELL + pick(h >> 11, CELL as u32), gz * CELL + pick(h >> 29, CELL as u32));
-        let ceiling = (-180).min(floor(x, z) - 600);
+        let ceiling = DEEP_TAIL_CEILING.min(floor(x, z) - 600);
         let span = ceiling - (MIN_Y + 24);
         if span <= 0 {
             continue;
@@ -275,10 +288,10 @@ enum Rock {
 }
 
 impl Rock {
-    /// Java `type(y, roll)`: the stone column's mix at or above Y 0, the
+    /// Java `type(y, roll)`: the stone column's mix at or above old Y 0, the
     /// deepslate's below.
     fn of(y: i32, roll: u32) -> Self {
-        if y >= 0 {
+        if y >= DEEPSLATE_TOP {
             match roll {
                 0..24 => Rock::Granite,
                 24..48 => Rock::Diorite,
@@ -547,7 +560,7 @@ impl StructurePiece for OrePiece {
                         if !st.host(old) {
                             continue;
                         }
-                        let deep = old == st.deepslate || old == st.tuff || y < 0;
+                        let deep = old == st.deepslate || old == st.tuff || y < DEEPSLATE_TOP;
                         let k = vein.kind.index();
                         let mut next = if deep { st.deep_ores[k] } else { st.ores[k] };
                         if vein.deposit && (x * 13 + y * 7 + z * 19).rem_euclid(7) < 2 {

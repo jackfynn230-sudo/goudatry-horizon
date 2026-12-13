@@ -8,11 +8,15 @@
 //! - **Tunnels** ("spaghetti") and **crawlways** ("noodles"): where two independent
 //!   noise sheets are both near zero, giving long winding tubes.
 //! - They run from 24 blocks under the ground (so they never open at the surface
-//!   or thin a river bed) down to Y -960, under mountains too. Vanilla's cave and
-//!   canyon carvers still add their tunnels with mouths, up to Y 180.
+//!   or thin a river bed) down to Y -960 (near the world's floor), under
+//!   mountains too. Vanilla's cave and canyon carvers, raised with the world
+//!   (`goudatry:cave` and friends), still add their tunnels with mouths, up to
+//!   Y 784 (old 180).
 //! - Underground water and lava come from the noise settings' aquifers.
 //! - **Cave biomes** by 3-D zone: lush caves and dripstone caves anywhere above
-//!   Y -480, and the deep dark below Y -520 (where GoudaTry's ancient cities start).
+//!   Y 124 (old -480), and the deep dark below Y 84 (old -520, where GoudaTry's
+//!   ancient cities start). Absolute heights from before the Dec 13 raise are
+//!   written `y(N)` (`geography::RAISE`).
 //!
 //! The caves are the density function `{"type": "goudatry:wild_caves"}`: rock is
 //! positive, air negative. The noise settings take the minimum of it and the land
@@ -26,6 +30,7 @@ use mod_api::{DensityFunction, DensityFunctionType};
 use super::biomes::{DEEP_DARK, DRIPSTONE_CAVES, LUSH_CAVES};
 use super::density::floor_top;
 use super::fmath::Portable;
+use super::geography::{y, RAISE};
 use super::horizon::world;
 use super::noise::{field, field3, salt, smooth};
 use super::World;
@@ -36,6 +41,11 @@ pub const WILD_CAVES: &str = "goudatry:wild_caves";
 pub const CAVE_BOTTOM: i32 = -960;
 /// Solid blocks kept between a cave and the ground above it.
 pub const COVER: i32 = 24;
+/// The deep dark is below this (old Y -520); `goudatry:ancient_city` starts
+/// 100 to 360 blocks under it (`tools/gen_terrain_data.py`).
+pub const DEEP_DARK_BELOW: i32 = y(-520);
+/// Lush caves are above this (old Y -480).
+pub const LUSH_ABOVE: i32 = y(-480);
 
 const CHEESE: u64 = 0x4348_4545_5345;
 const CHEESE_DETAIL: u64 = 0x4348_4545_5344;
@@ -54,8 +64,10 @@ fn region(seed: u64, x: f64, z: f64) -> f64 {
     field(salt(seed, DENSITY), x, z, 700.0)
 }
 
-/// How cavernous a depth band is, in [0, 1].
+/// How cavernous a depth band is, in [0, 1]. The bands keep their old-world
+/// heights: `y` is lowered by the world's raise first.
 fn band(y: f64) -> f64 {
+    let y = y - RAISE as f64;
     0.5 + 0.5 * (y / 170.0 + 1.3).psin() * (y / 61.0).pcos()
 }
 
@@ -92,16 +104,16 @@ fn top(world: &World, x: f64, z: f64) -> i32 {
 
 /// The cave biome at a block, if it is in one. `floor` is the column's
 /// [`floor_top`].
-pub fn cave_biome(world: &World, x: i32, y: i32, z: i32, floor: i32) -> Option<u16> {
-    if y > floor - 20 || y < CAVE_BOTTOM - 20 {
+pub fn cave_biome(world: &World, x: i32, at: i32, z: i32, floor: i32) -> Option<u16> {
+    if at > floor - 20 || at < CAVE_BOTTOM - 20 {
         return None;
     }
-    let (fx, fy, fz) = (x as f64, y as f64, z as f64);
+    let (fx, fy, fz) = (x as f64, at as f64, z as f64);
     let n = |field: u64, size: f64, tall: f64| field3(salt(world.seed, field), fx, fy, fz, size, tall);
-    if y < -520 && n(DARK, 300.0, 160.0) > 0.15 {
+    if at < DEEP_DARK_BELOW && n(DARK, 300.0, 160.0) > 0.15 {
         return Some(DEEP_DARK);
     }
-    if y > -480 && n(LUSH, 260.0, 140.0) > 0.40 {
+    if at > LUSH_ABOVE && n(LUSH, 260.0, 140.0) > 0.40 {
         return Some(LUSH_CAVES);
     }
     if n(DRIP, 240.0, 130.0) > 0.38 {

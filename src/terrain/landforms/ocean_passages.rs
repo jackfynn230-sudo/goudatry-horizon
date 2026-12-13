@@ -21,7 +21,7 @@
 //! at seeded spots of the vault, each an ellipse at its own angle (radius 26
 //! plus a twelfth of the vault's, scaled 1.24 by 0.86, 1 by 0.94 and 1.42 by
 //! 0.72; 22, 31 and 18 blocks half-height), with two side alcoves sharing its
-//! water, a shaft 6 to 8 blocks across up to Y 87, and tunnels 9 wide and 10
+//! water, a shaft 6 to 8 blocks across up to 8 under the sea, and tunnels 9 wide and 10
 //! high joining them in a loop.
 //!
 //! **Voids** (`voids`): the reef rooms, shafts and tunnels and the cathedral
@@ -370,7 +370,7 @@ impl OceanPassages {
         let angle = bound(mix(h ^ 29), 6283) as f64 / 1000.0;
         let (co, si) = (angle.pcos(), angle.psin());
 
-        // Three chambers under the vault floor, each with a shaft to Y 87.
+        // Three chambers under the vault floor, each with a shaft to 8 under the sea.
         const OFFSETS: [(f64, f64); 3] = [(-0.29, 0.25), (0.29, 0.25), (0.0, -0.27)];
         const GROW: [i32; 3] = [5, -3, 2];
         const HALF: [i32; 3] = [22, 31, 18];

@@ -27,7 +27,7 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use super::climate::Climate;
-use super::geography::{Column, Geography, SEA_LEVEL};
+use super::geography::{yf, Column, Geography, SEA_LEVEL};
 use super::memo::Memo;
 use super::fmath::Portable;
 use super::noise::{lattice, salt, smooth};
@@ -115,11 +115,17 @@ struct Reach {
 }
 
 /// The habitat where reaches get falls (Java `EpicWaterFeatures.CLOUD_UPLAND`):
-/// moisture, source height, total drop and mean grade.
+/// moisture, source height (absolute: old Y 550), total drop and mean grade.
 const FALLS_HUMIDITY: f64 = 0.62;
-const FALLS_SOURCE: f64 = 550.0;
+const FALLS_SOURCE: f64 = yf(550.0);
 const FALLS_DROP: f64 = 24.0;
 const FALLS_GRADE: f64 = 0.035;
+/// The riparian band grows only below this (absolute: old Y 680).
+const RIPARIAN_BELOW: f64 = yf(680.0);
+/// Side gullies join thin upland streams whose node stands above this (old
+/// Y 345), and need their head above this (old Y 355).
+const GULLY_SOURCE: f64 = yf(345.0);
+const GULLY_HEAD: f64 = yf(355.0);
 /// At most this many lips on one reach.
 const MAX_STEPS: usize = 7;
 /// A step at least this tall is a waterfall; smaller ones are cascades.
@@ -408,7 +414,7 @@ impl Drainage {
             if distance > width + 2.0
                 && distance < width + 32.0
                 && natural_y > SEA_LEVEL as f64 + 20.0
-                && natural_y < 680.0
+                && natural_y < RIPARIAN_BELOW
             {
                 let proximity = smooth(clamp01((distance - width - 2.0) / 5.0))
                     * (1.0 - smooth(clamp01((distance - width - 17.0) / 15.0)));
@@ -583,7 +589,7 @@ impl Drainage {
                 let reach = self.reach(key, &n, &d);
                 let dsite = d.route.site;
                 let bounds = [site.x.min(dsite.x), site.z.min(dsite.z), site.x.max(dsite.x), site.z.max(dsite.z)];
-                if n.area == 2 && !dsite.ocean && site.height > 345.0 {
+                if n.area == 2 && !dsite.ocean && site.height > GULLY_SOURCE {
                     for side in [-1, 1] {
                         if let Some(g) = self.gully(&reach, key, side) {
                             if intersects(gx, gz, g.bounds, 34.0) {
@@ -892,7 +898,7 @@ impl Drainage {
         let upper = self.base(hx, hz);
         let lower = self.base(cx, cz);
         let rise = upper.surface_y - lower.surface_y;
-        if upper.ocean || lower.ocean || upper.surface_y < 355.0 || rise < 45.0 {
+        if upper.ocean || lower.ocean || upper.surface_y < GULLY_HEAD || rise < 45.0 {
             return None;
         }
         let cut = (5.0 + 0.065 * rise).min(17.0);

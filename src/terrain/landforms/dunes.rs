@@ -4,13 +4,13 @@
 //! Provinces are the `Dunes` family of the shared six-family region layout
 //! ([`super::thermal::RegionLayout`]): about one slot in six on a 12,288-block
 //! grid, kept where the climate is hot (temperature above 0.5) and not wet
-//! (moisture below 0.65) on dry land between Y 130 and 720. Each is an ellipse
+//! (moisture below 0.65) on dry land between Y 734 and 1,324 (old 130 and 720). Each is an ellipse
 //! 1,600-1,900 blocks in radius (0.85 of that north to south) that owns columns
 //! inside 90% of it and fades into the land over its outer 15% and away from
 //! riparian banks.
 //!
 //! The dunes rise from the province base (its centre height, clamped to
-//! Y 175-460) as ridges every 150-200 blocks along the seeded wind axis: a long
+//! Y 779-1,064, old 175-460) as ridges every 150-200 blocks along the seeded wind axis: a long
 //! gentle windward slope over 74% of the wavelength and a short steep slip face,
 //! 21-49 blocks high, rippled by +/-8 and +/-3 block swells. Sinuous sandstone
 //! ribs stand up to 12 blocks proud along the wind. A salt pan, an ellipse 29%

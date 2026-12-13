@@ -19,6 +19,39 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 **Pack-only installs.** A change only to the pack's files (surface rules, our noises, noise settings, dimension type: what `tools/gen_terrain_data.py` writes there) needs no `native-build`: `python tools/install_gtmod.py --worldgen-only` puts the new pack in `new-world-datapacks` and every Wild Overworld world in a few seconds, and the build Jack is testing (injuries, combat) stays as it is. It refuses if the commit changes anything else in the mod against the installed `goudatry.hmod` (Rust code, biomes, tags, assets): the pack calls our density functions and reads our biomes, so those need the full install and build. Worldgen only changes in chunks not generated yet: look at new ground, or make a new world. The installed `.hmod` then keeps old copies of the pack's files, which Horizon doesn't read; the next full install refreshes them.
 
+## World raised (Dec 13)
+
+**Why.** Horizon's far terrain draws land nobody has visited from the generator's own fluid picker, which is hard-coded: water below sea level, but lava below `min(-54, sea level)`. Our deep sea floors went down to about Y -950, so distant deep ocean showed lava under the water. The `goudatry:wild_water` structure fixed that in generated chunks only. Jack chose to raise the whole world rather than make the oceans shallower.
+
+**What changed.**
+- **The world** is Y -1024 to 2032 (height 3,056, a multiple of 16; the top block is 2031, the game's own limit). It was Y -1024 to 1536.
+- **Sea level** is 700 (was 96). The land is raised by 604 (`geography::RAISE`).
+- **Absolute heights** move with the land. Every height the design gave as an absolute Y is now written `y(N)` or `yf(N)` in code, "Y N in the old world", so the Java-derived numbers stay readable. Heights already measured from the sea, from the local ground or from the world's floor or top didn't need to change. The ones that moved:
+  - the snowline (old 750) and the Cloud Highlands' raised snowline (old 1,210);
+  - the glacial troughs' height ramp;
+  - every region's site window;
+  - the volcano sites and cone cap;
+  - the waterfall, gully and riparian heights;
+  - the cave-biome bands: lush above Y 124, deep dark below Y 84;
+  - the ancient city's start, now Y -276 to -16;
+  - the ore ceilings and the deepslate line, now Y 604 for the ores, the blobs and the surface rules' deepslate gradient;
+  - the regions' banded rock;
+  - the reef crests, lagoons and sea tunnels of the tropical atolls;
+  - the deep basins' target, now Y 154;
+  - vanilla's carvers, which our biomes now take as raised copies.
+- **The soft sea floor.** No sea floor, and no void, opens below Y -48, 6 blocks above the lava line.
+  - The geography squeezes any floor deeper than Y -40 into the 8 blocks below it (`geography::soft_floor`, an exponential knee).
+  - `Landforms` cuts every void run at Y -48 and keeps the reshaped floor there or higher.
+  - Open ocean, up to 697 deep with its floor at Y 3, keeps its full depth. Trenches, deep canyons, hadal rifts and brine pockets lose theirs below Y -40. Jack accepted that.
+  - The deepest features had depth gates that can no longer be reached: brine beds over 750 deep, hadal rock over 830, nodule fields, diamond pockets, riftstone lodes. They were lowered to 690-725, so they still appear in the deepest seas.
+- **Mountains lose a little headroom.** The top of the world rose by only 496 against the land's 604, so the peak cap (`MAX_Y - 24`, Y 2008) is about 108 blocks lower relative to the sea than before. Only the very highest ridges and cloud shoulders reach it.
+- **Clouds.** The dimension type's `minecraft:visual/cloud_height` is measured from the world's floor (`min_y`), not from Y 0. That's confirmed by Jack's observation: with the old value 1024 the clouds sat at about Y 0, below the land, and he saw them through the ocean and past the loaded chunks. It's now 2024, putting the clouds at about Y 1,000, 300 blocks above the sea.
+- **The deep-sea lava fill** (`water.rs`, from `biomes::LAVA_LINE`, vanilla's real -54) never triggers now. It stays as a cheap guard.
+
+**Existing Wild Overworld worlds won't match.** Their saved chunks and their dimension height are the old ones, so Jack needs a new world, with the new data pack.
+
+Checked with `cargo check` and the generator only; not play-tested. The question for the play-test is whether far terrain over the deep ocean now shows water down to the sea floor with no lava, and whether the clouds sit around Y 1,000.
+
 ## World spawn on land (Dec 13)
 
 Jack asked that the world spawn is never in an ocean. About 60% of the Wild Overworld is sea.
@@ -32,7 +65,7 @@ Jack asked that the world spawn is never in an ocean. About 60% of the Wild Over
 - **Backup, `src/terrain/spawn.rs`:**
   - When the server starts (and on the following ticks if the spawn isn't chosen yet), it checks the spawn column against the terrain model.
   - If the column is wet, it searches outward in rings 32 blocks apart, up to 8,192 blocks, for the nearest column that is dry, at least 2 blocks above the sea, outside volcano calderas and level with four points 12 blocks around. Then it moves the world spawn there, as `/setworldspawn` does.
-  - It recognises a Wild Overworld by its dimension's height (Y -1024 to 1536), or else by asking the generator for `#goudatry:wild` at the spawn.
+  - It recognises a Wild Overworld by its dimension's height (Y -1024 to 2032 since the Dec 13 raise; it reads `MIN_Y`/`MAX_Y`), or else by asking the generator for `#goudatry:wild` at the spawn.
   - It loads no chunks.
 - A spawn already on land stays put. A spawn moved by hand into water is moved back to land at the next start. An existing world whose spawn is wet gets moved at its next load, but the search change only helps new worlds.
 
@@ -334,14 +367,14 @@ GoudaTry's own ground, as surface rules, so far terrain shows it too. Vanilla's 
   | river beds | sand, gravel and clay (gravel and sand in frozen rivers); the water structure lays the same mosaic per block |
   | sea floors | within 30 of the surface sand with gravel and clay; to 75 sand and gravel; deeper gravel with clay; sand over sandstone in warm seas; gravel and sand in frozen ones |
 
-  Vanilla's bedrock, ore-vein and deepslate rules stay. Every height is for our sea level (96); vanilla's rules were tuned for 63.
+  Vanilla's bedrock, ore-vein and deepslate rules stay (the deepslate now starts at Y 604, see "World raised"). Every height is for our sea level (700 since Dec 13; 96 before); vanilla's rules were tuned for 63.
 - **The surface rules reach deeper.** 26.3 runs them only from `chunk_surface_level` minus about 3 blocks up, and that was our exact ground height, which cut every soil to 2-5 blocks. `chunk_surface_level` (read only by the surface system) is now the ground minus 20, so soils reach their full depth; the noise caves start below that.
 
 Checked with `cargo check` only (no warnings in terrain code) against SDK `11cd443`; the generated data was checked for missing biome files and unresolved rule references. Built into GTmod on Dec 12 as `native-11cd443-3e7fa6419b3d` (from main `eaf844e`, installed with `tools/install_gtmod.py`). Not released to Jace. A Wild Overworld world starts with it (with the world data pack, Dec 12); how the ground looks is not reported yet.
 
 ### The underground pass (Dec 12)
 
-The world is 2,560 blocks tall (Y -1024 to 1536), but vanilla's ores, caves and cave biomes are made for Y -64 to 320. This pass fills the deep world, following the Java Wild Overworld's designs:
+The world is 3,056 blocks tall (Y -1024 to 2032; 2,560 and Y 1536 before the Dec 13 raise), but vanilla's ores, caves and cave biomes are made for Y -64 to 320. This pass fills the deep world, following the Java Wild Overworld's designs:
 
 - **Ores by depth below the ground**, not at fixed heights: the structure `goudatry:wild_ores` (`src/terrain/ores.rs`) places ore veins planned per 32x32-block cell, each at a depth below the local surface:
 
@@ -351,15 +384,15 @@ The world is 2,560 blocks tall (Y -1024 to 1536), but vanilla's ores, caves and 
   | iron | 34 | 28-240 |
   | copper | 21 | 24-150 |
   | gold | 8 | 90-380 |
-  | redstone | 14 | 160-530, never above Y 64 |
+  | redstone | 14 | 160-530, never above Y 668 (old 64) |
   | lapis | 7 | 100-410 |
-  | diamond | 5 | 220-680, never above Y 64 |
-  | emerald | 4 | 30-170, only under mountains |
+  | diamond | 5 | 220-680, never above Y 668 (old 64) |
+  | emerald | 4 | 30-170, only under mountains (ground over Y 1,004, old 400) |
 
-  Also a rich lode in one cell in 16 (copper, or iron under mountains, a big vein streaked with granite or tuff), and a deep tail of 8 veins per cell (diamond, redstone, gold, lapis, iron) from 600 blocks under the ground down to the bottom. Ore only replaces natural stone; below Y 0 or in deepslate and tuff it's the deepslate ore. A mountain has ores all the way through, and a deep sea floor has them under it.
-- **Noise caves through the whole column** (`src/terrain/caves.rs`, the density function `goudatry:wild_caves`): big caverns whose size swells and shrinks with depth band and region, winding tunnels and narrow crawlways. They start 24 blocks under the ground (so they never break the surface or drain a river) and run down to Y -960. The noise settings take the minimum of the land and the caves, so far terrain and chunk fill agree. Vanilla's carvers still add caves and ravines with mouths, up to Y 180, and vanilla's aquifers fill caves with water and some lava.
-- **Cave biomes in 3-D**: lush caves and dripstone caves anywhere above Y -480, the deep dark below Y -520.
-- **Deep ancient cities**: GoudaTry's own `goudatry:ancient_city` starts between Y -880 and -620, in the deep dark only. Vanilla's ancient city is turned off in GoudaTry biomes (it would start at Y -27, where our deep dark never is).
+  Also a rich lode in one cell in 16 (copper, or iron under mountains, a big vein streaked with granite or tuff), and a deep tail of 8 veins per cell (diamond, redstone, gold, lapis, iron) from 600 blocks under the ground (and under Y 424, old -180) down to the bottom. Ore only replaces natural stone; below Y 604 (old 0) or in deepslate and tuff it's the deepslate ore. A mountain has ores all the way through, and a deep sea floor has them under it.
+- **Noise caves through the whole column** (`src/terrain/caves.rs`, the density function `goudatry:wild_caves`): big caverns whose size swells and shrinks with depth band and region, winding tunnels and narrow crawlways. They start 24 blocks under the ground (so they never break the surface or drain a river) and run down to Y -960. The noise settings take the minimum of the land and the caves, so far terrain and chunk fill agree. Vanilla's carvers, raised with the world (`goudatry:cave`, `cave_extra_underground`, `canyon`), still add caves and ravines with mouths, up to Y 784 (old 180), and vanilla's aquifers fill caves with water and some lava.
+- **Cave biomes in 3-D**: lush caves and dripstone caves anywhere above Y 124 (old -480), the deep dark below Y 84 (old -520).
+- **Deep ancient cities**: GoudaTry's own `goudatry:ancient_city` starts between Y -276 and -16 (old -880 and -620), in the deep dark only. Vanilla's ancient city is turned off in GoudaTry biomes (it would start at Y -27, where our deep dark never is).
 - **Every biome is now a GoudaTry copy** of a vanilla one (28 of them), generated by `tools/gen_terrain_data.py` from the 26.3 jar: the same as vanilla's but without vanilla's coal, iron, copper, gold, redstone, lapis, diamond and emerald ore features. Each copy is in every vanilla biome tag its original is in, so mobs, villages and other structures still find them (trial chambers stay out of the oceans, as in vanilla). The ground rules (`goudatry:overworld` surface rules) are vanilla's copied, with each biome check also matching our copies.
 
 Built into GTmod as `native-11cd443-3d6b07e38c80` (from main `8dcf94b`); never play-tested on its own, so the ground pass build covers it too.
@@ -371,8 +404,8 @@ Earlier still, the far-terrain pass (Dec 12) moved the land onto Horizon's densi
 - **The Overworld runs on vanilla's noise generator** with the noise settings `goudatry:wild_overworld`. Its final density is built on our density function `goudatry:wild_floor` (the land's height, rounded to whole blocks). Chunk fill, far terrain, structure heights, aquifers and spawn finding all read the same graph.
 - **Portable maths.** The core's `sin`, `cos`, `exp`, `atan2` and `hypot` use the SDK's StrictMath (`src/terrain/fmath.rs`). A Linux server and a Windows client get identical bits, so chunks and far terrain can't disagree.
 - **Ground blocks** come from the surface rules, driven by our biome choices and ground classes. Far terrain uses the same rules, so distant ground colours match. Our own `surface.rs` only lays river and lake beds.
-- **Water the noise generator can't place** goes in through the structure `goudatry:wild_water` (the `lakes` step, before trees): rivers and lakes, whose surfaces sit above sea level, and the deep sea below Y -54, where vanilla's noise generator always puts lava. It only starts in our river and deep-ocean biomes.
-- Sea level is 96. The dimension type is 26.3's Overworld file with only the height and cloud height changed.
+- **Water the noise generator can't place** goes in through the structure `goudatry:wild_water` (the `lakes` step, before trees): rivers and lakes, whose surfaces sit above sea level, and the deep sea below Y -54, where vanilla's noise generator always puts lava (since the Dec 13 raise no sea floor goes that deep; the fill stays as a guard). It only starts in our river and deep-ocean biomes.
+- Sea level is 700 (96 before the Dec 13 raise). The dimension type is 26.3's Overworld file with only the height and cloud height changed.
 
 ### Known limits
 
@@ -381,21 +414,21 @@ Earlier still, the far-terrain pass (Dec 12) moved the land onto Horizon's densi
 - Water at a chunk edge can be a block or two short where a river only clips the chunk's corner and no 4x4 quart of the chunk is marked as river. Running water fills it in once the chunk ticks.
 - **Ground classes are per 4x4 quart**, blurred by the game's biome zoom, so a cliff's rock edge or a bank's sand strip is a few blocks wide and ragged rather than exact. River beds under the water are exact (the water structure lays them per block).
 - The F3 screen shows the variant id (`goudatry:forest_cliffs`); `/locate biome` needs it too.
-- Other vanilla features keep vanilla's height ranges: geodes, dungeons, dirt, gravel and granite blobs, and the big copper and iron ore veins of the surface rules sit between about Y -64 and 320. Deepslate starts at Y 0 everywhere, so a mountain is stone all the way down to sea level and beyond.
-- **Ocean monuments may float** over deep basins: they sit at a fixed height (about Y 39) while our deep sea floors are far lower.
-- Deep caves below Y -54 that aquifers leave open can hold lava, as vanilla's do at the bottom of the world; with 900 more blocks of caves there is more of it.
+- Other vanilla features keep vanilla's height ranges: geodes, dungeons and the big copper and iron ore veins of the surface rules sit between about Y -64 and 320, which since the Dec 13 raise is 380 to 760 blocks under the sea, deep in the stone column. Deepslate starts at Y 604 (old 0) everywhere, so a mountain is stone all the way down to sea level and beyond.
+- **Ocean monuments are probably buried** since the Dec 13 raise: vanilla builds them at a fixed height (about Y 39), now about 660 blocks under the sea, below most sea floors. To turn them off in our seas, add `has_structure/ocean_monument` to `SKIP_TAGS` in the generator. Trial chambers (Y -40 to -20) now sit 740 blocks under the land.
+- Deep caves below Y -54 that aquifers leave open can hold lava, as vanilla's do at the bottom of the world.
 
 ### Play-test
 
 1. In the Horizon launcher, play **GTmod**. Wait until a build has finished: `install_gtmod.py` puts the new data in place before `native-build` compiles the matching code, and a launch in between runs new data on old code. On Dec 12 that crashed at world load with "minecraft:overworld is not a noise generator".
 2. Create a new world. Under Data Packs, check that "goudatry-worldgen.zip" is listed and turned on (move it to the selected side if not); then under World Type pick **Wild Overworld**. If the game reports a data pack error, copy its message; that's question 1 below.
 3. Fly around in Creative and look for:
-   - wide oceans with shelves and deep basins; dive one deep basin and check there's no lava at the bottom;
+   - wide oceans with shelves and deep basins; dive one deep basin and check there's no lava at the bottom, in loaded chunks and in far terrain;
    - plains rising to foothills, with some huge ranges and snow on the high peaks;
    - rivers that widen downstream, reach the sea with sandy estuary arms, and have lakes, all with water in them;
    - trees, grass and villages;
    - **ground**: grass and dirt in the lowlands (dig in: 7-16 blocks of dirt on flat ground); bare streaked rock on steep mountain faces and gravel scree on the high slopes; sand, gravel and clay along river and lake edges, moss and coarse dirt in the wet band beside them; snow and powder-snow drifts up high; sand, gravel and clay on the sea floor;
-   - **underground** (Spectator helps): caves through the whole column, never opening at the surface; coal and iron near the top of a mountain, diamonds deep under it; lush and dripstone caves; the deep dark and an ancient city below Y -620 (`/locate structure goudatry:ancient_city`);
+   - **underground** (Spectator helps): caves through the whole column, never opening at the surface; coal and iron near the top of a mountain, diamonds deep under it; lush and dripstone caves; the deep dark and an ancient city below Y -16 (`/locate structure goudatry:ancient_city`);
    - **far terrain**: from a mountain top, do distant mountains, coasts and oceans show in the LOD with the right shapes?
    - generation speed.
 
@@ -405,7 +438,7 @@ Existing worlds and other world types don't use any of this, so the injury and c
 |---|---|
 | `src/terrain/noise.rs` | Seeded 2-D and 3-D value noise; warped regional fields whose thresholds pick even shares of the map |
 | `src/terrain/fmath.rs` | Portable `sin`, `cos`, `exp`, `atan2` and `hypot` from the SDK's StrictMath |
-| `src/terrain/geography.rs` | Continents (about 60% ocean), shelves, basins, rare trenches, coasts to foothills, uplift ranges to about 1,400, glacial troughs, snowline, slope |
+| `src/terrain/geography.rs` | Continents (about 60% ocean), shelves, basins, rare trenches, coasts to foothills, uplift ranges to about Y 2,000, glacial troughs, snowline, slope; `RAISE`, `y()`/`yf()` and the soft sea floor (`soft_floor`, nothing below Y -48) |
 | `src/terrain/climate.rs` | Temperature, moisture, and the bamboo and pale-garden selectors (irregular zones, no stripes) |
 | `src/terrain/drainage.rs` | Rivers and lakes: drainage graph on a 1,024-block grid with exact catchments; spill lakes; meanders; terraces; estuary arms and bars; dry gullies; riparian band |
 | `src/terrain/memo.rs` | Thread-safe memo table: eviction costs time but never changes an answer |
@@ -414,7 +447,7 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/biomes.rs` | Surface biomes from climate, height and water (28 GoudaTry copies of vanilla's), widened per 4x4 quart so water chunks get a start; ground classes (`ground`) and their biome variants |
 | `src/terrain/caves.rs` | The density function type `goudatry:wild_caves` (caverns, tunnels, crawlways) and the 3-D cave biomes |
 | `src/terrain/ores.rs` | The structure type `goudatry:wild_ores`: ore veins by depth below the ground |
-| `src/terrain/water.rs` | The structure type `goudatry:wild_water`: river and lake water and beds, deep-sea water below Y -54 |
+| `src/terrain/water.rs` | The structure type `goudatry:wild_water`: river and lake water and beds, and a guard that fills deep-sea water below Y -54 (never needed since the raise) |
 | `src/terrain/shapes.rs` | The density functions `goudatry:wild_solid` and `goudatry:wild_air`: the regions' 3-D shapes |
 | `src/terrain/decor.rs` | The structure `goudatry:wild_decor`: all decoration, regions and flora |
 | `src/terrain/flora/` | The flora families (trees, ground cover), tree sites and footprints |
@@ -425,8 +458,9 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/horizon.rs` | Registers the density function types, the biome source `goudatry:wild` (cave biomes underground) and the structure types; one shared `World` per seed |
 | `tools/gen_terrain_data.py` | Writes the biome copies and ground variants, tags, our surface rules and patch noises, the ancient city and biome names from the 26.3 jar; run it again after a game update or a palette change |
 | `data/goudatry/worldgen/world_preset/wild_overworld.json` | Overworld: `minecraft:noise` with our noise settings and biome source; Nether and End stay vanilla |
-| `data/goudatry/worldgen/noise_settings/wild_overworld.json` | Sea level 96; final density `min((floor - y) / 32, caves)` plus the beardifier; `chunk_surface_level` 20 under the ground; vanilla's aquifers on our surface; the `goudatry:overworld` surface rules |
-| `data/goudatry/dimension_type/wild_overworld.json` | 26.3's Overworld type, made tall: Y -1024 to 1536, clouds at 1024 |
+| `data/goudatry/worldgen/noise_settings/wild_overworld.json` | Sea level 700; height 3,056 from Y -1024; final density `min((floor - y) / 32, caves)` plus the beardifier; `chunk_surface_level` 20 under the ground; vanilla's aquifers on our surface; the `goudatry:overworld` surface rules |
+| `data/goudatry/dimension_type/wild_overworld.json` | 26.3's Overworld type, made tall: Y -1024 to 2032 (height 3,056), `cloud_height` 2024 (clouds at Y 1,000) |
+| `data/goudatry/worldgen/carver/*.json` | Vanilla's cave, extra cave and canyon carvers raised by 604, used by our biomes (generated) |
 | `data/goudatry/worldgen/biome/*.json` | 28 copies of vanilla biomes without vanilla's ore features, and 64 ground variants (generated) |
 | `data/goudatry/worldgen/material_rule/**` | Our surface rules (`overworld/ground*`) and vanilla's bedrock, ore-vein and deepslate rules (generated) |
 | `data/goudatry/worldgen/noise/*.json` | The rules' patch, mosaic and rock-streak noises (generated) |
@@ -444,7 +478,7 @@ All core code is plain Rust with no SDK types besides StrictMath. It's determini
 2. Does far terrain now show our land: the right mountains, coasts and oceans in the distance?
 3. Do rivers and lakes have water, and deep basins water rather than lava?
 4. Do villages and other structures sit on the ground, not buried or floating?
-5. How fast do chunks generate? Every block of the 2,560-tall column runs through the density graph, now with caves.
+5. How fast do chunks generate? Every block of the 3,056-tall column runs through the density graph, now with caves.
 6. Are ores about right: enough coal and iron near the surface, diamonds rare but findable deep down?
 7. Do the deep dark and ancient cities show up, and is the deep world too full of lava?
 8. Does the ground look right: rock on the steep faces rather than grass, scree high up, banks and riverside along the water? Too much or too little of any of them? Do the cliffs' streaks look good?

@@ -4,7 +4,7 @@
 //!
 //! Ridges sit on a 4,096-block grid, two cells in five, with up to five site
 //! attempts per cell, each 590 blocks or more inside the cell's edges. A site
-//! needs dry land with its centre between Y 155 and 590, no sea under the ridge
+//! needs dry land with its centre between Y 759 and 1,194 (old 155 and 590), no sea under the ridge
 //! (sampled every 104 x 72 blocks inside 1.04 of the ellipse) or under its
 //! trail and landings, and no earlier region (Moonwake back to the Grand
 //! Canyon) on the ridge samples. Each ridge is an ellipse 836 blocks long and
@@ -45,7 +45,7 @@
 //! terrain.
 
 use super::super::fmath::Portable;
-use super::super::geography::{Column, Geography, SEA_LEVEL};
+use super::super::geography::{yf, Column, Geography, SEA_LEVEL};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -270,7 +270,7 @@ impl Thunderroot {
             }
             let (x, z) = (lx as i32, lz as i32);
             let centre = self.host.column(x as f64, z as f64);
-            if centre.ocean || centre.surface_y < 155.0 || centre.surface_y > 590.0 {
+            if centre.ocean || centre.surface_y < yf(155.0) || centre.surface_y > yf(590.0) {
                 continue;
             }
             let ridge = Ridge {

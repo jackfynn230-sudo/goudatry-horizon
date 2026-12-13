@@ -4,13 +4,13 @@
 //!
 //! Provinces are the `Shattered` family of the shared six-family region layout
 //! ([`super::thermal::RegionLayout`]): about one slot in six on a 12,288-block
-//! grid, on dry land between Y 130 and 720. Each is an ellipse 1,450-1,750
+//! grid, on dry land between Y 734 and 1,324 (old 130 and 720). Each is an ellipse 1,450-1,750
 //! blocks in radius (0.85 of that north to south) that owns columns inside 90%
 //! of it and fades into the land over its outer 15% and away from riparian
 //! banks.
 //!
 //! The plateau stands 175 blocks over the province base (its centre height,
-//! clamped to Y 175-460), tilted along a seeded axis and folded by +/-18 and
+//! clamped to Y 779-1,064, old 175-460), tilted along a seeded axis and folded by +/-18 and
 //! +/-10 block swells, broken into 20-block benches with 4-block steps. A
 //! meandering trunk gorge up to 235 blocks deep runs along the axis through the
 //! middle 68% of the province (fading out over the next 22%), 64 blocks wide at

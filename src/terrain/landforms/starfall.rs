@@ -4,7 +4,7 @@
 //! Provinces sit on a 12,288-block grid, one candidate per cell in its
 //! south-east quadrant (8,400-9,099 blocks into the cell along x, 2,900-3,599
 //! along z), clear of the six-family region slots and the karst cenotes. A site
-//! needs dry land with its centre between Y 260 and 680 and no sea on any of
+//! needs dry land with its centre between Y 864 and 1,284 (old 260 and 680) and no sea on any of
 //! its nine rim samples, and keeps clear of every Grand Canyon (radius + 4,200
 //! blocks), Primeval Basin and Stone Spires province (both radii + 30), region
 //! layout site and karst province (both radii + 100). Each is a circle
@@ -37,7 +37,7 @@ use std::f64::consts::PI;
 
 use super::super::density::floor_top;
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{yf, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -125,7 +125,7 @@ impl StarfallBasins {
         // The Java centre check read the river-carved sample; the plain
         // geography has no rivers, so only the sea rules a site out here.
         let centre = self.host.column(x as f64, z as f64);
-        if centre.ocean || centre.surface_y < 260.0 || centre.surface_y > 680.0 {
+        if centre.ocean || centre.surface_y < yf(260.0) || centre.surface_y > yf(680.0) {
             return None;
         }
         for dx in [-radius, 0, radius] {

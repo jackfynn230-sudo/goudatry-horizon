@@ -81,7 +81,7 @@
         "invert": {
           "type": "minecraft:y_above",
           "anchor": {
-            "absolute": 306
+            "absolute": 910
           },
           "surface_depth_multiplier": 0,
           "add_stone_depth": false

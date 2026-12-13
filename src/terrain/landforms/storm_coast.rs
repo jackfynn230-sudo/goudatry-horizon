@@ -13,8 +13,8 @@
 //! Within about 135 blocks of sea level the ground is reworked: basalt cliff
 //! bands up to 23 blocks high run along the province axis, rounded bays cut up
 //! to 26 blocks down, and the strand up to 13 blocks above the sea flattens
-//! into a gravel beach 2-6 blocks over the water. Anything under Y 105 is
-//! beach. On the benches between Y 100 and 134 sit rock pools on a 96-block
+//! into a gravel beach 2-6 blocks over the water. Anything under 9 over the
+//! sea is beach. On the benches 4 to 38 over the sea sit rock pools on a 96-block
 //! grid (55% of the cells inside 78% of the radius): lobed ovals 7-11 by 6-9
 //! blocks holding water 2 blocks deep inside a flat rim one block above it.
 //! Rivers keep their banks, and columns more than 150 blocks from sea level are

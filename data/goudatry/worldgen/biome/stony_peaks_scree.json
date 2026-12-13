@@ -82,9 +82,9 @@
     "minecraft:visual/sky_color": "#76a8ff"
   },
   "carvers": [
-    "minecraft:cave",
-    "minecraft:cave_extra_underground",
-    "minecraft:canyon"
+    "goudatry:cave",
+    "goudatry:cave_extra_underground",
+    "goudatry:canyon"
   ],
   "downfall": 0.3,
   "effects": {

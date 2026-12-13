@@ -2,7 +2,7 @@
 //! within inland provinces (Java `EpicStoneSpires`).
 //!
 //! Provinces sit on a 12,288-block grid, four cells in five, on dry land between
-//! Y 130 and 590, clear of Grand Canyons (by 4,200 blocks plus the radius) and
+//! Y 734 and 1,194 (old 130 and 590), clear of Grand Canyons (by 4,200 blocks plus the radius) and
 //! of Primeval Basins. Each is an ellipse 1,750 to 2,250 blocks in radius (0.86
 //! of that north to south). Folded ribs up to 85 blocks high wind along a seeded
 //! axis, leaving broad low lanes between them. Towers sit on a 240-block grid
@@ -24,7 +24,7 @@
 //! out river beds and the blended riparian banks.
 
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{yf, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -102,13 +102,13 @@ impl StoneSpires {
         let (x, z) = (xx as i32, zz as i32);
         let radius = 1750 + bound(h >> 37, 501) as i32;
         let s = self.host.column(x as f64, z as f64);
-        if s.ocean || s.surface_y <= 130.0 || s.surface_y >= 590.0 {
+        if s.ocean || s.surface_y <= yf(130.0) || s.surface_y >= yf(590.0) {
             return None;
         }
         for dx in [-radius, 0, radius] {
             for dz in [-radius, 0, radius] {
                 let c = self.host.column((x + dx) as f64, (z + dz) as f64);
-                if c.ocean || c.surface_y < 110.0 {
+                if c.ocean || c.surface_y < yf(110.0) {
                     return None;
                 }
             }
@@ -138,7 +138,7 @@ impl StoneSpires {
             x,
             z,
             radius,
-            base: s.surface_y.clamp(170.0, 400.0) as i32,
+            base: s.surface_y.clamp(yf(170.0), yf(400.0)) as i32,
             angle: bound(h >> 24, 6283) as f64 / 1000.0,
             salt: h,
         })

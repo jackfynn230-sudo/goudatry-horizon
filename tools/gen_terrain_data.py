@@ -35,7 +35,9 @@ Written, all from the game jar the launcher prepared (%APPDATA%/horizon-launcher
   deepslate rules;
 - data/goudatry/worldgen/noise/*.json: the patch noises those rules use;
 - data/goudatry/worldgen/structure{,_set}/ancient_city*.json: a vanilla ancient city that
-  starts deep (Y -880 to -620), in our deep dark;
+  starts deep (old Y -880 to -620, now Y -276 to -16), in our deep dark;
+- data/goudatry/worldgen/carver/*.json: vanilla's cave, extra-underground cave and canyon
+  carvers raised with the world (`RAISE`), which our biome copies use instead of vanilla's;
 - assets/goudatry/lang/en_us.json: the biome names (other keys are kept).
 
 Usage: python tools/gen_terrain_data.py [--jar PATH] [--strips]
@@ -347,10 +349,20 @@ def flush():
 #   and ash (tuff and gravel) on the volcanoes. The badlands' ground classes are banded rock
 #   and red sand ("mesa"), the mangroves' banks and riverside mud ("mangrove").
 #
-# Every height is for our sea level (96). Far terrain runs the same rules.
+# Every height is for our sea level (700). Far terrain runs the same rules.
 # ---------------------------------------------------------------------------------------------
 
-SEA = 96
+# The world was raised on Dec 13 (src/terrain/geography.rs `RAISE`): sea level 96 became 700, so
+# the deepest sea floor sits above vanilla's lava line. Heights the design gave as absolute Y
+# are written y(N), "Y N in the old world".
+RAISE = 604
+SEA = 96 + RAISE
+
+
+def y(old):
+    """Old-world absolute height `old`, in the raised world."""
+    return old + RAISE
+
 PATCH = "goudatry:ground_patch"      # patches about 16 blocks across
 MOSAIC = "goudatry:ground_mosaic"    # mosaics about 8 blocks across
 STRATA = "goudatry:rock_strata"      # 3-D streaks in rock faces
@@ -379,6 +391,9 @@ CLIMATE = {
     "frozen_peaks": "cold", "stony_peaks": "temperate", "titan_redwood_valley": "temperate",
     "cloud_canopy_highlands": "wet",
 }
+
+# Vanilla carvers our biomes use raised copies of (`main`).
+RAISED_CARVERS = ["cave", "cave_extra_underground", "canyon"]
 
 MAX = 1.7976931348623157e308
 ON_FLOOR = "minecraft:on_floor"
@@ -1097,13 +1112,14 @@ def depth(n):
 
 
 def rock_rule(rock):
+    """The banded rock, laid out in old-world heights (Java's phase) and raised with the world."""
     period, bands, low, high = rock
     rules = []
     for k in range(high // period, low // period - 1, -1):
         for start, name in reversed(bands):
-            y = k * period + start
-            if low <= y <= high:
-                rules.append(when(above(y), block(name)))
+            old = k * period + start
+            if low <= old <= high:
+                rules.append(when(above(y(old)), block(name)))
     return seq(*rules)
 
 
@@ -1459,6 +1475,23 @@ def main():
           f"with {len(ALL_LAND) * len(GROUNDS)} ground variants, {len(region_biomes())} region biomes, "
           f"{removed} ore features left out")
 
+    # Vanilla's carvers start their caves and canyons at fixed heights (caves up to Y 180,
+    # canyons Y 10 to 67), made for its sea at 63. Our copies raised with the world, so cave
+    # mouths still open on the land; `above_bottom` anchors stay at the world's floor.
+    raised = {}
+    for c in RAISED_CARVERS:
+        carver = load(f"{data}worldgen/carver/{c}.json")
+        for k, v in carver["y"].items():
+            if isinstance(v, dict) and "absolute" in v:
+                carver["y"][k] = {"absolute": y(v["absolute"])}
+        dump(f"data/goudatry/worldgen/carver/{c}.json", carver)
+        raised[f"minecraft:{c}"] = f"goudatry:{c}"
+    for path, biome in OUT.items():
+        if path.startswith("data/goudatry/worldgen/biome/"):
+            carvers = biome.get("carvers", [])
+            carvers = [carvers] if isinstance(carvers, str) else carvers
+            biome["carvers"] = [raised.get(c, c) for c in carvers]
+
     # Vanilla biome tags that name an original directly gain our copy.
     prefix = f"{data}tags/worldgen/biome/"
     tags = 0
@@ -1522,6 +1555,11 @@ def main():
             return [rewrite(v, refs) for v in node]
         if isinstance(node, dict):
             out = {k: rewrite(v, refs) for k, v in node.items()}
+            if node.get("type") in ("minecraft:vertical_gradient", "minecraft:y_above"):
+                # Vanilla's deepslate (Y 0 to 8) moves up with the world.
+                for k, v in out.items():
+                    if isinstance(v, dict) and "absolute" in v:
+                        out[k] = {**v, "absolute": y(v["absolute"])}
             if node.get("type") == "minecraft:biome":
                 ids = node["biome_is"] if isinstance(node["biome_is"], list) else [node["biome_is"]]
                 out["biome_is"] = ids + [twins[i] for i in ids if i in twins]
@@ -1544,7 +1582,7 @@ def main():
     city = load(f"{data}worldgen/structure/ancient_city.json")
     city["biomes"] = "#goudatry:has_structure/ancient_city"
     city["start_height"] = {"type": "minecraft:uniform",
-                            "min_inclusive": {"absolute": -880}, "max_inclusive": {"absolute": -620}}
+                            "min_inclusive": {"absolute": y(-880)}, "max_inclusive": {"absolute": y(-620)}}
     dump("data/goudatry/worldgen/structure/ancient_city.json", city)
     cities = load(f"{data}worldgen/structure_set/ancient_cities.json")
     cities["placement"]["salt"] = 20083233

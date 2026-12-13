@@ -7,6 +7,7 @@
 use std::f64::consts::PI;
 
 use super::super::super::fmath::Portable;
+use super::super::super::geography::yf;
 use super::super::super::noise::{field, ramp, salt};
 use super::{Bed, LOWEST, SEA};
 
@@ -97,14 +98,17 @@ impl Deep {
         let mut floor = floor;
         if quiet > 0.0 {
             let basin_y =
-                -450.0 + 58.0 * field(self.basin_bed, x, z, 5_100.0) + 9.0 * field(self.basin_hills, x, z, 730.0);
+                yf(-450.0) + 58.0 * field(self.basin_bed, x, z, 5_100.0) + 9.0 * field(self.basin_hills, x, z, 730.0);
             floor += (basin_y - floor) * quiet * 0.86;
         }
         let rift = self.rift(x, z) * ramp(depth, 380.0, 560.0) * fade;
         if rift > 0.0 {
             let cut = rift * (235.0 + 220.0 * ramp(self.thermal(x, z), -0.3, 0.5));
             floor -= (cut - trench).max(0.0);
-            if rift > 0.35 && SEA - floor > 750.0 {
+            // Java 750. This is the unsqueezed floor, but anything deeper than
+            // 740 is squeezed into 8 blocks by `geography::soft_floor`, so the
+            // pockets start at 690, where they still show.
+            if rift > 0.35 && SEA - floor > 690.0 {
                 let pocket = self.pocket(x, z);
                 if pocket > 0.30 {
                     floor -= 8.0 + 30.0 * ramp(pocket, 0.30, 0.70);
@@ -120,16 +124,19 @@ impl Deep {
             return None;
         }
         let rift = self.rift(x, z);
-        if depth > 750.0 && rift > 0.35 && self.pocket(x, z) > 0.40 {
+        // Java 750, 830 and 760: the world raise (Dec 13) squeezes floors below
+        // Y -40 into 8 blocks, so final depths stop near 748. Brine starts at
+        // 690, hadal rock at 720, and silt stops at 720.
+        if depth > 690.0 && rift > 0.35 && self.pocket(x, z) > 0.40 {
             return Some(Bed::Brine);
         }
-        if depth > 830.0 && rift > 0.55 {
+        if depth > 720.0 && rift > 0.55 {
             return Some(Bed::HadalRock);
         }
         if depth > 400.0 && self.thermal(x, z) > 0.22 && field(self.vent_ridge, x, z, 1_500.0).abs() < 0.28 {
             return Some(Bed::VentRock);
         }
-        if depth < 760.0 && self.basin(x, z) > 0.62 {
+        if depth < 720.0 && self.basin(x, z) > 0.62 {
             return Some(Bed::Silt);
         }
         None

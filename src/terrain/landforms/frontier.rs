@@ -3,8 +3,8 @@
 //!
 //! Provinces sit on a 16,384-block grid, one candidate per cell 1,600-14,599
 //! blocks into it along both axes, each kind with equal odds. A site is a
-//! circle 1,100-1,450 blocks in radius whose centre is dry land between Y 220
-//! and 660 with no sea on any of its nine rim samples. It keeps clear of every
+//! circle 1,100-1,450 blocks in radius whose centre is dry land between Y 824
+//! and 1,264 (old Y 220 and 660) with no sea on any of its nine rim samples. It keeps clear of every
 //! region layout site, karst province, starfall basin and cosmic region in
 //! reach (radii + 100), every Grand Canyon (radius + 4,200 blocks) and every
 //! Stone Spires and Primeval Basin province (radii + 100). It owns columns
@@ -57,7 +57,7 @@
 use std::f64::consts::{PI, TAU};
 
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{yf, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -169,7 +169,7 @@ impl FrontierRegions {
         // riparian banks); the plain geography has no rivers, so only the sea
         // rules a site out here.
         let centre = self.host.column(x as f64, z as f64);
-        if centre.ocean || centre.water_depth() > 0.0 || centre.surface_y < 220.0 || centre.surface_y > 660.0 {
+        if centre.ocean || centre.water_depth() > 0.0 || centre.surface_y < yf(220.0) || centre.surface_y > yf(660.0) {
             return None;
         }
         for dx in [-radius, 0, radius] {

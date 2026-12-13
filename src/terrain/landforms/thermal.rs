@@ -6,7 +6,7 @@
 //! The layout cuts the world into a 12,288-block grid with two site slots per
 //! cell, each a seeded one of six families (so about one slot in six is
 //! thermal). A thermal site needs temperature above 0.45, dry land between
-//! Y 130 and 720 with no sea under its radius, and room clear of Grand Canyons,
+//! Y 734 and 1,324 (old 130 and 720) with no sea under its radius, and room clear of Grand Canyons,
 //! Primeval Basins and Stone Spires. It is an ellipse 800 to 1,050 blocks in
 //! radius (0.85 of that north to south). The ground tilts one block in ten
 //! along a seeded axis with a ±12 block swell, broken into 10-block travertine
@@ -35,7 +35,7 @@
 
 use super::super::climate::Climate;
 use super::super::fmath::Portable;
-use super::super::geography::{Geography, SEA_LEVEL};
+use super::super::geography::{yf, Geography, SEA_LEVEL};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -146,7 +146,7 @@ impl RegionLayout {
         let valid = if family == Family::Coast {
             land && water && (s.surface_y - SEA_LEVEL as f64).abs() < 180.0
         } else {
-            !s.ocean && !water && s.surface_y > 130.0 && s.surface_y < 720.0
+            !s.ocean && !water && s.surface_y > yf(130.0) && s.surface_y < yf(720.0)
         };
         if !valid {
             return None;
@@ -190,7 +190,7 @@ impl RegionLayout {
             x,
             z,
             radius,
-            base: s.surface_y.clamp(175.0, 460.0) as i32,
+            base: s.surface_y.clamp(yf(175.0), yf(460.0)) as i32,
             angle: bound(h >> 19, 6283) as f64 / 1000.0,
             salt: h,
         })

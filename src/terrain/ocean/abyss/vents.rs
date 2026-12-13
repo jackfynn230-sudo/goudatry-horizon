@@ -232,7 +232,9 @@ impl Vents {
             let depth = c.water_depth();
             (c.ocean
                 && depth > 350.0
-                && depth < 760.0
+                // Java 760: the soft sea floor (Dec 13) puts trench floors at
+                // 740-748, so quiet basins stop at 720, as the silt does.
+                && depth < 720.0
                 && sea.temperature(fx, fz) > 0.48
                 && sea.basin(fx, fz) > 0.60)
                 .then(|| Stack {

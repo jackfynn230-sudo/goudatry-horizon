@@ -21,10 +21,11 @@
 //!     0.16) and tributaries (840) up to 235 blocks deep;
 //!   - deep basins and rifts (`deep::Deep::floor`, under 350 blocks of water or
 //!     more): quiet sediment basins (7,600-block field) flattened 86% of the
-//!     way towards Y -450 (±67), and continuous hadal rifts (a warped
+//!     way towards old Y -450 (`yf(-450.0)`, Y 154, ±67), and continuous hadal rifts (a warped
 //!     5,900-block axis in 12,000-block provinces) 235 to 455 blocks deep, with
-//!     brine pockets (190-block field) 8 to 38 blocks deeper again under 750
-//!     blocks of water. The geography's own trenches already cut below its
+//!     brine pockets (190-block field) 8 to 38 blocks deeper again under 690
+//!     blocks of water (Java 750; lowered so they still show above the soft
+//!     sea floor, see `geography::soft_floor`). The geography's own trenches already cut below its
 //!     plain deepest floor (697 blocks of water): there a rift only deepens
 //!     past the trench (the deeper of the two wins, never their sum), and
 //!     basins fade out over the trench's first 120 blocks instead of filling
@@ -59,7 +60,7 @@
 //!   and more, 0.40 and warmer) brine pockets get soul soil, hadal rifts
 //!   blackstone, hydrothermal ridges basalt and quiet basins mud over clay;
 //!   elsewhere, under 30 blocks of water or more, rock outcrops on the rise
-//!   axes (stone, or deepslate below Y 0) under 70 or more, dark tuff patches
+//!   axes (stone, or deepslate below old Y 0, `y(0)`) under 70 or more, dark tuff patches
 //!   under 430 or more, clay patches, and gravel sediment otherwise. A bed
 //!   never thins the rock over a buried cave below one block. The tropical
 //!   seas' own beds (`super::tropical`) are written after these.
@@ -82,7 +83,7 @@ mod rocks;
 use std::sync::Arc;
 
 use super::super::climate::Climate;
-use super::super::geography::{Geography, MIN_Y, SEA_LEVEL};
+use super::super::geography::{y, Geography, MIN_Y, SEA_FLOOR_MIN, SEA_LEVEL};
 use super::super::landforms::{Band, Features as Hooks};
 use super::super::memo::Memo;
 use super::super::noise::{field, ramp, salt};
@@ -92,7 +93,9 @@ use deep::Deep;
 use rocks::{Bridge, Shard};
 
 const SEA: f64 = SEA_LEVEL as f64;
-/// The geography's lowest floor.
+/// An internal guard near the world's bottom, never reached in practice. The
+/// geography squeezes the finished floor above the lava line afterwards
+/// (`geography::soft_floor`), so the geology works on the unsqueezed floor.
 const LOWEST: f64 = MIN_Y as f64 + 70.0;
 /// The geography's plain deepest floor (2 + 595 + 100 blocks of water, before
 /// its trenches): water deeper than this is a trench.
@@ -352,7 +355,7 @@ impl Features {
             }
         };
         match bed {
-            Bed::Rock => band(2, if top < 0 { DEEPSLATE } else { STONE }),
+            Bed::Rock => band(2, if top < y(0) { DEEPSLATE } else { STONE }),
             Bed::Sediment | Bed::Drift => band(2, GRAVEL),
             Bed::Clay => band(2, CLAY),
             Bed::Dark => band(2, TUFF),
@@ -392,8 +395,16 @@ impl Hooks for Features {
         }
         let Some(top) = self.sea_top(x, z) else { return };
         // Caves that reached the floor already dropped it (`Shape::reshape`);
-        // the ones under it are buried undercuts.
-        out.extend(caves.iter().filter(|c| c.0 <= top).map(|c| (c.0, c.1 - 1)));
+        // the ones under it are buried undercuts. A deep canyon's caves can sit
+        // below the squeezed floor (`geography::soft_floor`): nothing opens
+        // under `SEA_FLOOR_MIN`, where the far terrain would fill them with lava.
+        out.extend(
+            caves
+                .iter()
+                .filter(|c| c.0 <= top)
+                .map(|c| (c.0.max(SEA_FLOOR_MIN), c.1 - 1))
+                .filter(|c| c.0 <= c.1),
+        );
     }
 
     fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {

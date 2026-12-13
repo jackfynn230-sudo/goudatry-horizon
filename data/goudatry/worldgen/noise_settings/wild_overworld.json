@@ -1,12 +1,12 @@
 {
-  "sea_level": 96,
+  "sea_level": 700,
   "disable_mob_generation": false,
   "legacy_random_source": false,
   "default_block": "minecraft:stone",
   "default_fluid": "minecraft:water",
   "noise": {
     "min_y": -1024,
-    "height": 2560
+    "height": 3056
   },
   "noise_router": {
     "final_density": {
@@ -30,8 +30,8 @@
                   "axis": "y",
                   "from_coordinate": -1024,
                   "from_value": 1024.0,
-                  "to_coordinate": 1536,
-                  "to_value": -1536.0
+                  "to_coordinate": 2032,
+                  "to_value": -2032.0
                 }
               }
             },

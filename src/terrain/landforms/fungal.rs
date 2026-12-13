@@ -3,7 +3,7 @@
 //!
 //! Sites come from the shared six-family region layout
 //! ([`super::thermal::RegionLayout`]): about one slot in six on a 12,288-block
-//! grid, on dry land between Y 130 and 720 with no sea under it, clear of
+//! grid, on dry land between Y 734 and 1,324 (old 130 and 720) with no sea under it, clear of
 //! Grand Canyons, Primeval Basins and Stone Spires. Each is an ellipse 1,100 to
 //! 1,400 blocks in radius (0.85 of that north to south). A plateau at the
 //! centre's height (±14 blocks of swell) is cut by one meandering trunk chasm

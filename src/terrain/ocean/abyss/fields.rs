@@ -104,14 +104,16 @@ impl Sea {
     /// bed order of `deep::Deep::bed`, in seas at 0.40 and warmer.
     pub fn silt(&self, x: f64, z: f64, top: i32) -> bool {
         let depth = (SEA_LEVEL - 1 - top) as f64;
-        if !(350.0..760.0).contains(&depth) || self.temperature(x, z) < 0.40 {
+        // As `deep::Deep::bed` (Java 760, 750 and 830): the world raise (Dec 13)
+        // squeezes floors below Y -40 into 8 blocks, so final depths stop near 748.
+        if !(350.0..720.0).contains(&depth) || self.temperature(x, z) < 0.40 {
             return false;
         }
         let rift = self.rift(x, z);
-        if depth > 750.0 && rift > 0.35 && field(self.pocket, x, z, 190.0) > 0.40 {
+        if depth > 690.0 && rift > 0.35 && field(self.pocket, x, z, 190.0) > 0.40 {
             return false;
         }
-        if depth > 830.0 && rift > 0.55 {
+        if depth > 720.0 && rift > 0.55 {
             return false;
         }
         if depth > 400.0 && self.thermal(x, z) > 0.22 && field(self.vent_ridge, x, z, 1_500.0).abs() < 0.28 {

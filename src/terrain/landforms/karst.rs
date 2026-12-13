@@ -4,7 +4,7 @@
 //! Provinces sit on a 12,288-block grid, offset diagonally from the other
 //! regions (centre 2,850-3,499 blocks into the cell along x, 8,150-8,799 along
 //! z). Every cell is a candidate; a site is kept when its centre is dry land
-//! between Y 190 and 650 in a warm (temperature > 0.43), wet (moisture > 0.43)
+//! between Y 794 and 1,254 (old 190 and 650) in a warm (temperature > 0.43), wet (moisture > 0.43)
 //! climate, and none of the eight rim points one radius away is sea. Each is an
 //! ellipse 1,350-1,699 blocks in radius (squashed to 94% across z) that owns
 //! columns out to 94% of that ellipse and fades into the land over its outer 22%.
@@ -34,7 +34,7 @@
 use super::super::climate::Climate;
 use super::super::density::floor_top;
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{yf, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -128,8 +128,8 @@ impl KarstCenotes {
         let centre = self.host.column(x as f64, z as f64);
         if centre.ocean
             || centre.water_depth() > 0.0
-            || centre.surface_y <= 190.0
-            || centre.surface_y >= 650.0
+            || centre.surface_y <= yf(190.0)
+            || centre.surface_y >= yf(650.0)
             || self.climate.temperature(x as f64, z as f64) <= 0.43
             || self.climate.moisture(x as f64, z as f64) <= 0.43
         {

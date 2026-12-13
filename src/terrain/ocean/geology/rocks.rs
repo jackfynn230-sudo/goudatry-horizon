@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 
 use super::super::super::climate::Climate;
 use super::super::super::fmath::Portable;
-use super::super::super::geography::{Geography, SEA_LEVEL};
+use super::super::super::geography::{y as raised, Geography, SEA_LEVEL};
 use super::super::super::landforms::{bound, Band};
 use super::super::super::noise::{mix, salt};
 use super::canyons::Province;
@@ -39,7 +39,7 @@ fn stone(y: i32, salt: i32) -> &'static str {
     match (y + salt).div_euclid(17).rem_euclid(8) {
         0 => CALCITE,
         1 | 2 => TUFF,
-        _ if y < 0 => DEEPSLATE,
+        _ if y < raised(0) => DEEPSLATE,
         _ => STONE,
     }
 }

@@ -3,7 +3,7 @@
 //!
 //! Basins sit on an 8,192-block grid, about three cells in four, in warm wet
 //! climate (temperature above 0.57, moisture above 0.53) on dry land between
-//! Y 135 and 480, and at least 3,650 blocks plus their radius from any Grand
+//! Y 739 and 1,084 (old Y 135 and 480, `yf`), and at least 3,650 blocks plus their radius from any Grand
 //! Canyon. Each is an ellipse 1,450 to 1,900 blocks in radius (0.84 of that
 //! across a seeded axis). The floor lies 42 blocks under the centre's ground,
 //! rising 155 blocks to the rim along `q^1.9` with a ±5 block ripple; the bowl
@@ -28,7 +28,7 @@
 use super::super::climate::Climate;
 use super::super::drainage::Drainage;
 use super::super::fmath::Portable;
-use super::super::geography::{Geography, SEA_LEVEL};
+use super::super::geography::{yf, Geography, SEA_LEVEL};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -127,8 +127,8 @@ impl PrimevalBasins {
         let radius = 1450 + bound(h >> 33, 451) as i32;
         let centre = self.host.column(x as f64, z as f64);
         if centre.ocean
-            || centre.surface_y <= 135.0
-            || centre.surface_y >= 480.0
+            || centre.surface_y <= yf(135.0)
+            || centre.surface_y >= yf(480.0)
             || self.climate.temperature(x as f64, z as f64) <= 0.57
             || self.climate.moisture(x as f64, z as f64) <= 0.53
         {
@@ -137,7 +137,7 @@ impl PrimevalBasins {
         for dx in [-radius, 0, radius] {
             for dz in [-radius, 0, radius] {
                 let c = self.host.column((x + dx) as f64, (z + dz) as f64);
-                if c.ocean || c.surface_y < 115.0 || c.surface_y > 620.0 || c.water_depth() > 0.0 {
+                if c.ocean || c.surface_y < yf(115.0) || c.surface_y > yf(620.0) || c.water_depth() > 0.0 {
                     return None;
                 }
             }
@@ -158,7 +158,7 @@ impl PrimevalBasins {
             x,
             z,
             radius,
-            base: centre.surface_y.clamp(175.0, 380.0) as i32,
+            base: centre.surface_y.clamp(yf(175.0), yf(380.0)) as i32,
             angle: bound(h >> 20, 6283) as f64 / 1000.0,
             salt: h,
         })

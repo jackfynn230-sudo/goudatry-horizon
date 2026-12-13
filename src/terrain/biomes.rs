@@ -25,7 +25,7 @@
 //!   blackstone, magma or ash biome, so the surface rules can lay that ground.
 //! - **Cloud Canopy Highlands** (`EpicMegaBiomeRegions.cloud`): wet temperate
 //!   uplands 340 to 1,210 above the sea where `Geography::cloud_highland` is over
-//!   0.37. Their snowline is raised to Y 1,210, as in Java.
+//!   0.37. Their snowline is raised to old Y 1,210 (`y(1210)`), as in Java.
 //! - **Titan Redwood Valley** (`EpicMegaBiomeRegions.redwood`): humid temperate
 //!   forest provinces 24 to 290 above the sea, from a 5,500-block field.
 //! - **Habitat variants** (`EpicHabitatBiomes`): each base biome splits into its
@@ -55,7 +55,7 @@
 use std::sync::OnceLock;
 
 use super::density::floor_top;
-use super::geography::SEA_LEVEL;
+use super::geography::{yf, SEA_LEVEL};
 use super::landforms::{Material, Region};
 use super::noise::{field01, mix, salt, value};
 use super::volcanic::VolcanicGround;
@@ -403,10 +403,16 @@ pub const DRIPSTONE_CAVES: u16 = 26;
 pub const DEEP_DARK: u16 = 27;
 
 /// Below this y, open fluid from the noise generator is lava (vanilla's global
-/// fluid rule), so the water structure replaces it with sea.
+/// fluid rule, `min(-54, sea level)`), so the water structure replaces it with
+/// sea. Since the Dec 13 raise no sea floor goes below `SEA_FLOOR_MIN` (Y -48),
+/// so this never happens in chunk fill any more; it stays as a cheap guard.
+/// Horizon's far terrain uses the same rule and has no such fix, which is why
+/// the world was raised.
 pub const LAVA_LINE: i32 = -54;
 /// Oceans whose floor is below this get a deep-ocean biome of ours: 40 blocks of
 /// margin above the lava line, so every column that needs fixing is covered.
+/// Only squeezed trench floors (Y -48 to -14) reach it now; they would be deep
+/// variants anyway.
 const DEEP_FLOOR: i32 = LAVA_LINE + 40;
 /// Water this cold gets the frozen variants, which freeze their surface.
 const COLD: f64 = 0.18;
@@ -416,8 +422,8 @@ const CHILLY: f64 = 0.38;
 const LUKEWARM: f64 = 0.70;
 /// Seas deeper than this get the deep variants.
 const DEEP_WATER: f64 = 160.0;
-/// The Java cloud highlands' raised snowline (absolute Y).
-const CLOUD_SNOWLINE: f64 = 1210.0;
+/// The Java cloud highlands' raised snowline (absolute: old Y 1,210).
+const CLOUD_SNOWLINE: f64 = yf(1210.0);
 
 /// Field salts.
 const HABITAT: u64 = 0x4841_4249_5441_5434; // "HABITAT4"

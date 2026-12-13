@@ -3,20 +3,20 @@
 //!
 //! Sites sit on a 6,144-block grid, one per cell at most, from up to 14 seeded
 //! positions 540 blocks clear of the cell edges. A site needs plain geography
-//! between Y 96 - 150 and 96 + 95 at its mouth, and one of the four cardinal
+//! from 150 under to 95 over sea level at its mouth, and one of the four cardinal
 //! directions (starting from a seeded one) where the ground 126 blocks seaward is
 //! open sea 9 to 125 blocks deep and 204 blocks inland is dry land no higher
-//! than Y 96 + 115. It keeps clear of every site of the six-family region layout,
+//! than 115 over the sea. It keeps clear of every site of the six-family region layout,
 //! at the mouth and 294 blocks inland. The inlet's frame runs `u` inland along
 //! that direction and `v` across it: 152 blocks seaward to 294 inland and 139 to
 //! each side, fading in over 33 blocks at sea, 47 at the head and 42 at the
 //! flanks.
 //!
 //! A meandering channel line (13 blocks of sway plus 4 of ripple) runs up the
-//! middle. The ground rises from Y 96 + 8 at the mouth to about 96 + 45 inland,
+//! middle. The ground rises from 8 over the sea at the mouth to about 45 inland,
 //! 18 blocks more away from the channel, with a 5-block swell. An open cove 9
 //! blocks under the sea fills the mouth within about 15 to 32 blocks of the
-//! channel, and the coast eases out to a sea floor of Y 96 - 8 over the seaward
+//! channel, and the coast eases out to a sea floor 8 under the sea over the seaward
 //! 107 blocks. More than 38 blocks off the channel the ground steps up in
 //! 5-block shelves, except along two winding walkways 57 blocks either side.
 //! Rock pools sit on a 38 by 36 block grid (three cells in four, 39 or more
@@ -25,7 +25,7 @@
 //! blocks over the water. Rivers and lakes survive in the outer 9% of the fade.
 //!
 //! Surfaces where the blend passes 0.38: gravel shingle on wet ground and below
-//! Y 96 + 8; moss patches on high shelves 49 or more blocks off the channel;
+//! 8 over the sea; moss patches on high shelves 49 or more blocks off the channel;
 //! otherwise basalt with deepslate shale bands (4 rows in 13, offset every 34
 //! blocks inland).
 //!
@@ -33,7 +33,7 @@
 //! `EpicMoonwakeNative`), where the blend reaches 0.91. An upper stream gallery
 //! follows the channel line from 77 blocks seaward to 226 inland (`voids`),
 //! about 13 blocks either side of it (4 + 3 of sway), narrowing out over its
-//! last 31 blocks, its roof Y 106 to 119 and always 2 blocks under the ground.
+//! last 31 blocks, its roof 10 to 23 over the sea and always 2 blocks under the ground.
 //! Its stream steps up one block every 23 blocks past u = 94; the outer bank is
 //! a dry calcite and tuff shelf a block above the water (a pearlescent
 //! froglight under calcite now and then at the wall), and the stream bed is
@@ -42,9 +42,9 @@
 //! with a falling-water seep down its wall. Between u = -31 and 12 a basalt
 //! crown 5 blocks thick arches over the water opening, on basalt feet from
 //! u = -35 to -13 (`solids`). A flooded bypass 7 blocks either side of its line
-//! swings up to 27 blocks round the narrows from u = 3 to 155, floored at Y 80
+//! swings up to 27 blocks round the narrows from u = 3 to 155, floored 16 under the sea
 //! (plus or minus 4) in tuff and deepslate with gold and copper ore lumps by its
-//! walls, and domes up to Y 102 at u = 45 and 105 (`voids`). On the shore
+//! walls, and domes up to 6 over the sea at u = 45 and 105 (`voids`). On the shore
 //! (`details`): calcite and tuff rims round the rock pools, sea pickles and
 //! seagrass in shallows up to 6 deep, and on dry shelves 33 or more blocks off
 //! the channel basalt boulders up to 9 high (some moss-capped) and moss patches

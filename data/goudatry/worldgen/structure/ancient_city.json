@@ -40,10 +40,10 @@
   "start_height": {
     "type": "minecraft:uniform",
     "min_inclusive": {
-      "absolute": -880
+      "absolute": -276
     },
     "max_inclusive": {
-      "absolute": -620
+      "absolute": -16
     }
   },
   "start_jigsaw_name": "minecraft:city_anchor",

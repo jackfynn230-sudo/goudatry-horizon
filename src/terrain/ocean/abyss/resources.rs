@@ -3,7 +3,7 @@
 //! admitted deposits on the deep sea bed. Sizes and odds are in `super`'s docs.
 //!
 //! - *Nodule fields* (2,048-block cells): ellipses of `abyssal_mineral_nodules`
-//!   on quiet basin floors 400 to 800 deep.
+//!   on quiet basin floors 400 to 720 deep (Java 800).
 //! - *Ore pockets* (192-block cells): buried ellipsoids under the bed, each
 //!   betrayed by a patch of clay and gravel over it, and seams in steep deep
 //!   slopes.
@@ -11,7 +11,11 @@
 //!   ground beside some black smokers.
 //! - *Riftstone lodes* (6,144-block cells): a connected body of
 //!   `abyssal_riftstone` grown from an exposed face on remote rift and vent
-//!   floors over 850 deep.
+//!   floors over 725 deep (Java 850).
+//!
+//! Depth gates past 697 (the plain deepest floor) are lowered from Java's:
+//! the world raise (Dec 13) squeezes floors below Y -40 into 8 blocks, so
+//! final depths stop near 748.
 //!
 //! Every plan is memoised per cell. Hidden ore only replaces ground (at or
 //! under the column's top block, or a chimney apron for vent pockets) and
@@ -23,6 +27,7 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use super::super::super::fmath::Portable;
+use super::super::super::geography::y as raised;
 use super::super::super::landforms::{cell, Band};
 use super::super::super::memo::Memo;
 use super::super::super::noise::mix;
@@ -69,9 +74,9 @@ pub enum Ore {
 }
 
 impl Ore {
-    /// Java `EpicOreField.Kind.block`: the deepslate ore below Y 0.
+    /// Java `EpicOreField.Kind.block`: the deepslate ore below old Y 0 (`y(0)`).
     pub fn block(self, y: i32) -> &'static str {
-        let deep = y < 0;
+        let deep = y < raised(0);
         match (self, deep) {
             (Ore::Coal, false) => "minecraft:coal_ore",
             (Ore::Coal, true) => "minecraft:deepslate_coal_ore",
@@ -224,7 +229,8 @@ impl Resources {
         mix(self.sea.seed ^ tag ^ mix(times(gx, 71933)) ^ mix(times(gz, 39317)))
     }
 
-    /// Java `field`: up to nine tries for a quiet basin floor 400 to 800 deep.
+    /// Java `field`: up to nine tries for a quiet basin floor 400 to 720 deep
+    /// (Java 800).
     pub fn field(&self, gx: i32, gz: i32) -> Option<Field> {
         self.fields.get_or_compute((gx, gz), || {
             let h = self.cell_salt(FIELD_TAG, gx, gz);
@@ -235,7 +241,7 @@ impl Resources {
                 let (fx, fz) = (x as f64, z as f64);
                 let s = self.sea.column(x, z);
                 if !deep(&s, 400.0)
-                    || s.water_depth() > 800.0
+                    || s.water_depth() > 720.0
                     || self.sea.basin(fx, fz) < 0.5
                     || self.sea.rift(fx, fz) > 0.4
                 {
@@ -281,7 +287,7 @@ impl Resources {
             let mut out = Vec::new();
             let rich_roll = |h: u64| n(mix(h ^ DIAMOND_TAG), 8) == 0;
             if buried {
-                let ore = if depth > 800.0 && n(h >> 8, 100) < 6 {
+                let ore = if depth > 700.0 && n(h >> 8, 100) < 6 {
                     Ore::Diamond
                 } else {
                     match n(h >> 17, 10) {
@@ -307,7 +313,7 @@ impl Resources {
                 let lo = px.min(nx).min(pz.min(nz));
                 if hi - lo >= 12.0 {
                     let angle = (pz - nz).patan2(px - nx) + PI / 2.0;
-                    let ore = if depth >= 800.0 && n(h >> 15, 100) < 12 {
+                    let ore = if depth >= 700.0 && n(h >> 15, 100) < 12 {
                         Ore::Diamond
                     } else {
                         match n(h >> 24, 10) {
@@ -363,7 +369,7 @@ impl Resources {
     }
 
     /// Java `lode`: up to twelve tries for a remote rift or vent floor over
-    /// 850 deep (650 for 256 blocks round), growing a connected body from the
+    /// 725 deep (Java 850; 650 for 256 blocks round), growing a connected body from the
     /// exposed face nearest the centre, through the floor and up to three
     /// blocks under it, in the order of a hash.
     pub fn lode(&self, vents: &Vents, gx: i32, gz: i32) -> Option<Arc<Lode>> {
@@ -375,7 +381,7 @@ impl Resources {
                 let z = gz * WARP_GRID + 128 + n(q >> 23, 5888) as i32;
                 let (fx, fz) = (x as f64, z as f64);
                 let s = self.sea.column(x, z);
-                if !deep(&s, 850.0) || (self.sea.rift(fx, fz) < 0.45 && self.sea.thermal(fx, fz) < 0.35) {
+                if !deep(&s, 725.0) || (self.sea.rift(fx, fz) < 0.45 && self.sea.thermal(fx, fz) < 0.35) {
                     continue;
                 }
                 let remote = [(256, 0), (-256, 0), (0, 256), (0, -256)]
@@ -397,7 +403,7 @@ impl Resources {
                             continue;
                         }
                         let c = self.sea.column(x + dx, z + dz);
-                        if !deep(&c, 830.0) {
+                        if !deep(&c, 715.0) {
                             continue;
                         }
                         let floor = top(&c);
@@ -500,8 +506,8 @@ impl Resources {
             }
         }
 
-        // Riftstone lodes, in ground over 830 deep.
-        if depth >= 830.0 {
+        // Riftstone lodes, in ground over 715 deep (Java 830).
+        if depth >= 715.0 {
             for gx in cell(x - 6, WARP_GRID)..=cell(x + 6, WARP_GRID) {
                 for gz in cell(z - 6, WARP_GRID)..=cell(z + 6, WARP_GRID) {
                     let Some(lode) = self.lode(vents, gx, gz) else { continue };
@@ -529,7 +535,7 @@ impl Resources {
         }
 
         // Nodules, into open water on the bed.
-        if (400.0..=800.0).contains(&depth) && !holds(prior, floor + 1) && !core(floor + 1) {
+        if (400.0..=720.0).contains(&depth) && !holds(prior, floor + 1) && !core(floor + 1) {
             for gx in cell(x - 750, FIELD_GRID)..=cell(x + 750, FIELD_GRID) {
                 for gz in cell(z - 750, FIELD_GRID)..=cell(z + 750, FIELD_GRID) {
                     let Some(f) = self.field(gx, gz) else { continue };

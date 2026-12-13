@@ -2,7 +2,7 @@
 //! tributaries and resistant benches (Java `EpicGrandCanyon`).
 //!
 //! Provinces sit on a 12,288-block grid, three in four cells, on dry plateau
-//! land between Y 135 and 520. Each is an ellipse 7 km by 4.6 km along a seeded
+//! land between Y 739 and 1,124 (old Y 135 and 520). Each is an ellipse 7 km by 4.6 km along a seeded
 //! axis: a meandering trunk river 7 blocks under its banks, four tributaries
 //! whose beds rise away from their confluences, stepped walls up to a plateau
 //! about 285 blocks above the river, and three flat-capped buttes on the
@@ -34,7 +34,7 @@
 //! owned column is entirely the canyon's, river included.
 
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{yf, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -96,7 +96,7 @@ impl GrandCanyon {
         }
         let (x, z) = (xx as i32, zz as i32);
         let centre = self.host.column(x as f64, z as f64);
-        if centre.ocean || centre.surface_y <= 135.0 || centre.surface_y >= 520.0 {
+        if centre.ocean || centre.surface_y <= yf(135.0) || centre.surface_y >= yf(520.0) {
             return None;
         }
         let angle = bound(h >> 19, 6283) as f64 / 1000.0;
@@ -108,14 +108,14 @@ impl GrandCanyon {
                 let px = x + (u as f64 * co - w as f64 * si) as i32;
                 let pz = z + (u as f64 * si + w as f64 * co) as i32;
                 let s = self.host.column(px as f64, pz as f64);
-                if s.ocean || s.surface_y < 112.0 || s.surface_y > 740.0 {
+                if s.ocean || s.surface_y < yf(112.0) || s.surface_y > yf(740.0) {
                     return None;
                 }
                 w += 900;
             }
             u += 1100;
         }
-        Some(Province { x, z, base: centre.surface_y.clamp(170.0, 340.0) as i32, angle, salt: h })
+        Some(Province { x, z, base: centre.surface_y.clamp(yf(170.0), yf(340.0)) as i32, angle, salt: h })
     }
 
     pub fn at(&self, x: i32, z: i32) -> Option<Province> {

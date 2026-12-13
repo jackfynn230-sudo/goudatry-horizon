@@ -1,11 +1,17 @@
 //! Macro geography: continents, ocean floors, mountains and the snowline.
 //!
-//! Design kept from GoudaTry's Wild Overworld: a tall world (Y -1024 to 1536,
+//! Design kept from GoudaTry's Wild Overworld: a tall world (Y -1024 to 2032,
+//! sea at 700; raised by [`RAISE`] on Dec 13 from Java's -1024 to 1536 with the
 //! sea at 96), about 60% ocean, broad shelves falling to deep basins with rare
 //! trenches, coasts rising through plains and foothills, and only some inland
-//! provinces lifted into mountains up to about 1,400 blocks, with wide glacial
-//! troughs cut through the highest ranges. Rivers and lakes are carved later
-//! by the drainage model; this is the uncarved land.
+//! provinces lifted into mountains up to about Y 2,000 (old 1,400), with
+//! wide glacial troughs cut through the highest ranges. Rivers and lakes are
+//! carved later by the drainage model; this is the uncarved land.
+//!
+//! Sea floors stop above vanilla's lava line: [`soft_floor`] squeezes anything
+//! deeper than Y -40 into the 8 blocks over [`SEA_FLOOR_MIN`] (Y -48). Open
+//! ocean (up to 697 deep) keeps its full depth; trenches and the deepest
+//! geology lose theirs.
 //!
 //! Two provinces are part of the land itself, so drainage, regions and far
 //! terrain all see them:
@@ -16,7 +22,7 @@
 //!   stand 340 to 1,210 above the sea. Gated by a 5.4 km province field,
 //!   moisture, uplift and distance inland, exactly as Java. [`Geography::cloud_highland`]
 //!   is the province strength; inside strong temperate provinces the snowline
-//!   rises to Y 1,210 (Java `EpicCloudCanopyEcology` via the contract), so the
+//!   rises to old Y 1,210 (`y(1210)`, Java `EpicCloudCanopyEcology` via the contract), so the
 //!   canopy highlands stay green.
 //! - **Volcanoes** (`super::volcanic`): dormant cones and calderas added on top
 //!   of the finished relief.
@@ -29,10 +35,49 @@ use super::volcanic::Volcanoes;
 
 /// Lowest block of the Overworld.
 pub const MIN_Y: i32 = -1024;
-/// One past the highest block of the Overworld.
-pub const MAX_Y: i32 = 1536;
+/// One past the highest block of the Overworld (the game's own limit: the top
+/// block is 2031). The world is 3,056 blocks tall, a multiple of 16.
+pub const MAX_Y: i32 = 2032;
 /// Still-water surface of the sea.
-pub const SEA_LEVEL: i32 = 96;
+pub const SEA_LEVEL: i32 = 700;
+
+/// How far the world was raised on Dec 13 (sea level 96 to 700), so that even
+/// the deepest sea floor sits above vanilla's lava line (Y -54): Horizon's far
+/// terrain fills open space below it with lava. Heights the Java design (and
+/// this port before the raise) gave as absolute Y are written `y(N)`/`yf(N)`,
+/// "Y N in the old world", so the familiar numbers stay readable.
+pub const RAISE: i32 = 604;
+
+/// Old-world absolute height `old`, in the raised world.
+pub const fn y(old: i32) -> i32 {
+    old + RAISE
+}
+
+/// Old-world absolute height `old`, in the raised world.
+pub const fn yf(old: f64) -> f64 {
+    old + RAISE as f64
+}
+
+/// No sea floor, and no void under the sea, opens below this: 6 blocks over
+/// vanilla's lava line (Y -54), which the far terrain fills with lava.
+pub const SEA_FLOOR_MIN: i32 = -48;
+/// Sea floors deeper than this are squeezed into the [`SOFT_FLOOR_SPAN`] blocks
+/// under it ([`soft_floor`]). Open ocean (up to 697 deep, floor Y 3) never gets
+/// here; trenches and the deepest geology do.
+const SOFT_FLOOR_KNEE: f64 = -40.0;
+/// How many blocks under [`SOFT_FLOOR_KNEE`] the squeezed floors may use.
+const SOFT_FLOOR_SPAN: f64 = (SOFT_FLOOR_KNEE as i32 - SEA_FLOOR_MIN) as f64;
+
+/// A sea floor kept above [`SEA_FLOOR_MIN`]: unchanged down to the knee, then
+/// the excess depth compressed exponentially into the last 8 blocks, so deep
+/// shapes keep a hint of their relief instead of a flat cut.
+pub fn soft_floor(floor: f64) -> f64 {
+    if floor >= SOFT_FLOOR_KNEE {
+        return floor;
+    }
+    let excess = SOFT_FLOOR_KNEE - floor;
+    SOFT_FLOOR_KNEE - SOFT_FLOOR_SPAN * (1.0 - (-excess / SOFT_FLOOR_SPAN).pexp())
+}
 
 /// Continentalness below this is ocean. Chosen so about 60% of the world is sea.
 const COAST: f64 = 0.090;
@@ -41,7 +86,7 @@ const COAST: f64 = 0.090;
 /// cloud biome needs more than 0.37), and the snowline it rises to.
 const CLOUD_SNOW_FROM: f64 = 0.30;
 const CLOUD_SNOW_FULL: f64 = 0.44;
-const CLOUD_SNOWLINE: f64 = 1_210.0;
+const CLOUD_SNOWLINE: f64 = yf(1_210.0);
 
 /// One column of uncarved geography.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -169,8 +214,10 @@ impl Geography {
             * offshore;
         depth += 340.0 * trench * offshore;
 
-        let floor = (SEA_LEVEL as f64 - depth).max(MIN_Y as f64 + 70.0);
-        let floor = self.seafloor.reshape(x, z, floor, offshore, continentalness).max(MIN_Y as f64 + 70.0);
+        // The sea floor geology works on the unsqueezed floor; only the result
+        // is kept off the lava line.
+        let floor = SEA_LEVEL as f64 - depth;
+        let floor = soft_floor(self.seafloor.reshape(x, z, floor, offshore, continentalness));
         Column { surface_y: floor, ocean: true, continentalness, uplift: 0.0, trench }
     }
 
@@ -196,7 +243,7 @@ impl Geography {
         y += 1_190.0 * uplift * uplift * ridge * ridge * shoulder;
 
         // Wide, meandering glacial troughs through the highest ranges only.
-        let glaciated = ramp(y, 430.0, 850.0) * ramp(uplift, 0.24, 0.70);
+        let glaciated = ramp(y, yf(430.0), yf(850.0)) * ramp(uplift, 0.24, 0.70);
         if glaciated > 1e-4 {
             let meander = 350.0 * field(self.trough_meander, x, z, 7_400.0);
             let axis = (0.68 * z + 0.42 * x + meander) / 1_580.0;
@@ -269,10 +316,11 @@ impl Geography {
         self.cloud_influence(x, z, inland, self.uplift(x, z, inland))
     }
 
-    /// Alpine snowline: about Y 750, drifting slowly by region. Inside strong,
-    /// temperate Cloud Highlands it rises to Y 1,210, so the canopy stays green.
+    /// Alpine snowline: about old Y 750 (`y(750)`), drifting slowly by region.
+    /// Inside strong, temperate Cloud Highlands it rises to old Y 1,210, so the
+    /// canopy stays green.
     pub fn snowline_y(&self, x: f64, z: f64) -> f64 {
-        let line = 750.0 + 135.0 * field(self.snow_broad, x, z, 11_600.0) + 45.0 * field(self.snow_local, x, z, 2_300.0);
+        let line = yf(750.0) + 135.0 * field(self.snow_broad, x, z, 11_600.0) + 45.0 * field(self.snow_local, x, z, 2_300.0);
         let cloud = self.cloud_highland(x, z);
         if cloud <= CLOUD_SNOW_FROM {
             return line;
@@ -319,7 +367,7 @@ mod tests {
         let geo = Geography::new(1);
         for i in 0..20_000 {
             let c = geo.column(i as f64 * 613.0 - 6e6, i as f64 * 389.0 - 4e6);
-            assert!(c.surface_y >= MIN_Y as f64 + 70.0 && c.surface_y < MAX_Y as f64 - 23.0);
+            assert!(c.surface_y >= SEA_FLOOR_MIN as f64 && c.surface_y < MAX_Y as f64 - 23.0);
             if !c.ocean {
                 assert!(c.surface_y > SEA_LEVEL as f64);
             }

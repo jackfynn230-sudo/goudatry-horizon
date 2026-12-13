@@ -50,7 +50,7 @@ pub mod storm_coast;
 pub mod thermal;
 pub mod thunderroot;
 
-use super::geography::Geography;
+use super::geography::{Geography, SEA_FLOOR_MIN};
 use super::Sample;
 
 /// Java's `EpicDrownedCathedrals.bound`: `h` mod `n`, unsigned.
@@ -348,10 +348,22 @@ impl Landforms {
         }
     }
 
-    /// Every region's air runs in column (x, z).
+    /// Every region's air runs in column (x, z). No run opens below
+    /// [`SEA_FLOOR_MIN`]: the noise generator fills air under vanilla's lava line
+    /// with lava, so a run is cut short there (and dropped if nothing is left).
     pub fn voids(&self, x: i32, z: i32, out: &mut Vec<(i32, i32)>) {
+        let start = out.len();
         for f in self.features() {
             f.voids(x, z, out);
+        }
+        let mut i = start;
+        while i < out.len() {
+            out[i].0 = out[i].0.max(SEA_FLOOR_MIN);
+            if out[i].0 > out[i].1 {
+                out.swap_remove(i);
+            } else {
+                i += 1;
+            }
         }
     }
 
@@ -413,7 +425,13 @@ impl Landforms {
         let s = self.hollowmoon.reshape(s, x, z);
         let s = self.ember.reshape(s, x, z);
         let s = self.mirrorglass.reshape(s, x, z);
-        self.mystical.reshape(s, x, z)
+        let mut s = self.mystical.reshape(s, x, z);
+        // Nothing may carve the land below the sea floor's limit (the
+        // geography's `soft_floor` already keeps the plain sea floor above it).
+        if s.floor_y < SEA_FLOOR_MIN as f64 {
+            s.floor_y = SEA_FLOOR_MIN as f64;
+        }
+        s
     }
 
     /// The region surface of a reshaped column, if a region owns it: the Java

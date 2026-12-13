@@ -8,7 +8,11 @@
 //! - rivers and lakes, whose surfaces sit above sea level, including the
 //!   regions' contained pools (`landforms::mystical`, the Storm Coast rock
 //!   pools), which carry their water on the reshaped `Sample` the same way;
-//! - the deep sea below Y -54, which would otherwise be lava.
+//! - the deep sea below Y -54, which would otherwise be lava. Since the world
+//!   was raised (Dec 13, `geography::RAISE`) no sea floor goes below Y -48
+//!   (`geography::SEA_FLOOR_MIN`), so this never fills anything now; it stays
+//!   as a cheap guard. Horizon's far terrain has no such fix, which is why the
+//!   world was raised rather than relying on this.
 //!
 //! Any land column whose sample has a water surface above its floor
 //! (`biomes::land_water`) gets one: a pool at least three blocks across in both

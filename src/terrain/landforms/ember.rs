@@ -3,7 +3,7 @@
 //!
 //! Orchards sit on a 4,352-block grid, two cells in five, at a seeded point at
 //! least 470 blocks inside the cell (six tries). A site needs dry land with its
-//! centre between Y 130 and 620, faces one of the four compass directions, and
+//! centre between Y 734 and 1,224 (old 130 and 620), faces one of the four compass directions, and
 //! is an ellipse 334 blocks long by 223 wide (half-axes). Every 90-block sample
 //! inside it must be dry land that no earlier region claims, and so must the
 //! ground under both lava pools and along the access trail. The orchard gives
@@ -41,7 +41,7 @@
 //! lowered banks) get nothing.
 
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{yf, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -319,7 +319,7 @@ impl EmberOrchard {
             }
             let (x, z) = (lx as i32, lz as i32);
             let centre = self.host.column(x as f64, z as f64);
-            if centre.ocean || centre.surface_y < 130.0 || centre.surface_y > 620.0 {
+            if centre.ocean || centre.surface_y < yf(130.0) || centre.surface_y > yf(620.0) {
                 continue;
             }
             let site = Orchard {

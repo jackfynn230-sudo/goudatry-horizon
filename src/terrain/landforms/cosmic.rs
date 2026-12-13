@@ -3,8 +3,8 @@
 //!
 //! Provinces sit on a 12,288-block grid, one candidate per cell 1,800-10,499
 //! blocks into it along both axes, each kind with equal odds. A site is a
-//! circle 850-1,200 blocks in radius whose centre is dry land between Y 230 and
-//! 650 with no sea on any of its nine rim samples. It keeps clear of every
+//! circle 850-1,200 blocks in radius whose centre is dry land between Y 834 and
+//! 1,254 (old Y 230 and 650) with no sea on any of its nine rim samples. It keeps clear of every
 //! Grand Canyon (radius + 4,200 blocks), Stone Spires and Primeval Basin
 //! province, and of the region layout sites, karst province and starfall basin
 //! of its own cell (all radii + 100). It owns columns inside 94% of its radius
@@ -62,7 +62,7 @@
 use std::f64::consts::PI;
 
 use super::super::fmath::Portable;
-use super::super::geography::{Column, Geography};
+use super::super::geography::{yf, Column, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -269,7 +269,7 @@ impl CosmicRegions {
         // The Java centre check read the river-carved sample; the plain
         // geography has no rivers, so only the sea rules a site out here.
         let centre = self.host.column(x as f64, z as f64);
-        if centre.ocean || centre.water_depth() > 0.0 || centre.surface_y < 230.0 || centre.surface_y > 650.0 {
+        if centre.ocean || centre.water_depth() > 0.0 || centre.surface_y < yf(230.0) || centre.surface_y > yf(650.0) {
             return None;
         }
         for dx in [-radius, 0, radius] {

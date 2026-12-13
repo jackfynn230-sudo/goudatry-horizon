@@ -12,9 +12,9 @@
 //! **Platform** ([`Shape::reshape`], part of the geography). An atoll is 660 to
 //! 1,100 blocks in radius, squashed to 83% along z, its edge wobbling by 6.5%
 //! (3 lobes) and 3.5% (7 lobes). From 0.60 to 0.85 of its radius a reef rim
-//! rises to a crest at Y 86 to 92 (4 to 10 blocks under the sea), easing off
+//! rises to a crest at old Y 86 to 92 (`yf(89.0)` ± 3, 4 to 10 blocks under the sea), easing off
 //! from 1.04 to 1.20; two passes cut the rim on opposite sides along the
-//! atoll's seeded axis. Inside lies a lagoon 24 to 39 blocks deep (Y 57 to 72,
+//! atoll's seeded axis. Inside lies a lagoon 24 to 39 blocks deep (old Y 57 to 72,
 //! rippling by 3). The platform lifts the sea floor (never lowers it) fully to
 //! 1.13 radii, then its steep outer wall blends into the sea floor by 1.55.
 //! Like Java's, the rim never breaks the surface: the floor stays 3 blocks
@@ -25,10 +25,10 @@
 //! z), 220 to 470 deep, with a bowl at the bottom (9 blocks higher at the wall)
 //! and a lip funnelling in from 1.05 to 0.78 hole radii. Below a throat 30% of
 //! the way down it bells out to about 1.3 hole radii under a rock roof. Two
-//! flooded galleries cross the shaft at Y -1 (up to 29 blocks tall, a sixth of
+//! flooded galleries cross the shaft 97 under the sea (old Y -1; up to 29 blocks tall, a sixth of
 //! the hole's radius wide, 1.85 hole radii long). One atoll in three whose
 //! route is all sea at least 32 deep has a sea tunnel, 12 blocks in radius,
-//! from the shaft at Y 12 rising to Y 84 at an exit 1.82 radii out along the
+//! from the shaft at old Y 12 rising to old Y 84 (`y(12)` to `y(84)`) at an exit 1.82 radii out along the
 //! atoll's axis (1.5 along z), in open water past the reef. Where any void
 //! reaches the sea floor, the floor drops to the void's bottom, so the column
 //! height matches what is built: the shaft reads as a hole from afar, and
@@ -49,7 +49,7 @@ use std::sync::OnceLock;
 
 use super::super::climate::Climate;
 use super::super::fmath::Portable;
-use super::super::geography::{Geography, SEA_LEVEL};
+use super::super::geography::{y, yf, Geography, SEA_LEVEL};
 use super::super::landforms::{bound, Band, Features as Hooks};
 use super::super::memo::Memo;
 use super::super::noise::{field, mix, ramp, salt};
@@ -169,7 +169,7 @@ impl Atoll {
     fn target(&self, x: f64, z: f64, r: f64, angle: f64) -> f64 {
         let rim = ramp(r, 0.60, 0.85) * (1.0 - ramp(r, 1.04, 1.20));
         let channel = 1.0 - ramp((angle - self.phase).psin().abs(), 0.055, 0.16);
-        let crest = 89.0 + 3.0 * (angle * 5.0 + self.phase).psin();
+        let crest = yf(89.0) + 3.0 * (angle * 5.0 + self.phase).psin();
         let lagoon = self.lagoon_y as f64
             + 3.0 * ((x - self.x as f64) / 140.0).psin() * ((z - self.z as f64) / 170.0).pcos();
         lagoon + (crest - lagoon) * rim * (1.0 - channel * 0.95)
@@ -267,8 +267,8 @@ impl Atoll {
             && t < 1.0
         {
             let half = round(12.0 * (1.0 - d * d / 144.0).sqrt());
-            let centre = 12 + round(72.0 * ramp(t, 0.05, 1.0));
-            let (from, to) = (centre - half, (centre + half).min(89));
+            let centre = y(12) + round(72.0 * ramp(t, 0.05, 1.0));
+            let (from, to) = (centre - half, (centre + half).min(y(89)));
             if to >= from {
                 f(from, to);
             }
@@ -506,7 +506,7 @@ impl Shape {
             x: s.x,
             z: s.z,
             radius: s.radius,
-            lagoon_y: 57 + bound(h >> 34, 16) as i32,
+            lagoon_y: y(57) + bound(h >> 34, 16) as i32,
             phase: s.phase,
             co,
             si,

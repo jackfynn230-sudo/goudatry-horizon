@@ -3,7 +3,7 @@
 //!
 //! Bowls sit on a 4,608-block grid, two cells in five, with up to six site
 //! attempts per cell, each 400 blocks or more inside the cell's edges. A site
-//! needs dry land with its centre between Y 240 and 730, no sea under the bowl
+//! needs dry land with its centre between Y 844 and 1,334 (old 240 and 730), no sea under the bowl
 //! (sampled every 94 x 97 blocks inside the ellipse) or under its track, and
 //! no Thunderroot or earlier region (Moonwake back to the Grand Canyon) on the
 //! bowl samples. Each bowl is an ellipse 634 by 454 blocks along a seeded
@@ -45,7 +45,7 @@
 //! `CosmicBiomeEnvironmentService` DRIFT) is a runtime feature, not terrain.
 
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{yf, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -187,7 +187,7 @@ impl Hollowmoon {
             }
             let (x, z) = (lx as i32, lz as i32);
             let centre = self.host.column(x as f64, z as f64);
-            if centre.ocean || centre.surface_y < 240.0 || centre.surface_y > 730.0 {
+            if centre.ocean || centre.surface_y < yf(240.0) || centre.surface_y > yf(730.0) {
                 continue;
             }
             let bowl = Bowl {
