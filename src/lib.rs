@@ -19,7 +19,7 @@ use mod_api::{
     ProjectileImpactEvent, RegisterRangeSelectItemModelPropertyEvent, RegisterSelectItemModelPropertyEvent,
     Registrar, RegisterCommandsEvent, RegistrationContext, RenderArmEvent, RenderHandEvent, RenderPlayerPostEvent,
     RenderLivingPreEvent, RenderPlayerPreEvent, RenderWornEquipmentEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent,
-    ServerHost, ServerTickEvent, ServerTickPhase, StandaloneModelsEvent, SubmitCustomGeometryEvent,
+    ServerHost, ServerStartedEvent, ServerTickEvent, ServerTickPhase, StandaloneModelsEvent, SubmitCustomGeometryEvent,
 };
 
 #[derive(Default)]
@@ -163,6 +163,11 @@ impl Hooks for GoudaTry {
     }
 
     // ---- players ----
+
+    fn server_started(&self, host: &mut dyn ServerHost, _event: &mut ServerStartedEvent) {
+        // A new Wild Overworld never starts its players in the sea.
+        terrain::spawn::on_server_started(host);
+    }
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {

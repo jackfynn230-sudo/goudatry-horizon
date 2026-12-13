@@ -19,6 +19,18 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 **Pack-only installs.** A change only to the pack's files (surface rules, our noises, noise settings, dimension type: what `tools/gen_terrain_data.py` writes there) needs no `native-build`: `python tools/install_gtmod.py --worldgen-only` puts the new pack in `new-world-datapacks` and every Wild Overworld world in a few seconds, and the build Jack is testing (injuries, combat) stays as it is. It refuses if the commit changes anything else in the mod against the installed `goudatry.hmod` (Rust code, biomes, tags, assets): the pack calls our density functions and reads our biomes, so those need the full install and build. Worldgen only changes in chunks not generated yet: look at new ground, or make a new world. The installed `.hmod` then keeps old copies of the pack's files, which Horizon doesn't read; the next full install refreshes them.
 
+## World spawn on land (Dec 13)
+
+Jack asked that the world spawn is never in an ocean. The game picks the spawn near (0, 0) when it creates a world, and about 60% of the Wild Overworld is sea, so it was often open water. `src/terrain/spawn.rs` runs in the `server_started` hook, before any player joins:
+
+- It only acts in a world whose Overworld uses our biome source: it asks the level's generator for `#goudatry:wild` at the spawn.
+- If the spawn column has water over it (sea, river or lake) in the terrain model, it searches outward in rings 32 blocks apart, up to 8,192 blocks. It picks the nearest column that is dry, at least 2 blocks above sea level, not in a volcano caldera, and level with four points 12 blocks around it (no sandbars, cliff edges or spires). Then it moves the world spawn there, as `/setworldspawn` does.
+- The search reads only the terrain model, so it loads no chunks and can't disagree with the generator.
+- A spawn already on land, or moved by hand onto land, stays put. A spawn moved by hand into water is moved back to land at the next server start.
+- An existing world whose spawn is in the sea gets moved at its next load.
+
+Checked with `cargo check` only; not play-tested.
+
 ## The full terrain port (Dec 12 on)
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
@@ -390,6 +402,7 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/flora/` | The flora families (trees, ground cover), tree sites and footprints |
 | `src/terrain/blocks/` | The terrain's own blocks |
 | `src/terrain/landforms/` | The regional landforms: one module per region, `Landforms` (the chain and the surface owner) in `mod.rs` |
+| `src/terrain/spawn.rs` | Moves a world spawn that's in water to the nearest dry, level land when the server starts |
 | `src/terrain/horizon.rs` | Registers the density function types, the biome source `goudatry:wild` (cave biomes underground) and the structure types; one shared `World` per seed |
 | `tools/gen_terrain_data.py` | Writes the biome copies and ground variants, tags, our surface rules and patch noises, the ancient city and biome names from the 26.3 jar; run it again after a game update or a palette change |
 | `data/goudatry/worldgen/world_preset/wild_overworld.json` | Overworld: `minecraft:noise` with our noise settings and biome source; Nether and End stay vanilla |

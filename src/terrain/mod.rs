@@ -28,6 +28,7 @@ pub mod noise;
 pub mod ocean;
 pub mod ores;
 pub mod shapes;
+pub mod spawn;
 pub mod surface;
 pub mod volcanic;
 pub mod water;
