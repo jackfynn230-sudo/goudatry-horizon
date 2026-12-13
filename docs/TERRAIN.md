@@ -541,9 +541,22 @@ All core code is plain Rust with no SDK types besides StrictMath. It's determini
 
 ## Next passes
 
+**Where things stand (Dec 13 handoff).** The latest build is `native-11cd443-c8a74d075a42` (main `640fe9d`). It has:
+- every terrain pass through `docs/TERRAIN_INVENTORY.md` pass 4;
+- the world raise;
+- sea-floor monuments;
+- the raise-gap fixes;
+- the first full city ([CITIES.md](CITIES.md)).
+
+None of it has been play-tested yet, and a new world is needed. Jack is taking it one feature at a time.
+
+**Pass 5, caves**, was started and then parked. The unfinished cave backbone and the hollows code were never committed. They are kept outside the repo in the session notes folder under `parked-caves/` (underground/*.rs, flora/cave_plan.rs and a README). Resume from there and re-check every height against the raise (`geography::y`/`yf`).
+
+The inventory's passes 6-9 (landmarks, End Gate, runtime) follow. City follow-ups are listed in CITIES.md.
+
+
 - GoudaTry's biome families and custom biome JSON: Redwood, Cloud Canopy and the regional biomes.
 - The regions' own blocks (replacing the stand-ins), mystical pools and runtime effects (gravity, storms, squalls).
 - Caves: the planned cave network (named systems, underground rivers) on top of the noise caves.
-- Geodes, dungeons and the other underground features at depth below the ground, like the ores.
 - Decoration outside the regions (forests, the ordinary land), through `goudatry:wild_decor`.
 - Mega landmarks and the End Gate.
