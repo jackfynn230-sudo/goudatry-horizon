@@ -23,7 +23,9 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
 
-### Pass 2: geography and provinces (Dec 12)
+### Pass 2: geography and provinces (Dec 12), built into GTmod
+
+Built from main `1e6b154` as `native-11cd443-98f34e912f7e` (235 s).
 
 The land itself changed, so rivers and region sites moved wherever it did.
 
