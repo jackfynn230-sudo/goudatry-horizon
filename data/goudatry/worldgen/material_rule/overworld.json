@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:sequence",
+  "sequence": [
+    "minecraft:bedrock_floor",
+    "goudatry:overworld/copper_ore_vein",
+    "goudatry:overworld/iron_ore_vein",
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:above_preliminary_surface"
+      },
+      "then_run": "goudatry:overworld/surface"
+    },
+    "goudatry:overworld/underground"
+  ]
+}

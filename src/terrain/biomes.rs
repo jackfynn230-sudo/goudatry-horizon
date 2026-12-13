@@ -1,11 +1,13 @@
-//! Biome choice for the vertical slice: vanilla biome ids from climate,
-//! height and water. GoudaTry's own biome families (Redwood, Cloud Canopy,
-//! the regional landforms) replace and extend this list later.
+//! Biome choice: from climate, height and water at the surface, and by 3-D cave
+//! zone underground (`caves::cave_biome`). GoudaTry's own biome families (Redwood,
+//! Cloud Canopy, the regional landforms) replace and extend this list later.
 //!
-//! Four biomes are GoudaTry's own copies of vanilla ones: the rivers (which also
-//! cover lakes) and the deep oceans. They mark the columns whose water the noise
-//! generator can't place, and the `goudatry:wild_water` structure may only start
-//! in them, so it never runs in a world of another preset.
+//! Every biome here is GoudaTry's own copy of a vanilla one
+//! (`tools/gen_terrain_data.py`), so the mod can change them without touching other
+//! world types: the copies leave out vanilla's ores (`ores` places its own), and the
+//! water and ore structures may only start in them. The rivers (which also cover
+//! lakes) and the deep oceans mark the columns whose water the noise generator
+//! can't place: the `goudatry:wild_water` structure starts only there.
 
 use super::density::floor_top;
 use super::geography::SEA_LEVEL;
@@ -13,38 +15,45 @@ use super::{Sample, World};
 
 /// Every biome this source can place, in index order.
 pub const BIOMES: &[&str] = &[
-    "minecraft:ocean",              // 0
-    "minecraft:deep_ocean",         // 1
-    "minecraft:frozen_ocean",       // 2
-    "minecraft:warm_ocean",         // 3
-    "minecraft:beach",              // 4
+    "goudatry:ocean",               // 0
+    "goudatry:deep_ocean",          // 1
+    "goudatry:frozen_ocean",        // 2
+    "goudatry:warm_ocean",          // 3
+    "goudatry:beach",               // 4
     "goudatry:river",               // 5
-    "minecraft:plains",             // 6
-    "minecraft:forest",             // 7
-    "minecraft:birch_forest",       // 8
-    "minecraft:dark_forest",        // 9
-    "minecraft:taiga",              // 10
-    "minecraft:snowy_plains",       // 11
-    "minecraft:desert",             // 12
-    "minecraft:savanna",            // 13
-    "minecraft:jungle",             // 14
-    "minecraft:bamboo_jungle",      // 15
-    "minecraft:swamp",              // 16
-    "minecraft:meadow",             // 17
-    "minecraft:grove",              // 18
-    "minecraft:snowy_slopes",       // 19
-    "minecraft:jagged_peaks",       // 20
-    "minecraft:stony_shore",        // 21
-    "minecraft:pale_garden",        // 22
+    "goudatry:plains",              // 6
+    "goudatry:forest",              // 7
+    "goudatry:birch_forest",        // 8
+    "goudatry:dark_forest",         // 9
+    "goudatry:taiga",               // 10
+    "goudatry:snowy_plains",        // 11
+    "goudatry:desert",              // 12
+    "goudatry:savanna",             // 13
+    "goudatry:jungle",              // 14
+    "goudatry:bamboo_jungle",       // 15
+    "goudatry:swamp",               // 16
+    "goudatry:meadow",              // 17
+    "goudatry:grove",               // 18
+    "goudatry:snowy_slopes",        // 19
+    "goudatry:jagged_peaks",        // 20
+    "goudatry:stony_shore",         // 21
+    "goudatry:pale_garden",         // 22
     "goudatry:frozen_river",        // 23
-    "goudatry:deep_ocean",          // 24
-    "goudatry:deep_frozen_ocean",   // 25
+    "goudatry:deep_frozen_ocean",   // 24
+    "goudatry:lush_caves",          // 25
+    "goudatry:dripstone_caves",     // 26
+    "goudatry:deep_dark",           // 27
 ];
 
+pub const DEEP_OCEAN: u16 = 1;
 pub const RIVER: u16 = 5;
+pub const SNOWY_SLOPES: u16 = 19;
+pub const JAGGED_PEAKS: u16 = 20;
 pub const FROZEN_RIVER: u16 = 23;
-pub const DEEP_OCEAN: u16 = 24;
-pub const DEEP_FROZEN_OCEAN: u16 = 25;
+pub const DEEP_FROZEN_OCEAN: u16 = 24;
+pub const LUSH_CAVES: u16 = 25;
+pub const DRIPSTONE_CAVES: u16 = 26;
+pub const DEEP_DARK: u16 = 27;
 
 /// Below this y, open fluid from the noise generator is lava (vanilla's global
 /// fluid rule), so the water structure replaces it with sea.
@@ -113,7 +122,7 @@ pub fn biome_at(world: &World, x: f64, z: f64) -> u16 {
         return if t < COLD {
             2
         } else if s.water_depth() > 160.0 {
-            1
+            DEEP_OCEAN
         } else if t > 0.8 {
             3
         } else {

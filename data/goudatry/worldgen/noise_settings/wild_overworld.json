@@ -12,20 +12,31 @@
     "final_density": {
       "type": "minecraft:add",
       "left": {
-        "type": "minecraft:mul",
-        "left": 0.03125,
-        "right": {
-          "type": "minecraft:add",
-          "left": {
-            "type": "goudatry:wild_floor"
-          },
+        "type": "minecraft:min",
+        "left": {
+          "type": "minecraft:mul",
+          "left": 0.03125,
           "right": {
-            "type": "minecraft:gradient",
-            "axis": "y",
-            "from_coordinate": -1024,
-            "from_value": 1024.0,
-            "to_coordinate": 1536,
-            "to_value": -1536.0
+            "type": "minecraft:add",
+            "left": {
+              "type": "goudatry:wild_floor"
+            },
+            "right": {
+              "type": "minecraft:gradient",
+              "axis": "y",
+              "from_coordinate": -1024,
+              "from_value": 1024.0,
+              "to_coordinate": 1536,
+              "to_value": -1536.0
+            }
+          }
+        },
+        "right": {
+          "type": "minecraft:interpolated",
+          "cell_size_xz": 4,
+          "cell_size_y": 8,
+          "input": {
+            "type": "goudatry:wild_caves"
           }
         }
       },
@@ -73,7 +84,7 @@
       "type": "goudatry:wild_floor"
     }
   },
-  "material_rule": "minecraft:overworld",
+  "material_rule": "goudatry:overworld",
   "spawn_target": [],
   "debug_functions": []
 }

@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "goudatry:plains",
+    "goudatry:taiga",
+    "goudatry:snowy_plains",
+    "goudatry:desert",
+    "goudatry:savanna",
+    "goudatry:grove"
+  ]
+}

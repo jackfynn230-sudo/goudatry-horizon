@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "goudatry:forest",
+    "goudatry:birch_forest",
+    "goudatry:dark_forest",
+    "goudatry:pale_garden",
+    "goudatry:grove"
+  ]
+}

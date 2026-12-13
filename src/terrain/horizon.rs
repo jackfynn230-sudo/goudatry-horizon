@@ -1,9 +1,11 @@
 //! Horizon side of the terrain, registered once at startup:
 //!
-//! - the density function type `goudatry:wild_floor`, the land shape;
-//! - the biome source `goudatry:wild`;
-//! - the structure type `goudatry:wild_water`, for the water the noise
-//!   generator can't place (see `water`).
+//! - the density function types `goudatry:wild_floor` (the land shape) and
+//!   `goudatry:wild_caves` (the noise caves);
+//! - the biome source `goudatry:wild`, with cave biomes underground;
+//! - the structure types `goudatry:wild_water`, for the water the noise generator
+//!   can't place (see `water`), and `goudatry:wild_ores`, ores by depth below the
+//!   ground (see `ores`).
 //!
 //! The world preset `data/goudatry/worldgen/world_preset/wild_overworld.json`
 //! gives the Overworld vanilla's noise generator with the noise settings
@@ -20,19 +22,24 @@ use std::sync::{Mutex, OnceLock};
 use mod_api::{BiomeSource, Registrar};
 
 use super::biomes::{quart_biome, BIOMES};
-use super::density::{FloorType, WILD_FLOOR};
+use super::caves::{cave_biome, CavesType, WILD_CAVES};
+use super::density::{floor_top, FloorType, WILD_FLOOR};
 use super::memo::Memo;
-use super::water::{Keys, WildWater, WILD_WATER};
+use super::ores::{self, WildOres, WILD_ORES};
+use super::water::{self, WildWater, WILD_WATER};
 use super::World;
 
 /// Registered id of the biome source.
 pub const WILD: &str = "goudatry:wild";
 
 pub fn register(r: &mut dyn Registrar) {
-    let keys = Keys::request(r);
+    let water_keys = water::Keys::request(r);
+    let ore_keys = ores::Keys::request(r);
     r.register_density_function_type(WILD_FLOOR, FloorType);
+    r.register_density_function_type(WILD_CAVES, CavesType);
     r.register_biome_source(WILD, WildBiomes { columns: Memo::new(1 << 16) });
-    r.register_structure_type(WILD_WATER, WildWater { keys });
+    r.register_structure_type(WILD_WATER, WildWater { keys: water_keys });
+    r.register_structure_type(WILD_ORES, WildOres { keys: ore_keys });
 }
 
 /// The terrain of one world seed, shared by every worker. A few seeds at most
@@ -53,8 +60,8 @@ pub fn world(seed: i64) -> World {
 }
 
 struct WildBiomes {
-    /// Biome per quart column; the slice's biomes do not vary with height.
-    columns: Memo<(i64, i32, i32), u16>,
+    /// Per quart column: its surface biome and the floor height at its centre.
+    columns: Memo<(i64, i32, i32), (u16, i32)>,
 }
 
 impl BiomeSource for WildBiomes {
@@ -64,7 +71,16 @@ impl BiomeSource for WildBiomes {
 
     fn noise_biome(&self, quart: [i32; 3], seed: i64) -> u16 {
         let (qx, qz) = (quart[0], quart[2]);
-        self.columns.get_or_compute((seed, qx, qz), || quart_biome(&world(seed), qx, qz))
+        let (surface, floor) = self.columns.get_or_compute((seed, qx, qz), || {
+            let w = world(seed);
+            let floor = floor_top(&w.sample((qx * 4 + 2) as f64, (qz * 4 + 2) as f64));
+            (quart_biome(&w, qx, qz), floor)
+        });
+        let (x, y, z) = (qx * 4 + 2, quart[1] * 4 + 2, qz * 4 + 2);
+        if y > floor - 20 {
+            return surface;
+        }
+        cave_biome(&world(seed), x, y, z, floor).unwrap_or(surface)
     }
 }
 
@@ -74,4 +90,6 @@ fn _assert_shareable() {
     shareable::<WildBiomes>();
     shareable::<WildWater>();
     shareable::<FloorType>();
+    shareable::<CavesType>();
+    shareable::<WildOres>();
 }

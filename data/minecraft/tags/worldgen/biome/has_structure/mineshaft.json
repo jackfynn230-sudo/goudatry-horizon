@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "goudatry:stony_shore",
+    "goudatry:plains",
+    "goudatry:snowy_plains",
+    "goudatry:desert",
+    "goudatry:savanna",
+    "goudatry:swamp",
+    "goudatry:lush_caves",
+    "goudatry:dripstone_caves"
+  ]
+}

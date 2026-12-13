@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    "goudatry:ocean",
+    "goudatry:frozen_ocean",
+    "goudatry:warm_ocean"
+  ]
+}

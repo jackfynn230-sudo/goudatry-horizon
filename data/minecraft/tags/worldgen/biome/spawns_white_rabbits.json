@@ -1,6 +1,11 @@
 {
   "replace": false,
   "values": [
-    "goudatry:frozen_river"
+    "goudatry:frozen_ocean",
+    "goudatry:frozen_river",
+    "goudatry:snowy_plains",
+    "goudatry:grove",
+    "goudatry:snowy_slopes",
+    "goudatry:jagged_peaks"
   ]
 }

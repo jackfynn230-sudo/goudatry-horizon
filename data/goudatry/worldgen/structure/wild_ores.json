@@ -1,0 +1,7 @@
+{
+  "type": "goudatry:wild_ores",
+  "biomes": "#goudatry:wild",
+  "spawn_overrides": {},
+  "step": "underground_ores",
+  "terrain_adaptation": "none"
+}

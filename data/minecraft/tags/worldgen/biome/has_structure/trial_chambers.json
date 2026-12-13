@@ -1,9 +1,27 @@
 {
   "replace": false,
   "values": [
+    "goudatry:beach",
+    "goudatry:stony_shore",
     "goudatry:river",
     "goudatry:frozen_river",
-    "goudatry:deep_ocean",
-    "goudatry:deep_frozen_ocean"
+    "goudatry:plains",
+    "goudatry:forest",
+    "goudatry:birch_forest",
+    "goudatry:dark_forest",
+    "goudatry:pale_garden",
+    "goudatry:taiga",
+    "goudatry:snowy_plains",
+    "goudatry:desert",
+    "goudatry:savanna",
+    "goudatry:jungle",
+    "goudatry:bamboo_jungle",
+    "goudatry:swamp",
+    "goudatry:meadow",
+    "goudatry:grove",
+    "goudatry:snowy_slopes",
+    "goudatry:jagged_peaks",
+    "goudatry:lush_caves",
+    "goudatry:dripstone_caves"
   ]
 }

@@ -68,6 +68,43 @@ pub fn value(salt: u64, x: f64, z: f64) -> f64 {
     a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
 
+/// Hash of an integer 3-D lattice point, uniform in [-1, 1).
+#[inline]
+pub fn lattice3(salt: u64, x: i64, y: i64, z: i64) -> f64 {
+    let h = mix(
+        salt ^ (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ (y as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93)
+            ^ (z as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F),
+    );
+    ((h >> 11) as f64) * (1.0 / (1u64 << 53) as f64) * 2.0 - 1.0
+}
+
+/// Trilinear value noise with smoothstep fade, in [-1, 1]. One lattice cell per unit.
+pub fn value3(salt: u64, x: f64, y: f64, z: f64) -> f64 {
+    let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
+    let (ix, iy, iz) = (fx as i64, fy as i64, fz as i64);
+    let (u, v, w) = (smooth(x - fx), smooth(y - fy), smooth(z - fz));
+    let plane = |iy: i64| {
+        let a = lattice3(salt, ix, iy, iz);
+        let b = lattice3(salt, ix + 1, iy, iz);
+        let c = lattice3(salt, ix, iy, iz + 1);
+        let d = lattice3(salt, ix + 1, iy, iz + 1);
+        a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w
+    };
+    let low = plane(iy);
+    low + (plane(iy + 1) - low) * v
+}
+
+/// 3-D value noise at block coordinates, rotated in the horizontal plane so its
+/// lattice never lines up with the world axes. `size` is the horizontal feature
+/// size in blocks, `tall` the vertical one.
+#[inline]
+pub fn field3(salt: u64, x: f64, y: f64, z: f64, size: f64, tall: f64) -> f64 {
+    let rx = x * COS - z * SIN;
+    let rz = x * SIN + z * COS;
+    value3(salt, rx / size, y / tall, rz / size)
+}
+
 /// Value noise sampled at block coordinates with a feature size in blocks.
 #[inline]
 pub fn field(salt: u64, x: f64, z: f64, size: f64) -> f64 {
