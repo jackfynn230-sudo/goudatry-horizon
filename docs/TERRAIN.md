@@ -77,6 +77,8 @@ Checked with `cargo check` and the generator only; not play-tested. The question
 
 ## Ocean monuments (Dec 13)
 
+Built from main `09b4db9` as `native-11cd443-02328e110293` (with every absolute-height feature raised). It needs a new world.
+
 Vanilla's monument is built in code with its base at Y 39 (the top just under vanilla's sea at 63), with no template or jigsaw pieces a data pack could move. After the raise, Y 39 is inside our sea floors, so vanilla's is turned off in the Wild Overworld and **`goudatry:ocean_monument`** (type `goudatry:wild_monument`, `src/terrain/monument.rs`) builds one on the real floor.
 
 - **Turning vanilla's off.** Vanilla's monument finds its biomes through `#minecraft:is_deep_ocean`. The generator keeps our deep seas out of that tag (`INLINED_TAGS`) and lists them in `is_ocean` directly instead, so everything else that names oceans still finds them.
