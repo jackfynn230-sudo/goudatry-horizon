@@ -23,7 +23,9 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
 
-### Pass 4: water life, ice and scenes (Dec 12)
+### Pass 4: water life, ice and scenes (Dec 12), built into GTmod
+
+Built from main `f2a1386` as `native-11cd443-4f55631d7117`.
 
 - **Sea life** (`flora/`):
   - `kelp.rs`: kelp, with giant kelp forests 30 to 60 tall in temperate seas.
