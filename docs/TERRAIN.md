@@ -25,6 +25,8 @@ Jack's call (Dec 12): put every terrain feature in before the next play-test. `d
 
 ### Pass 1: foundations (Dec 12), built into GTmod
 
+Built from main `bf57ef3` as `native-11cd443-0fea628e3c37` (218 s).
+
 - **Our own blocks**, declared in code through the `blocks` hook (`src/terrain/blocks/`), with the Java textures, models and loot:
   - `regions.rs`: the 17 Starfall, Cosmic and Frontier blocks. The surface rules and the regions' decoration now use them instead of the vanilla stand-ins.
   - `woods.rs`: the 37 Redwood and Cloud Canopy blocks (logs, wood, leaves, planks and the wooden family, plants, saplings) and their recipes. Saplings still grow the vanilla spruce or oak until the vegetation pass gives them the giant trees.
