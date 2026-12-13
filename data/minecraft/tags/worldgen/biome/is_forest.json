@@ -28,6 +28,10 @@
     "goudatry:grove_riverside",
     "goudatry:starfall_basin_regolith",
     "goudatry:starfall_basin_glass",
-    "goudatry:starfall_basin_moss"
+    "goudatry:starfall_basin_moss",
+    "goudatry:cosmic_eclipse_grass",
+    "goudatry:cosmic_eclipse_calcite",
+    "goudatry:frontier_resonant_moss",
+    "goudatry:frontier_resonant_crystal"
   ]
 }

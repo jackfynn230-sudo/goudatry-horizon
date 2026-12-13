@@ -19,7 +19,67 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 **Pack-only installs.** A change only to the pack's files (surface rules, our noises, noise settings, dimension type: what `tools/gen_terrain_data.py` writes there) needs no `native-build`: `python tools/install_gtmod.py --worldgen-only` puts the new pack in `new-world-datapacks` and every Wild Overworld world in a few seconds, and the build Jack is testing (injuries, combat) stays as it is. It refuses if the commit changes anything else in the mod against the installed `goudatry.hmod` (Rust code, biomes, tags, assets): the pack calls our density functions and reads our biomes, so those need the full install and build. Worldgen only changes in chunks not generated yet: look at new ground, or make a new world. The installed `.hmod` then keeps old copies of the pack's files, which Horizon doesn't read; the next full install refreshes them.
 
-## Status: regional landforms pass (Dec 12), built into GTmod, awaiting play-test
+## Status: regional landforms pass 2 (Dec 12), built into GTmod, awaiting play-test
+
+The second generation of the Java regions, chained after the first ten in the Java order. Their surfaces take priority over the first ten's: Moonwake, then Thunderroot, Hollowmoon, Ember Orchard, Mirrorglass, Frontier, Cosmic.
+
+| Region | Module | What it is |
+|---|---|---|
+| Cosmic | `cosmic.rs` | Four kinds of 850-1,200 block region on a 12,288 grid: Tempest Crown (a dome up to 290 high with crags), Violet Drift (sunken swells), Eclipse Gardens, Aurora Reach (24-block terraces); mineral spots |
+| Frontier | `frontier.rs` | Two kinds of 1,100-1,450 block region on a 16,384 grid: Cometveil Tundra (froststone with a snaking trough up to 70 deep) and Resonant Wilds (moss and crystal); a levelled plaza at the centre |
+| Ocean passages | `ocean_passages.rs` | Reef swim tunnels: rooms, shafts and tunnels under warm reefs. Only their openings (shaft pits, craters) show, since the column holds no enclosed voids |
+| Moonwake | `moonwake.rs` | A coast of basalt, shale, moss and shingle around a sea channel, with rock pools |
+| Thunderroot | `thunderroot.rs` | A basalt escarpment ridge with a winding trail, landings, copper seams and tarns |
+| Hollowmoon | `hollowmoon.rs` | Limestone and chalk highland bowls with a track and pools |
+| Ember Orchard | `ember.rs` | Smooth-basalt and ash hills with a trail, grass patches, magma rings and two pits |
+| Mirrorglass | `mirrorglass.rs` | Tuff hills with a trail and five mirror pools ringed with calcite shingle |
+
+That makes 67 region biomes in all. Cosmic and Frontier each copy a vanilla base per kind (stony peaks, cherry grove, pale garden, meadow; ice spikes, flower forest); the rest copy stony shore, windswept hills, meadow, savanna and meadow.
+
+**Stand-in blocks.** The Java regions' own blocks don't exist yet, so vanilla blocks stand in:
+
+| Java block | Stand-in |
+|---|---|
+| tempest stone | deepslate |
+| charged fulgurite | tinted glass |
+| drift stone | purpur |
+| anchor crystal | amethyst |
+| aurora opalstone | prismarine |
+| null prism ore | crying obsidian |
+| comet froststone | packed ice |
+| rime crystal | blue ice |
+| resonant crystal | amethyst |
+
+**Left out, for later passes:**
+- **Enclosed 3-D shapes:**
+  - Moonwake's cave gallery, arch and flooded bypass.
+  - The reef rooms and tunnels themselves, and the drowned cathedral vaults.
+  - Drift's suspended terraces and causeway.
+  - The Aurora opal arch and its floating lens.
+  - Cometveil's ice arches and floating ring.
+  - Hollowmoon's two arches.
+- **Decoration:**
+  - Thunderroot's shelters and standing stones.
+  - Ember's dark-oak and cherry groves.
+  - Mirrorglass's glass fins.
+  - Tempest rings and spires.
+  - Resonant chiming trees and pillar ring.
+- **The pits' lava.** Ember's pits are dry for now.
+- **Runtime effects:**
+  - Thunderroot and Tempest storms and lightning, which must be 3-D meshes, not vanilla particles.
+  - Hollowmoon and Drift low gravity.
+  - Cometveil squalls and Resonant pulses.
+  - Eclipse's refuge.
+- **Mystical pools.**
+
+**Approximations:**
+- Site checks read the plain geography, so sites avoid only the sea, not rivers.
+- A Java check that a site's ground wasn't already a custom biome is approximated by "no earlier region owns it".
+- Several regions keep private copies of the regions they must avoid. This costs time on first site lookups only.
+
+Checked with `cargo check` only (no warnings in terrain code); the generated data was checked: every rule reference resolves, every block exists, and every region biome has its file. BUILD_PENDING
+
+## Status: regional landforms pass 1 (Dec 12), built into GTmod, awaiting play-test
 
 The first ten of the Java Wild Overworld's regional reshapers (`EpicWorldgenContract`'s column chain), ported to `src/terrain/landforms/`. Each region has its own seeded grid of possible sites. It claims a site only where the plain geography suits it, and reshapes the land after rivers and lakes, in the Java order:
 
@@ -184,12 +244,12 @@ All core code is plain Rust with no SDK types besides StrictMath. It's determini
 8. Does the ground look right: rock on the steep faces rather than grass, scree high up, banks and riverside along the water? Too much or too little of any of them? Do the cliffs' streaks look good?
 9. Does far terrain show the same ground colours as the near chunks (grey cliffs, gravel scree, sand banks)?
 
-10. Do the regions look right? Use `/locate biome goudatry:<region>_<material>`: `grand_canyon_strata`, `primeval_basin_moss`, `stone_spires_rock`, `thermal_terraces_calcite`, `storm_coast_basalt`, `fungal_chasm_moss`, `dune_sea_sand`, `shattered_highlands_rock`, `karst_cenotes_rock`, `starfall_basin_regolith`. Do canyon and spire walls show their bands? Do the region edges blend into the land around them? Did chunk generation get slower?
+10. Do the regions look right? Use `/locate biome goudatry:<region>_<material>`: `grand_canyon_strata`, `primeval_basin_moss`, `stone_spires_rock`, `thermal_terraces_calcite`, `storm_coast_basalt`, `fungal_chasm_moss`, `dune_sea_sand`, `shattered_highlands_rock`, `karst_cenotes_rock`, `starfall_basin_regolith`, and the second generation's `cosmic_tempest_stone`, `cosmic_drift_stone`, `cosmic_eclipse_grass`, `cosmic_aurora_opal`, `frontier_comet_froststone`, `frontier_resonant_moss`, `moonwake_rock`, `thunderroot_rock`, `hollowmoon_limestone`, `ember_orchard_basalt`, `mirrorglass_slate`. Do canyon and spire walls show their bands? Do the region edges blend into the land around them? Did chunk generation get slower?
 
 ## Next passes
 
 - GoudaTry's biome families and custom biome JSON: Redwood, Cloud Canopy and the regional biomes.
-- Regional landforms, second generation: Cosmic, Frontier, Moonwake, Thunderroot, Hollowmoon, Ember Orchard, Mirrorglass, ocean passages. Plus the first ten's decoration, 3-D features (bridges, caverns, grottos), Starfall's blocks and gravity.
+- The regions' decoration, enclosed 3-D features (bridges, arches, caverns, floating terraces, reef rooms), their own blocks, mystical pools and runtime effects (gravity, storms, squalls): see the two landform passes above.
 - Caves: the planned cave network (named systems, underground rivers) on top of the noise caves.
 - Geodes, dungeons and the other underground features at depth below the ground, like the ores.
 - Decoration from pure seeded plans. With no mod feature types yet, it goes in through structure pieces like `goudatry:wild_water`.

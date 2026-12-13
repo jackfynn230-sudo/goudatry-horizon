@@ -32,6 +32,16 @@
     "goudatry:deep_dark",
     "goudatry:shattered_highlands_rock",
     "goudatry:shattered_highlands_soil",
-    "goudatry:shattered_highlands_scree"
+    "goudatry:shattered_highlands_scree",
+    "goudatry:thunderroot_rock",
+    "goudatry:thunderroot_trail",
+    "goudatry:thunderroot_moss",
+    "goudatry:thunderroot_copper",
+    "goudatry:thunderroot_silt",
+    "goudatry:thunderroot_grass",
+    "goudatry:cosmic_tempest_stone",
+    "goudatry:cosmic_fulgurite",
+    "goudatry:frontier_comet_froststone",
+    "goudatry:frontier_rime_crystal"
   ]
 }

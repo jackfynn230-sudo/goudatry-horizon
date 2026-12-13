@@ -43,6 +43,16 @@
     "goudatry:dune_sea_salt",
     "goudatry:dune_sea_rib",
     "goudatry:dune_sea_oasis",
-    "goudatry:dune_sea_bed"
+    "goudatry:dune_sea_bed",
+    "goudatry:moonwake_rock",
+    "goudatry:moonwake_shale",
+    "goudatry:moonwake_moss",
+    "goudatry:moonwake_shingle",
+    "goudatry:ember_orchard_basalt",
+    "goudatry:ember_orchard_ash",
+    "goudatry:ember_orchard_grass",
+    "goudatry:ember_orchard_magma",
+    "goudatry:frontier_comet_froststone",
+    "goudatry:frontier_rime_crystal"
   ]
 }

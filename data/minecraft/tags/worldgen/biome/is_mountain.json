@@ -18,6 +18,22 @@
     "goudatry:jagged_peaks_riverside",
     "goudatry:stone_spires_rock",
     "goudatry:stone_spires_soil",
-    "goudatry:stone_spires_scree"
+    "goudatry:stone_spires_scree",
+    "goudatry:hollowmoon_limestone",
+    "goudatry:hollowmoon_chalk",
+    "goudatry:hollowmoon_path",
+    "goudatry:hollowmoon_grass",
+    "goudatry:hollowmoon_clay",
+    "goudatry:mirrorglass_slate",
+    "goudatry:mirrorglass_trail",
+    "goudatry:mirrorglass_grass",
+    "goudatry:mirrorglass_silt",
+    "goudatry:mirrorglass_shingle",
+    "goudatry:cosmic_tempest_stone",
+    "goudatry:cosmic_fulgurite",
+    "goudatry:cosmic_drift_stone",
+    "goudatry:cosmic_anchor_crystal",
+    "goudatry:cosmic_aurora_opal",
+    "goudatry:cosmic_null_prism"
   ]
 }

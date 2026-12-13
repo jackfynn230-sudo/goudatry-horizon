@@ -414,6 +414,117 @@ REGIONS["starfall_basin"] = {
 }
 
 
+# Second generation.
+def capped(top, below, to_depth=12):
+    """Java's later regions: the cap block for the top three blocks, then `below`."""
+    return recipe(top, [(1, top), (2, top)], below, to_depth)
+
+
+REGIONS["moonwake"] = {
+    "title": "Moonwake Coast", "base": "stony_shore",
+    "materials": {
+        "rock": capped("basalt", "basalt"),
+        "shale": capped("deepslate", "basalt"),
+        "moss": capped("moss_block", "basalt"),
+        "shingle": capped("gravel", "basalt"),
+    },
+}
+
+
+def soiled(top, below, to_depth=12):
+    """A grass or moss top over two dirt, then `below`."""
+    return recipe(top, [(1, "dirt"), (2, "dirt")], below, to_depth)
+
+
+REGIONS["thunderroot"] = {
+    "title": "Thunderroot Escarpment", "base": "windswept_hills",
+    "materials": {
+        "rock": capped("basalt", "basalt"),
+        "trail": capped("tuff", "basalt"),
+        "moss": soiled("moss_block", "basalt"),
+        "copper": capped("copper_ore", "basalt"),
+        "silt": capped("clay", "basalt"),
+        "grass": soiled("grass_block", "basalt"),
+    },
+}
+REGIONS["hollowmoon"] = {
+    "title": "Hollowmoon Highlands", "base": "meadow",
+    "materials": {
+        "limestone": capped("smooth_sandstone", "smooth_sandstone"),
+        "chalk": capped("calcite", "smooth_sandstone"),
+        "path": capped("tuff", "smooth_sandstone"),
+        "grass": soiled("grass_block", "smooth_sandstone"),
+        "clay": capped("clay", "smooth_sandstone"),
+    },
+}
+
+
+REGIONS["ember_orchard"] = {
+    "title": "Ember Orchard", "base": "savanna",
+    "materials": {
+        "basalt": capped("smooth_basalt", "smooth_basalt"),
+        "ash": capped("tuff", "smooth_basalt"),
+        "grass": soiled("grass_block", "smooth_basalt"),
+        "magma": capped("magma_block", "smooth_basalt"),
+    },
+}
+REGIONS["mirrorglass"] = {
+    "title": "Mirrorglass Reach", "base": "meadow",
+    "materials": {
+        "slate": capped("tuff", "tuff"),
+        "trail": capped("polished_andesite", "tuff"),
+        "grass": soiled("grass_block", "tuff"),
+        "silt": capped("clay", "tuff"),
+        "shingle": capped("calcite", "tuff"),
+    },
+}
+
+
+# Cosmic and Frontier hold several kinds of region each: per-material vanilla bases and
+# names. Their own blocks (Java goudatry:tempest_stone, drift_stone, aurora_opalstone, ...)
+# don't exist yet; vanilla stand-ins until mod blocks do.
+def kinds(table):
+    return {m: k for k, ms in table.items() for m in ms}
+
+
+COSMIC_KINDS = {("stony_peaks", "Tempest Crown"): ["tempest_stone", "fulgurite"],
+                ("cherry_grove", "Violet Drift"): ["drift_stone", "anchor_crystal"],
+                ("pale_garden", "Eclipse Gardens"): ["eclipse_grass", "eclipse_calcite"],
+                ("meadow", "Aurora Reach"): ["aurora_opal", "null_prism"]}
+REGIONS["cosmic"] = {
+    "title": "Cosmic", "base": "meadow",
+    "kinds": kinds(COSMIC_KINDS),
+    "materials": {
+        "tempest_stone": recipe("deepslate", [], "deepslate", 12),
+        "fulgurite": recipe("tinted_glass", [(1, "tinted_glass"), (2, "tinted_glass"), (3, "tinted_glass")], "deepslate", 12),
+        "drift_stone": recipe("purpur_block", [], "purpur_block", 12),
+        "anchor_crystal": recipe("amethyst_block", [(1, "amethyst_block"), (2, "amethyst_block"), (3, "amethyst_block")], "purpur_block", 12),
+        "eclipse_grass": recipe("grass_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "stone", 12),
+        "eclipse_calcite": recipe("calcite", [], "calcite", 12),
+        "aurora_opal": recipe("prismarine", [], "prismarine", 12),
+        "null_prism": recipe("crying_obsidian", [(1, "crying_obsidian"), (2, "crying_obsidian"), (3, "crying_obsidian")], "prismarine", 12),
+    },
+}
+FRONTIER_KINDS = {("ice_spikes", "Cometveil Tundra"): ["comet_froststone", "rime_crystal"],
+                  ("flower_forest", "Resonant Wilds"): ["resonant_moss", "resonant_crystal"]}
+REGIONS["frontier"] = {
+    "title": "Frontier", "base": "meadow",
+    "kinds": kinds(FRONTIER_KINDS),
+    "materials": {
+        "comet_froststone": recipe("packed_ice", [], "packed_ice", 12),
+        "rime_crystal": recipe("blue_ice", [(1, "blue_ice"), (2, "blue_ice"), (3, "blue_ice")], "packed_ice", 12),
+        "resonant_moss": recipe("moss_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "stone", 12),
+        "resonant_crystal": recipe("amethyst_block", [(1, "amethyst_block"), (2, "amethyst_block"), (3, "amethyst_block")], "stone", 12),
+    },
+}
+
+
+def region_base(spec, mat):
+    """The vanilla biome a region biome copies, and its name."""
+    kind = spec.get("kinds", {}).get(mat)
+    return kind if kind else (spec["base"], spec["title"])
+
+
 def region_biomes():
     return [f"{r}_{m}" for r, spec in REGIONS.items() for m in spec["materials"]]
 
@@ -527,10 +638,10 @@ def main():
             for g in GROUNDS:
                 dump(f"data/goudatry/worldgen/biome/{b}_{g}.json", biome)
     for name, spec in REGIONS.items():
-        biome = load(f"{data}worldgen/biome/{spec['base']}.json")
-        biome["features"] = [[f for f in step if f.removeprefix("minecraft:") not in ORES]
-                             for step in biome["features"]]
         for mat in spec["materials"]:
+            biome = load(f"{data}worldgen/biome/{region_base(spec, mat)[0]}.json")
+            biome["features"] = [[f for f in step if f.removeprefix("minecraft:") not in ORES]
+                                 for step in biome["features"]]
             dump(f"data/goudatry/worldgen/biome/{name}_{mat}.json", biome)
     print(f"{len(BIOMES)} biomes copied with {len(LAND) * len(GROUNDS)} ground variants, "
           f"{len(region_biomes())} region biomes, {removed} ore features left out")
@@ -550,12 +661,10 @@ def main():
                 surface_structure = rel.startswith("has_structure/") and rel not in STEEP_STRUCTURES
                 add += [f"goudatry:{b}_{g}" for g in GROUNDS
                         if not (surface_structure and g in ("cliffs", "scree"))]
-        for name, spec in REGIONS.items():
-            if f"minecraft:{spec['base']}" not in values:
-                continue
-            if rel.startswith("has_structure/") and rel not in STEEP_STRUCTURES:
-                continue
-            add += [f"goudatry:{name}_{m}" for m in spec["materials"]]
+        if not (rel.startswith("has_structure/") and rel not in STEEP_STRUCTURES):
+            for name, spec in REGIONS.items():
+                add += [f"goudatry:{name}_{m}" for m in spec["materials"]
+                        if f"minecraft:{region_base(spec, m)[0]}" in values]
         target = f"data/minecraft/tags/worldgen/biome/{rel}.json"
         if add:
             dump(target, {"replace": False, "values": add})
@@ -633,7 +742,7 @@ def main():
                 lang[f"biome.goudatry.{b}_{g}"] = f"{vanilla_lang[f'biome.minecraft.{b}']} {name}"
     for name, spec in REGIONS.items():
         for mat in spec["materials"]:
-            lang[f"biome.goudatry.{name}_{mat}"] = spec["title"]
+            lang[f"biome.goudatry.{name}_{mat}"] = region_base(spec, mat)[1]
     dump("assets/goudatry/lang/en_us.json", lang)
 
 

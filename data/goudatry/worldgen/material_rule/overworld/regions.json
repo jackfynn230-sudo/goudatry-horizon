@@ -310,6 +310,366 @@
         ]
       },
       "then_run": "goudatry:overworld/regions/starfall_basin_moss"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:moonwake_rock"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/moonwake_rock"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:moonwake_shale"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/moonwake_shale"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:moonwake_moss"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/moonwake_moss"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:moonwake_shingle"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/moonwake_shingle"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thunderroot_rock"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thunderroot_rock"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thunderroot_trail"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thunderroot_trail"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thunderroot_moss"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thunderroot_moss"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thunderroot_copper"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thunderroot_copper"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thunderroot_silt"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thunderroot_silt"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:thunderroot_grass"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/thunderroot_grass"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:hollowmoon_limestone"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/hollowmoon_limestone"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:hollowmoon_chalk"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/hollowmoon_chalk"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:hollowmoon_path"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/hollowmoon_path"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:hollowmoon_grass"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/hollowmoon_grass"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:hollowmoon_clay"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/hollowmoon_clay"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:ember_orchard_basalt"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/ember_orchard_basalt"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:ember_orchard_ash"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/ember_orchard_ash"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:ember_orchard_grass"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/ember_orchard_grass"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:ember_orchard_magma"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/ember_orchard_magma"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mirrorglass_slate"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/mirrorglass_slate"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mirrorglass_trail"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/mirrorglass_trail"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mirrorglass_grass"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/mirrorglass_grass"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mirrorglass_silt"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/mirrorglass_silt"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:mirrorglass_shingle"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/mirrorglass_shingle"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_tempest_stone"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_tempest_stone"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_fulgurite"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_fulgurite"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_drift_stone"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_drift_stone"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_anchor_crystal"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_anchor_crystal"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_eclipse_grass"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_eclipse_grass"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_eclipse_calcite"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_eclipse_calcite"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_aurora_opal"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_aurora_opal"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:cosmic_null_prism"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/cosmic_null_prism"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:frontier_comet_froststone"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/frontier_comet_froststone"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:frontier_rime_crystal"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/frontier_rime_crystal"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:frontier_resonant_moss"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/frontier_resonant_moss"
+    },
+    {
+      "type": "minecraft:condition",
+      "if_true": {
+        "type": "minecraft:biome",
+        "biome_is": [
+          "goudatry:frontier_resonant_crystal"
+        ]
+      },
+      "then_run": "goudatry:overworld/regions/frontier_resonant_crystal"
     }
   ]
 }
