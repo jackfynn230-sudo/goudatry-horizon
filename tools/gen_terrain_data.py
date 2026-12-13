@@ -49,7 +49,7 @@ Written, all from the game jar the launcher prepared (%APPDATA%/horizon-launcher
   out of our biomes (`INLINED_TAGS`);
 - data/minecraft/tags/worldgen/structure/*.json: our monument and trial chambers on the
   cartographers' explorer maps;
-- data/minecraft/advancement/adventure/minecraft_trials_edition.json: vanilla's advancement,
+- pack/data/minecraft/advancement/adventure/minecraft_trials_edition.json (world pack only): vanilla's advancement,
   granted for our trial chambers too;
 - data/goudatry/worldgen/structure{,_set}/ruined_portal_mountain*.json: the mountain ruined
   portals: vanilla's surface half as a copy, its "in a mountain" half as our own type
@@ -1693,7 +1693,8 @@ def main():
                 return {k: renamed(v) for k, v in node.items()}
             return node
 
-        dump(name, renamed(obj))
+        # A mod may not ship vanilla-namespace data (only tags): the world pack carries it.
+        dump(f"pack/{name}", renamed(obj))
         inlined_refs += 1
     print(f"{tags} vanilla biome tags extended")
     print(f"  {inlined_refs} vanilla data files name our copies of the inlined tags")
@@ -1789,7 +1790,8 @@ def main():
     where["structures"] = "goudatry:trial_chambers"
     trials["criteria"]["goudatry_trial_chambers"] = ours_criterion
     trials["requirements"] = [[criterion, "goudatry_trial_chambers"]]
-    dump("data/minecraft/advancement/adventure/minecraft_trials_edition.json", trials)
+    # Vanilla-namespace data a mod may not ship: it goes in the world pack (pack/, see install_gtmod).
+    dump("pack/data/minecraft/advancement/adventure/minecraft_trials_edition.json", trials)
 
     # The ocean monument on the real deep-sea floor (src/terrain/monument.rs): vanilla's biomes
     # (our deep seas), guardian spawns, spacing and spread. It places in the `strongholds` step,

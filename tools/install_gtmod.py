@@ -59,6 +59,9 @@ PACK_DIRS = (
     # name; also packed in case a world reads them only from its data packs.
     "data/goudatry/worldgen/carver/", "data/goudatry/worldgen/placed_feature/",
 )
+# Files only the world pack carries, packed without this prefix: vanilla-namespace overrides (an
+# advancement, a wolf variant) that Horizon refuses in a mod's own data.
+PACK_ONLY = "pack/"
 # 26.3's data pack format.
 PACK_FORMAT = 121
 
@@ -84,7 +87,7 @@ def package(ref: str = "HEAD") -> str:
     out = os.path.join(ROOT, "dist", f"{mod_id}-{version}.hmod")
     with zipfile.ZipFile(out + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(files):
-            z.writestr(f, git("show", f"{ref}:{f}"))
+            z.writestr(f.removeprefix(PACK_ONLY), git("show", f"{ref}:{f}"))
     os.replace(out + ".tmp", out)
     print(f"packed {len(files)} files of {git('rev-parse', '--short', ref).decode().strip()} -> {out} ({os.path.getsize(out) // 1024} KiB)")
     return out
@@ -117,7 +120,7 @@ def worldgen_pack(ref: str = "HEAD") -> str:
     version = manifest_value("version", ref)
     commit = git("rev-parse", "--short", ref).decode().strip()
     files = git("ls-tree", "-r", "--name-only", ref).decode("utf-8").split("\n")
-    files = [f for f in files if f.startswith(PACK_DIRS)]
+    files = [f for f in files if f.startswith(PACK_DIRS) or f.startswith(PACK_ONLY)]
     if not any(f.startswith("data/goudatry/worldgen/noise_settings/") for f in files):
         sys.exit("no noise settings to pack")
     meta = {"pack": {"description": f"GoudaTry Wild Overworld terrain (goudatry {version}, {commit})",
