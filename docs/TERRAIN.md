@@ -36,7 +36,7 @@ Jack asked that the world spawn is never in an ocean. About 60% of the Wild Over
   - It loads no chunks.
 - A spawn already on land stays put. A spawn moved by hand into water is moved back to land at the next start. An existing world whose spawn is wet gets moved at its next load, but the search change only helps new worlds.
 
-Checked with `cargo check` only; not play-tested.
+Checked with `cargo check` only; not play-tested. Built into GTmod as `native-11cd443-38d0bd11c76d` (main `7d592b9`), with `/wildlocate` below.
 
 ## `/wildlocate`: biomes tens of thousands of blocks out (Dec 13)
 
