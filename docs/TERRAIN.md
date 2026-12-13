@@ -77,7 +77,7 @@ That makes 67 region biomes in all. Cosmic and Frontier each copy a vanilla base
 - A Java check that a site's ground wasn't already a custom biome is approximated by "no earlier region owns it".
 - Several regions keep private copies of the regions they must avoid. This costs time on first site lookups only.
 
-Checked with `cargo check` only (no warnings in terrain code); the generated data was checked: every rule reference resolves, every block exists, and every region biome has its file. BUILD_PENDING
+Checked with `cargo check` only (no warnings in terrain code); the generated data was checked: every rule reference resolves, every block exists, and every region biome has its file. Built into GTmod on Dec 12 as `native-11cd443-cb7a2e294b0b` (from main `bc97f45`). Not released to Jace. **Not play-tested yet.**
 
 ## Status: regional landforms pass 1 (Dec 12), built into GTmod, awaiting play-test
 
