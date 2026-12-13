@@ -29,7 +29,7 @@ Jack asked that the world spawn is never in an ocean. The game picks the spawn n
 - A spawn already on land, or moved by hand onto land, stays put. A spawn moved by hand into water is moved back to land at the next server start.
 - An existing world whose spawn is in the sea gets moved at its next load.
 
-Checked with `cargo check` only; not play-tested.
+Checked with `cargo check` only; not play-tested. Built into GTmod as `native-11cd443-813587e2212c` (main `f11dd1a`).
 
 ## The full terrain port (Dec 12 on)
 
