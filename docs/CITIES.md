@@ -2,7 +2,7 @@
 
 A rebuild of the Java mod's metropolitan cities, not a 1:1 port. It keeps the creative design: rare, huge cities, a road-first layout, districts, fully explorable furnished buildings and the landmarks. It drops Java's legacy layouts (v1/v2), feature profiles, LOD preview code, persisted-region bookkeeping and test districts, and fixes the bugs Java had (see "Fixed from Java" below). Everything is server-side worldgen, pure in the seed and position, and chunk-order independent.
 
-Code: `src/city/`. Custom blocks: `src/terrain/blocks/city.rs`. Data: `data/goudatry/worldgen/structure/metropolis.json`, `structure_set/metropolis.json`, `tags/worldgen/biome/has_structure/metropolis.json`. Status (Dec 13): compiles clean and is integrated, but has not been play-tested.
+Code: `src/city/`. Custom blocks: `src/terrain/blocks/city.rs`. Data: `data/goudatry/worldgen/structure/metropolis.json`, `structure_set/metropolis.json`, `tags/worldgen/biome/has_structure/metropolis.json`. Status (Dec 13): integrated and built from main `640fe9d` as GTmod `native-11cd443-c8a74d075a42`; not yet play-tested. It needs a new world. To find a city, fly far: cities are rare (one per 8,192-block cell at most); there is no `/locate` helper for them yet.
 
 ## What a city is
 
