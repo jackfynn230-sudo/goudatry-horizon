@@ -2,8 +2,14 @@
   "replace": false,
   "values": [
     "goudatry:plains",
+    "goudatry:plains_banks",
+    "goudatry:plains_riverside",
     "goudatry:snowy_plains",
+    "goudatry:snowy_plains_banks",
+    "goudatry:snowy_plains_riverside",
     "goudatry:savanna",
+    "goudatry:savanna_banks",
+    "goudatry:savanna_riverside",
     "goudatry:lush_caves",
     "goudatry:dripstone_caves"
   ]

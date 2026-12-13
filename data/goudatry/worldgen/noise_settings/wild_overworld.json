@@ -45,7 +45,11 @@
       }
     },
     "chunk_surface_level": {
-      "type": "goudatry:wild_floor"
+      "type": "minecraft:add",
+      "left": {
+        "type": "goudatry:wild_floor"
+      },
+      "right": -20.0
     },
     "continents": 0.0,
     "depth": 0.0,

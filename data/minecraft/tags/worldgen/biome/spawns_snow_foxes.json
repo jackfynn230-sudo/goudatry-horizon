@@ -4,8 +4,24 @@
     "goudatry:frozen_ocean",
     "goudatry:frozen_river",
     "goudatry:snowy_plains",
+    "goudatry:snowy_plains_cliffs",
+    "goudatry:snowy_plains_scree",
+    "goudatry:snowy_plains_banks",
+    "goudatry:snowy_plains_riverside",
     "goudatry:grove",
+    "goudatry:grove_cliffs",
+    "goudatry:grove_scree",
+    "goudatry:grove_banks",
+    "goudatry:grove_riverside",
     "goudatry:snowy_slopes",
-    "goudatry:jagged_peaks"
+    "goudatry:snowy_slopes_cliffs",
+    "goudatry:snowy_slopes_scree",
+    "goudatry:snowy_slopes_banks",
+    "goudatry:snowy_slopes_riverside",
+    "goudatry:jagged_peaks",
+    "goudatry:jagged_peaks_cliffs",
+    "goudatry:jagged_peaks_scree",
+    "goudatry:jagged_peaks_banks",
+    "goudatry:jagged_peaks_riverside"
   ]
 }

@@ -2,7 +2,8 @@
 //!
 //! - the density function types `goudatry:wild_floor` (the land shape) and
 //!   `goudatry:wild_caves` (the noise caves);
-//! - the biome source `goudatry:wild`, with cave biomes underground;
+//! - the biome source `goudatry:wild`, with ground-class variants of the land
+//!   biomes (see `biomes::ground`) and cave biomes underground;
 //! - the structure types `goudatry:wild_water`, for the water the noise generator
 //!   can't place (see `water`), and `goudatry:wild_ores`, ores by depth below the
 //!   ground (see `ores`).
@@ -21,7 +22,7 @@ use std::sync::{Mutex, OnceLock};
 
 use mod_api::{BiomeSource, Registrar};
 
-use super::biomes::{quart_biome, BIOMES};
+use super::biomes::{biome_ids, quart_biome};
 use super::caves::{cave_biome, CavesType, WILD_CAVES};
 use super::density::{floor_top, FloorType, WILD_FLOOR};
 use super::memo::Memo;
@@ -66,7 +67,7 @@ struct WildBiomes {
 
 impl BiomeSource for WildBiomes {
     fn possible_biomes(&self) -> Vec<String> {
-        BIOMES.iter().map(|b| b.to_string()).collect()
+        biome_ids()
     }
 
     fn noise_biome(&self, quart: [i32; 3], seed: i64) -> u16 {

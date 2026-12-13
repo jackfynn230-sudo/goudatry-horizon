@@ -2,6 +2,10 @@
   "replace": false,
   "values": [
     "goudatry:dark_forest",
-    "goudatry:pale_garden"
+    "goudatry:dark_forest_banks",
+    "goudatry:dark_forest_riverside",
+    "goudatry:pale_garden",
+    "goudatry:pale_garden_banks",
+    "goudatry:pale_garden_riverside"
   ]
 }

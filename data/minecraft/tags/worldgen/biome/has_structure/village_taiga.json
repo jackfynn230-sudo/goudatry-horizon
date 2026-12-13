@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "goudatry:taiga"
+    "goudatry:taiga",
+    "goudatry:taiga_banks",
+    "goudatry:taiga_riverside"
   ]
 }

@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "goudatry:forest"
+    "goudatry:forest",
+    "goudatry:forest_banks",
+    "goudatry:forest_riverside"
   ]
 }

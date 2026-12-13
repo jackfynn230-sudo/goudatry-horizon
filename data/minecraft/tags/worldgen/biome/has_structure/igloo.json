@@ -2,6 +2,10 @@
   "replace": false,
   "values": [
     "goudatry:snowy_plains",
-    "goudatry:snowy_slopes"
+    "goudatry:snowy_plains_banks",
+    "goudatry:snowy_plains_riverside",
+    "goudatry:snowy_slopes",
+    "goudatry:snowy_slopes_banks",
+    "goudatry:snowy_slopes_riverside"
   ]
 }

@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "goudatry:bamboo_jungle"
+    "goudatry:bamboo_jungle",
+    "goudatry:bamboo_jungle_banks",
+    "goudatry:bamboo_jungle_riverside"
   ]
 }

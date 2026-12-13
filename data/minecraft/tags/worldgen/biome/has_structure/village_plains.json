@@ -2,6 +2,10 @@
   "replace": false,
   "values": [
     "goudatry:plains",
-    "goudatry:meadow"
+    "goudatry:plains_banks",
+    "goudatry:plains_riverside",
+    "goudatry:meadow",
+    "goudatry:meadow_banks",
+    "goudatry:meadow_riverside"
   ]
 }

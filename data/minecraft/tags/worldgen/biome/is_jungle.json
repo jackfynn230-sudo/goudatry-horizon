@@ -2,6 +2,14 @@
   "replace": false,
   "values": [
     "goudatry:jungle",
-    "goudatry:bamboo_jungle"
+    "goudatry:jungle_cliffs",
+    "goudatry:jungle_scree",
+    "goudatry:jungle_banks",
+    "goudatry:jungle_riverside",
+    "goudatry:bamboo_jungle",
+    "goudatry:bamboo_jungle_cliffs",
+    "goudatry:bamboo_jungle_scree",
+    "goudatry:bamboo_jungle_banks",
+    "goudatry:bamboo_jungle_riverside"
   ]
 }

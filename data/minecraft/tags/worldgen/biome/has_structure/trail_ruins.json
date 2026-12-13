@@ -2,6 +2,10 @@
   "replace": false,
   "values": [
     "goudatry:taiga",
-    "goudatry:jungle"
+    "goudatry:taiga_banks",
+    "goudatry:taiga_riverside",
+    "goudatry:jungle",
+    "goudatry:jungle_banks",
+    "goudatry:jungle_riverside"
   ]
 }

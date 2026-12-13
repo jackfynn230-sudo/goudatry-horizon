@@ -2,6 +2,14 @@
 //! zone underground (`caves::cave_biome`). GoudaTry's own biome families (Redwood,
 //! Cloud Canopy, the regional landforms) replace and extend this list later.
 //!
+//! **Ground classes.** Vanilla's surface rules can read a block's biome but none of
+//! our column data (slope, river banks, sediment). So each land biome also comes in
+//! four ground-class variants, `goudatry:<biome>_cliffs`, `_scree`, `_banks` and
+//! `_riverside`, chosen per quart by [`ground`]. They are exact copies of the base
+//! biome (same trees, mobs and colours, same tags), and the surface rules
+//! (`goudatry:overworld/ground`, written by `tools/gen_terrain_data.py`) give each
+//! class its own ground. Far terrain runs the same rules, so it shows them too.
+//!
 //! Every biome here is GoudaTry's own copy of a vanilla one
 //! (`tools/gen_terrain_data.py`), so the mod can change them without touching other
 //! world types: the copies leave out vanilla's ores (`ores` places its own), and the
@@ -13,7 +21,8 @@ use super::density::floor_top;
 use super::geography::SEA_LEVEL;
 use super::{Sample, World};
 
-/// Every biome this source can place, in index order.
+/// The base biomes, in index order. Ground-class variants follow them
+/// (see [`biome_ids`]).
 pub const BIOMES: &[&str] = &[
     "goudatry:ocean",               // 0
     "goudatry:deep_ocean",          // 1
@@ -44,6 +53,47 @@ pub const BIOMES: &[&str] = &[
     "goudatry:dripstone_caves",     // 26
     "goudatry:deep_dark",           // 27
 ];
+
+/// Land biomes that come in ground-class variants, by base index. Keep in step
+/// with `LAND` in `tools/gen_terrain_data.py`.
+pub const LAND: &[u16] = &[6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22];
+
+/// What a land column's ground is like, beyond its biome's own soils.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ground {
+    /// Bare rock faces: steep slopes and the high mountain walls.
+    Cliffs = 0,
+    /// Loose stone and gravel on the high, middling slopes.
+    Scree = 1,
+    /// Sand, gravel and clay at river and lake edges and on alluvial flats.
+    Banks = 2,
+    /// Moss, coarse dirt and mud in the wet band beside rivers.
+    Riverside = 3,
+}
+
+/// Suffix of each ground class's biome ids, in `Ground` order. Keep in step with
+/// `GROUNDS` in `tools/gen_terrain_data.py`.
+pub const GROUNDS: &[&str] = &["cliffs", "scree", "banks", "riverside"];
+
+/// Every biome id this source can place, in index order: the bases, then each
+/// ground class's variants of the land biomes.
+pub fn biome_ids() -> Vec<String> {
+    let mut ids: Vec<String> = BIOMES.iter().map(|b| b.to_string()).collect();
+    for g in GROUNDS {
+        for &b in LAND {
+            ids.push(format!("{}_{g}", BIOMES[b as usize]));
+        }
+    }
+    ids
+}
+
+/// The index of `base`'s variant for ground class `g` (`base` itself when it has none).
+pub fn variant(base: u16, g: Ground) -> u16 {
+    match LAND.iter().position(|&b| b == base) {
+        Some(i) => (BIOMES.len() + g as usize * LAND.len() + i) as u16,
+        None => base,
+    }
+}
 
 pub const DEEP_OCEAN: u16 = 1;
 pub const RIVER: u16 = 5;
@@ -92,10 +142,12 @@ fn wild_water_biome(world: &World, s: &Sample, x: f64, z: f64) -> Option<u16> {
 /// Biome of the quart column (qx, qz): its centre column's, widened so that a
 /// quart any of whose corner columns needs the water structure gets its biome.
 /// That way a chunk with water to place almost always has a quart the structure
-/// can start in.
+/// can start in. A land biome then takes the variant of its centre column's
+/// ground class.
 pub fn quart_biome(world: &World, qx: i32, qz: i32) -> u16 {
     let (x0, z0) = ((qx * 4) as f64, (qz * 4) as f64);
-    let centre = biome_at(world, x0 + 2.0, z0 + 2.0);
+    let (cx, cz) = (x0 + 2.0, z0 + 2.0);
+    let centre = biome_at(world, cx, cz);
     if is_wild_water(centre) {
         return centre;
     }
@@ -105,7 +157,63 @@ pub fn quart_biome(world: &World, qx: i32, qz: i32) -> u16 {
             return b;
         }
     }
-    centre
+    if !LAND.contains(&centre) {
+        return centre;
+    }
+    match ground(world, &world.sample(cx, cz), cx, cz) {
+        Some(g) => variant(centre, g),
+        None => centre,
+    }
+}
+
+/// The ground class of a dry land column, if it has one; `None` is the biome's
+/// own soil. The Java Wild Overworld's rules (`EpicTerrainRules.material` and
+/// `EpicSurfaceVariety`), with heights above sea level:
+///
+/// - banks: up to 4 blocks past a river (3+ wide) or lake edge and at most 3.5
+///   above its water, and sandy or gravelly alluvial flats;
+/// - riverside: the wet vegetation band beside rivers;
+/// - snowfields: above the snowline, gentle ground keeps its snow biome's ground;
+/// - cliffs: slopes steeper than 0.83, or 0.46 above 490, or 0.25 just under the
+///   snowline above 660;
+/// - scree: slopes over 0.28 above 290, and lowland slopes over 0.70.
+pub fn ground(world: &World, s: &Sample, x: f64, z: f64) -> Option<Ground> {
+    if s.ocean() || land_water(s) {
+        return None;
+    }
+    let y = s.floor_y;
+    let altitude = y - SEA_LEVEL as f64;
+    if altitude < 320.0 {
+        if let Some(b) = world.drainage.bank(x, z, 6.0) {
+            if b.gap < 4.0 && y - b.water_y <= 3.5 {
+                return Some(Ground::Banks);
+            }
+        }
+    }
+    if !s.delta && s.riparian > 0.63 && s.sediment < 0.47 {
+        return Some(Ground::Riverside);
+    }
+    if s.sediment > 0.48 && altitude < 275.0 {
+        return Some(Ground::Banks);
+    }
+    let slope = world.geography.slope(x, z);
+    let above_snow = y - world.geography.snowline_y(x, z);
+    if above_snow > 0.0 && (slope < 0.67 || (above_snow > 175.0 && slope < 1.08)) {
+        return None;
+    }
+    if slope > 0.83 || (altitude > 490.0 && slope > 0.46) {
+        return Some(Ground::Cliffs);
+    }
+    if altitude > 290.0 && slope > 0.28 {
+        return Some(Ground::Scree);
+    }
+    if altitude > 660.0 && above_snow > -65.0 && slope > 0.25 {
+        return Some(Ground::Cliffs);
+    }
+    if slope > 0.70 {
+        return Some(Ground::Scree);
+    }
+    None
 }
 
 /// Index into [`BIOMES`] for the column at block (x, z).

@@ -2,7 +2,19 @@
   "replace": false,
   "values": [
     "goudatry:meadow",
+    "goudatry:meadow_cliffs",
+    "goudatry:meadow_scree",
+    "goudatry:meadow_banks",
+    "goudatry:meadow_riverside",
     "goudatry:snowy_slopes",
-    "goudatry:jagged_peaks"
+    "goudatry:snowy_slopes_cliffs",
+    "goudatry:snowy_slopes_scree",
+    "goudatry:snowy_slopes_banks",
+    "goudatry:snowy_slopes_riverside",
+    "goudatry:jagged_peaks",
+    "goudatry:jagged_peaks_cliffs",
+    "goudatry:jagged_peaks_scree",
+    "goudatry:jagged_peaks_banks",
+    "goudatry:jagged_peaks_riverside"
   ]
 }

@@ -29,7 +29,7 @@ use mod_api::{
 use super::biomes::{is_wild_water, land_water, quart_biome, LAVA_LINE};
 use super::density::floor_top;
 use super::horizon::world;
-use super::surface::{surface, Material};
+use super::surface::{bed, Material};
 use super::Sample;
 
 /// Registered id of the structure type.
@@ -233,9 +233,7 @@ impl StructurePiece for WaterPiece {
                 }
 
                 if f.bed {
-                    let slope = world.geography.slope(fx, fz);
-                    let snowline = world.geography.snowline_y(fx, fz);
-                    let skin = surface(&s, slope, snowline, world.climate.temperature(fx, fz));
+                    let skin = bed(&world, &s, fx, fz);
                     let layers = (skin.top_depth + skin.under_depth).min(BED_DEPTH);
                     for d in 0..layers {
                         let pos = [x, f.bottom - 1 - d, z];

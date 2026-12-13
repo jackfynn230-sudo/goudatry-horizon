@@ -1,6 +1,10 @@
 {
   "replace": false,
   "values": [
-    "goudatry:desert"
+    "goudatry:desert",
+    "goudatry:desert_cliffs",
+    "goudatry:desert_scree",
+    "goudatry:desert_banks",
+    "goudatry:desert_riverside"
   ]
 }

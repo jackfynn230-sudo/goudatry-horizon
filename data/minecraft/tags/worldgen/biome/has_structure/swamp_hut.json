@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "goudatry:swamp"
+    "goudatry:swamp",
+    "goudatry:swamp_banks",
+    "goudatry:swamp_riverside"
   ]
 }

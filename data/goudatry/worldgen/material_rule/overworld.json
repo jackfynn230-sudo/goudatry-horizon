@@ -9,7 +9,7 @@
       "if_true": {
         "type": "minecraft:above_preliminary_surface"
       },
-      "then_run": "goudatry:overworld/surface"
+      "then_run": "goudatry:overworld/ground"
     },
     "goudatry:overworld/underground"
   ]

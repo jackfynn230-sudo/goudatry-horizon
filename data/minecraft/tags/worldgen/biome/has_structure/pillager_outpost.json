@@ -2,10 +2,22 @@
   "replace": false,
   "values": [
     "goudatry:plains",
+    "goudatry:plains_banks",
+    "goudatry:plains_riverside",
     "goudatry:taiga",
+    "goudatry:taiga_banks",
+    "goudatry:taiga_riverside",
     "goudatry:snowy_plains",
+    "goudatry:snowy_plains_banks",
+    "goudatry:snowy_plains_riverside",
     "goudatry:desert",
+    "goudatry:desert_banks",
+    "goudatry:desert_riverside",
     "goudatry:savanna",
-    "goudatry:grove"
+    "goudatry:savanna_banks",
+    "goudatry:savanna_riverside",
+    "goudatry:grove",
+    "goudatry:grove_banks",
+    "goudatry:grove_riverside"
   ]
 }
