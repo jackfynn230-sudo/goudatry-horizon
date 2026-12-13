@@ -24,23 +24,46 @@
 //! Resonant) flat within 45 blocks and blended out by 110. Crystal spots are
 //! discs 5 blocks across: one candidate per 96-block cell, one cell in nine.
 //!
-//! Not ported: the Java `details` (`FrontierShapes`): Cometveil's two crossing
-//! blue-ice arches 80 blocks long with an open floor beneath, the broken
-//! froststone ring and comet tail floating 72 blocks above them, the blue-ice
-//! frost ribs and snow; Resonant's 43-block chiming-bark circle with nine
-//! crystal-tipped pillars, the chiming trees with amethyst crystal fans, and
-//! the crystal clusters on the spots. They are decoration, and the arches and
-//! floating ring are true 3-D shapes a column height cannot hold. Sky-island
-//! and volcanic-region exclusions are dropped.
+//! **Decoration** (Java `details` and `FrontierShapes`, inside 90% of the
+//! radius), all `details` over the land's top block, `root` being the plaza's
+//! top block:
+//!
+//! - Cometveil: two blue-ice arches crossing over the plaza, one along each
+//!   province axis, 83 long and 7 wide, their crowns at root + 57 with a
+//!   blue-ice keystone; only the legs (beyond 35 blocks) reach the ground, so
+//!   the floor beneath stays open. Over them, at root + 72 to 74, a broken
+//!   packed-ice ring of radius 19 with two gaps, a blue-ice rime core and a
+//!   rising blue-ice comet tail. Blue-ice frost ribs 17 long and 5 wide,
+//!   tapering from 12-24 blocks high, with a crystal tip, one per 96-block cell
+//!   in two of three (75 blocks off the centre, inside 85% of the radius);
+//!   snow blocks on one column in eleven.
+//! - Resonant: a stripped-birch chiming-bark ring of radius 43, 6 blocks tall
+//!   with one gap, carrying nine pillars 7 across, 23, 30 or 37 blocks high
+//!   with amethyst tips, and an amethyst cross set in the plaza. Chiming
+//!   trees 28-42 high, one per 40-block cell in five of six: four branch arms
+//!   16 long rising at about 1 in 2, each with an upright amethyst fan and an
+//!   amethyst tip.
+//! - Both: two-block crystal clusters on the crystal spots (blue ice on
+//!   Cometveil, amethyst on Resonant).
+//!
+//! Stand-ins for blocks not ported yet: comet froststone packed ice, rime
+//! crystal blue ice, chiming bark stripped birch log, resonant crystal
+//! amethyst. Tree and rib anchors root on this region's reshape of the plain
+//! geography, and the snow and crystal clusters skip columns well below it
+//! (rivers): the Java read the river-carved sample, which the regions don't
+//! hold, and skipped wet columns outright. Sky-island and volcanic-region
+//! exclusions are dropped.
+
+use std::f64::consts::{PI, TAU};
 
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
-use super::cosmic::{clear_of_first_generation, relief, CosmicRegions, Theme};
+use super::cosmic::{add, clear_of_first_generation, plain, relief, top, CosmicRegions, Theme};
 use super::thermal::RegionLayout;
-use super::{bound, cell, dry, key, smooth};
+use super::{bound, cell, dry, key, smooth, Band};
 
 pub const GRID: i32 = 16_384;
 /// In Java code order (128-131): `comet_froststone` and its `rime_crystal`
@@ -82,6 +105,8 @@ pub struct Region {
     pub base_y: i32,
     pub salt: u64,
     pub angle: f64,
+    /// Top solid block of the levelled plaza (Java `anchorY`).
+    pub anchor_y: i32,
 }
 
 impl Region {
@@ -91,16 +116,35 @@ impl Region {
     }
 }
 
+/// A chiming tree or frost rib: its base, root block, height and facing.
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    x: i32,
+    z: i32,
+    root: i32,
+    height: i32,
+    cos: f64,
+    sin: f64,
+}
+
 pub struct FrontierRegions {
     seed: u64,
     host: Geography,
     cosmic: CosmicRegions,
     sites: Memo<(i32, i32), Option<Region>>,
+    /// Tree (`true`) and rib anchors by grid cell.
+    anchors: Memo<(i32, i32, bool), Option<Anchor>>,
 }
 
 impl FrontierRegions {
     pub fn new(seed: u64, host: Geography) -> Self {
-        Self { seed, host, cosmic: CosmicRegions::new(seed, host), sites: Memo::new(256) }
+        Self {
+            seed,
+            host,
+            cosmic: CosmicRegions::new(seed, host),
+            sites: Memo::new(256),
+            anchors: Memo::new(2048),
+        }
     }
 
     pub fn cell(&self, gx: i32, gz: i32) -> Option<Region> {
@@ -158,7 +202,9 @@ impl FrontierRegions {
         }
         let kind = Kind::ALL[bound(h >> 13, 2) as usize];
         let angle = bound(h >> 19, 6283) as f64 / 1000.0;
-        Some(Region { kind, x, z, radius, base_y: centre.surface_y as i32, salt: h, angle })
+        let base_y = centre.surface_y as i32;
+        let anchor_y = top(base_y as f64 + kind.plaza());
+        Some(Region { kind, x, z, radius, base_y, salt: h, angle, anchor_y })
     }
 
     pub fn region(&self, x: i32, z: i32) -> Option<Region> {
@@ -220,6 +266,12 @@ impl FrontierRegions {
             return None;
         }
         let r = self.at(x, z)?;
+        Some(2 * r.kind as u8 + self.spot(x, z) as u8)
+    }
+
+    /// Whether (x, z) lies on a crystal spot: a disc 5 blocks across, one
+    /// candidate per 96-block cell, one cell in nine.
+    fn spot(&self, x: i32, z: i32) -> bool {
         let (gx, gz) = (cell(x, 96), cell(z, 96));
         let h = mix(
             self.seed
@@ -229,7 +281,234 @@ impl FrontierRegions {
         );
         let px = gx * 96 + 16 + bound(h, 64) as i32;
         let pz = gz * 96 + 16 + bound(h >> 28, 64) as i32;
-        let spot = bound(h, 9) == 0 && ((x - px) as f64).phypot((z - pz) as f64) < 2.5;
-        Some(2 * r.kind as u8 + spot as u8)
+        bound(h, 9) == 0 && ((x - px) as f64).phypot((z - pz) as f64) < 2.5
+    }
+
+    /// The top solid block at (x, z) when this region alone reshapes the plain
+    /// geography, or `None` over the sea.
+    fn ground(&self, x: i32, z: i32) -> Option<i32> {
+        let col = self.host.column(x as f64, z as f64);
+        (!col.ocean).then(|| top(self.reshape(plain(col), x, z).floor_y))
+    }
+
+    /// Whether the column's top block `floor` is the region's dry ground: not
+    /// a river bed or a bank well below it.
+    fn on_land(&self, x: i32, z: i32, floor: i32) -> bool {
+        self.ground(x, z).is_some_and(|g| floor >= g - 2)
+    }
+
+    /// The chiming tree (`tree`) or frost rib of grid cell (gx, gz), if any.
+    fn anchor(&self, gx: i32, gz: i32, tree: bool) -> Option<Anchor> {
+        self.anchors.get_or_compute((gx, gz, tree), || self.build_anchor(gx, gz, tree))
+    }
+
+    fn build_anchor(&self, gx: i32, gz: i32, tree: bool) -> Option<Anchor> {
+        let (grid, salt, odds, kind) = if tree {
+            (40, 0x4841_524D_4F4E_4943, 6, Kind::Resonant)
+        } else {
+            (96, 0x434F_4D45_5452_4942, 3, Kind::Cometveil)
+        };
+        let h = mix(
+            self.seed
+                ^ salt
+                ^ mix((gx as i64).wrapping_mul(79_133) as u64)
+                ^ mix((gz as i64).wrapping_mul(39_317) as u64),
+        );
+        if bound(h, odds) == 0 {
+            return None;
+        }
+        let x = gx * grid + 10 + bound(h, grid as u64 - 20) as i32;
+        let z = gz * grid + 10 + bound(h >> 24, grid as u64 - 20) as i32;
+        let r = self.at(x, z)?;
+        if r.kind != kind || r.radial(x, z) > 0.85 || ((x - r.x) as f64).phypot((z - r.z) as f64) < 75.0 {
+            return None;
+        }
+        let root = self.ground(x, z)?;
+        let height = (if tree { 28 + bound(h >> 42, 15) } else { 12 + bound(h >> 42, 13) }) as i32;
+        let angle = bound(h >> 15, 6283) as f64 / 1000.0;
+        Some(Anchor { x, z, root, height, cos: angle.pcos(), sin: angle.psin() })
+    }
+
+    fn cometveil(&self, r: &Region, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let (dx, dz) = ((x - r.x) as f64, (z - r.z) as f64);
+        if dx.abs() < 43.0 && dz.abs() < 43.0 {
+            comet_arch(r, dx, dz, floor, out);
+        }
+        for a in cell(x - 9, 96)..=cell(x + 9, 96) {
+            for b in cell(z - 9, 96)..=cell(z + 9, 96) {
+                if let Some(rib) = self.anchor(a, b, false) {
+                    frost_rib(&rib, x, z, out);
+                }
+            }
+        }
+        let snow = mix(self.seed ^ (x as i64).wrapping_mul(71_933) as u64 ^ (z as i64).wrapping_mul(37_319) as u64);
+        if bound(snow, 11) == 0 && self.on_land(x, z, floor) {
+            add(out, floor + 1, floor + 2, SNOW);
+        }
+    }
+
+    fn resonant(&self, r: &Region, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let (dx, dz) = ((x - r.x) as f64, (z - r.z) as f64);
+        if dx.abs() < 48.0 && dz.abs() < 48.0 {
+            harmonic_circle(r, dx, dz, floor, out);
+        }
+        for a in cell(x - 17, 40)..=cell(x + 17, 40) {
+            for b in cell(z - 17, 40)..=cell(z + 17, 40) {
+                if let Some(tree) = self.anchor(a, b, true) {
+                    chiming_tree(&tree, x, z, out);
+                }
+            }
+        }
+    }
+}
+
+/// Two blue-ice arches crossing above an open floor, and the broken comet ring
+/// floating over them (Java `FrontierShapes.cometArch`).
+fn comet_arch(r: &Region, dx: f64, dz: f64, floor: i32, out: &mut Vec<Band>) {
+    let (co, si) = (r.angle.pcos(), r.angle.psin());
+    let (u, v) = (dx * co + dz * si, -dx * si + dz * co);
+    let root = r.anchor_y;
+    for (along, across) in [(u, v), (v, u)] {
+        if across.abs() > 3.0 || along.abs() > 41.0 {
+            continue;
+        }
+        let roof = root + 17 + (40.0 * 40.0 - along * along).max(0.0).sqrt() as i32;
+        let bottom = if along.abs() > 35.0 { floor.min(root) - 5 } else { roof - 5 };
+        add(out, bottom, roof + 1, BLUE_ICE);
+        if along.abs() < 2.0 {
+            add(out, roof - 3, roof + 3, RIME_CRYSTAL);
+        }
+    }
+    let ring = u.phypot(v);
+    if (ring - 19.0).abs() < 1.5 {
+        let a = v.patan2(u);
+        if (a - 0.75).abs() > 0.28 && (a + 2.35).abs() > 0.24 {
+            add(out, root + 72, root + 75, COMET_FROSTSTONE);
+        }
+    }
+    if u.abs() + v.abs() < 5.0 {
+        add(out, root + 72, root + 75, RIME_CRYSTAL);
+    }
+    if u > 5.0 && u < 17.0 && (v - u * 0.3).abs() < 1.4 {
+        let rise = (u * 0.2) as i32;
+        add(out, root + 72 + rise, root + 74 + rise, BLUE_ICE);
+    }
+}
+
+/// A tapering blue-ice rib 17 long with a crystal tip (Java
+/// `FrontierShapes.frostRib`).
+fn frost_rib(a: &Anchor, x: i32, z: i32, out: &mut Vec<Band>) {
+    if (x - a.x).abs() > 9 || (z - a.z).abs() > 9 {
+        return;
+    }
+    let (dx, dz) = ((x - a.x) as f64, (z - a.z) as f64);
+    let (u, v) = (dx * a.cos + dz * a.sin, -dx * a.sin + dz * a.cos);
+    if u.abs() > 8.0 || v.abs() > 2.0 {
+        return;
+    }
+    let tip = a.root + 3.max(a.height - (u.abs() * 1.4) as i32);
+    add(out, a.root - 3, tip, BLUE_ICE);
+    if u.abs() < 1.5 && v.abs() < 1.2 {
+        add(out, tip, tip + 2, RIME_CRYSTAL);
+    }
+}
+
+/// The chiming-bark ring with nine crystal-tipped pillars and the crystal
+/// cross (Java `FrontierShapes.harmonicCircle`).
+fn harmonic_circle(r: &Region, dx: f64, dz: f64, floor: i32, out: &mut Vec<Band>) {
+    let root = r.anchor_y;
+    let distance = dx.phypot(dz);
+    if (distance - 43.0).abs() < 2.0 {
+        // The gap faces the province angle.
+        let a = (dz.patan2(dx) - r.angle).rem_euclid(TAU);
+        let a = if a > PI { a - TAU } else { a };
+        if a.abs() > 0.27 {
+            add(out, floor.min(root) - 3, root + 3, CHIMING_BARK);
+        }
+    }
+    if (distance - 43.0).abs() <= 4.5 {
+        let (x, z) = (dx as i32, dz as i32);
+        for i in 0..9 {
+            let t = r.angle + i as f64 * TAU / 9.0;
+            let (px, pz) = ((t.pcos() * 43.0) as i32, (t.psin() * 43.0) as i32);
+            if (x - px).abs() > 2 || (z - pz).abs() > 2 {
+                continue;
+            }
+            let d = ((x - px) as f64).phypot((z - pz) as f64);
+            if d > 2.5 {
+                continue;
+            }
+            let high = root + 23 + (i % 3) * 7 - d as i32;
+            add(out, floor.min(root) - 4, high, CHIMING_BARK);
+            add(out, high, high + 2, RESONANT_CRYSTAL);
+        }
+    }
+    if dx.abs() + dz.abs() < 10.0 && (dx.abs() < 2.0 || dz.abs() < 2.0) {
+        add(out, floor, floor + 1, RESONANT_CRYSTAL);
+    }
+}
+
+/// A chiming tree: a bark bole with four rising branch arms, each carrying an
+/// upright amethyst fan and a crystal tip (Java `FrontierShapes.tree`).
+fn chiming_tree(t: &Anchor, x: i32, z: i32, out: &mut Vec<Band>) {
+    if (x - t.x).abs() > 17 || (z - t.z).abs() > 17 {
+        return;
+    }
+    let (dx, dz) = ((x - t.x) as f64, (z - t.z) as f64);
+    if dx.phypot(dz) > 17.0 {
+        return;
+    }
+    if dx.phypot(dz) < 1.8 {
+        add(out, t.root - 4, t.root + t.height + 1, CHIMING_BARK);
+    }
+    // The four arms face the anchor's angle plus quarter turns.
+    for (ca, sa) in [(t.cos, t.sin), (-t.sin, t.cos), (-t.cos, -t.sin), (t.sin, -t.cos)] {
+        let (u, v) = (dx * ca + dz * sa, -dx * sa + dz * ca);
+        if !(0.0..=16.0).contains(&u) {
+            continue;
+        }
+        let branch = t.root + t.height - 8 + (u * 0.48).floor() as i32;
+        if v.abs() < 1.4 {
+            add(out, branch, branch + 2, CHIMING_BARK);
+        }
+        let fan = (u / 16.0 * PI).psin() * 4.5;
+        if u > 3.0 && v.abs() < fan {
+            let crest = branch + 2 + ((1.0 - v.abs() / fan.max(0.1)) * 4.0).floor() as i32;
+            add(out, branch + 1, crest + 1, AMETHYST);
+        }
+        if u > 13.5 && u < 15.5 && v.abs() < 0.8 {
+            add(out, branch + 2, branch + 4, RESONANT_CRYSTAL);
+        }
+    }
+}
+
+const BLUE_ICE: &str = "minecraft:blue_ice";
+const RIME_CRYSTAL: &str = "minecraft:blue_ice";
+const COMET_FROSTSTONE: &str = "minecraft:packed_ice";
+const SNOW: &str = "minecraft:snow_block";
+const CHIMING_BARK: &str = "minecraft:stripped_birch_log[axis=y]";
+const RESONANT_CRYSTAL: &str = "minecraft:amethyst_block";
+const AMETHYST: &str = "minecraft:amethyst_block";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[BLUE_ICE, COMET_FROSTSTONE, SNOW, CHIMING_BARK, AMETHYST];
+
+impl super::Features for FrontierRegions {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(r) = self.at(x, z) else { return };
+        if r.radial(x, z) > 0.90 {
+            return;
+        }
+        match r.kind {
+            Kind::Cometveil => self.cometveil(&r, x, z, floor, out),
+            Kind::Resonant => self.resonant(&r, x, z, floor, out),
+        }
+        if self.spot(x, z) && self.on_land(x, z, floor) {
+            let cluster = match r.kind {
+                Kind::Cometveil => RIME_CRYSTAL,
+                Kind::Resonant => RESONANT_CRYSTAL,
+            };
+            add(out, floor + 1, floor + 3, cluster);
+        }
     }
 }

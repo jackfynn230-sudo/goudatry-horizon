@@ -16,14 +16,30 @@
 //! holds a pool at most 34 blocks deep whose surface stays 7 blocks under the
 //! lowest point of the bowl's shoreline; a bowl that can't hold 8 blocks of
 //! water stays a dry sinkhole. Pools fill only the inner 72% of a bowl.
+//!
+//! **Decoration** (`details`; the pools are part of the column, so nothing
+//! here needs `solids` or `voids`). Mossy and clay ground over the waterline
+//! carries ferns (one column in 5) and moss carpet (one in 17) in the cenote
+//! gardens, short grass (one in 41) and moss carpet (one in 101) elsewhere.
+//! Trees take one seeded spot per 64-block cell on gentle ground (slope up to
+//! 1.15) outside the collapse bowls, rooted at least 5 blocks over the pool:
+//! within the cenote gardens (0.62-1.12 of a bowl's radius) every spot is a
+//! low azalea grove, an oak trunk 15-21 blocks tall sunk 8 blocks into the
+//! ground under a flattened azalea-leaf dome 11.5 blocks in radius; on the open
+//! limestone one spot in 13 is a wind-bent cliff spruce 17-27 blocks tall,
+//! its bole drifting 2 blocks downwind with height, with buried roots, ragged
+//! tiered leaf whorls on the lee side from a third of its height up and short
+//! dead-wood spurs at each whorl.
 
 use super::super::climate::Climate;
+use super::super::density::floor_top;
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
-use super::{bound, cell, dry, key, smooth, wet};
+use super::fungal::{column_hash, plain, run, wmul};
+use super::{bound, cell, dry, key, smooth, wet, Band};
 
 pub const GRID: i32 = 12_288;
 /// `rock`: exposed banded limestone (stone, diorite, calcite);
@@ -56,6 +72,18 @@ pub struct Province {
     pub cenotes: [Cenote; 3],
 }
 
+/// A tree rooted on the ground's top block `root`: an azalea grove or,
+/// when `pine`, a cliff spruce.
+#[derive(Clone, Copy, Debug)]
+pub struct Tree {
+    pub x: i32,
+    pub z: i32,
+    pub root: i32,
+    pub height: i32,
+    pub pine: bool,
+    pub salt: u64,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Profile {
     pub province: Province,
@@ -71,11 +99,12 @@ pub struct KarstCenotes {
     host: Geography,
     climate: Climate,
     sites: Memo<(i32, i32), Option<Province>>,
+    trees: Memo<(i32, i32), Option<Tree>>,
 }
 
 impl KarstCenotes {
     pub fn new(seed: u64, host: Geography) -> Self {
-        Self { seed, host, climate: Climate::new(seed), sites: Memo::new(256) }
+        Self { seed, host, climate: Climate::new(seed), sites: Memo::new(256), trees: Memo::new(1024) }
     }
 
     pub fn province(&self, gx: i32, gz: i32) -> Option<Province> {
@@ -237,19 +266,128 @@ impl KarstCenotes {
             return None;
         }
         let p = self.profile(x, z)?;
+        Some(self.cover(&p, x, z))
+    }
+
+    /// The surface material of an owned column with profile `p`.
+    fn cover(&self, p: &Profile, x: i32, z: i32) -> u8 {
         // Verdant garden lips surround clay-bottomed collapse bowls; far karst
         // is exposed pale limestone with narrow mossy sheltered benches.
         if let Some(c) = self.nearest_cenote(x, z) {
             if relative(&c, x, z) < 1.15 {
                 if p.collapse > 25.0 {
-                    return Some(SILT);
+                    return SILT;
                 }
-                return Some(if p.slope > 1.35 { ROCK } else { MOSS });
+                return if p.slope > 1.35 { ROCK } else { MOSS };
             }
         }
         let exposed = ((x as i64 + (self.seed % 997) as i64) as f64 / 48.0).psin()
             * ((z as i64 - (self.seed % 991) as i64) as f64 / 62.0).pcos();
-        Some(if p.slope > 0.54 || exposed > -0.16 { ROCK } else { MOSS })
+        if p.slope > 0.54 || exposed > -0.16 { ROCK } else { MOSS }
+    }
+
+    /// The top block of this region's ground at (x, z) over the plain
+    /// geography (Java `floor(x, z)`).
+    fn ground(&self, x: i32, z: i32) -> i32 {
+        floor_top(&self.reshape(plain(&self.host, x, z), x, z)) - 1
+    }
+
+    /// The seeded salt and spot of the tree of 64-block cell (gx, gz).
+    fn tree_spot(&self, gx: i32, gz: i32) -> (u64, i32, i32) {
+        let a = mix(self.seed ^ 0x4B41_5253_544C_4541 ^ mix(wmul(gx, 7193)) ^ mix(wmul(gz, 9931)));
+        (a, gx * 64 + 12 + bound(a, 41) as i32, gz * 64 + 12 + bound(a >> 27, 41) as i32)
+    }
+
+    /// The tree of 64-block cell (gx, gz), if its spot grows one.
+    pub fn tree(&self, gx: i32, gz: i32) -> Option<Tree> {
+        self.trees.get_or_compute(key(gx, gz), || {
+            let (a, x, z) = self.tree_spot(gx, gz);
+            if !self.owns(x, z) {
+                return None;
+            }
+            let p = self.profile(x, z)?;
+            if p.slope > 1.15 || p.collapse > 20.0 {
+                return None;
+            }
+            let root = self.ground(x, z);
+            let hole = self.nearest_cenote(x, z);
+            let dist = hole.map_or(99.0, |c| relative(&c, x, z));
+            let grove = (0.62..1.22).contains(&dist);
+            if !grove && bound(a, 13) != 0 {
+                return None;
+            }
+            if hole.is_some_and(|c| root < c.water_y + 5) {
+                return None;
+            }
+            let pine = !grove;
+            let height = if pine { 17 + bound(a >> 41, 11) } else { 15 + bound(a >> 41, 7) } as i32;
+            Some(Tree { x, z, root, height, pine, salt: a })
+        })
+    }
+
+    /// An azalea grove in column (x, z), `d` from its trunk.
+    fn grove(t: &Tree, d: f64, floor: i32, out: &mut Vec<Band>) {
+        let crown = t.root + t.height;
+        if d <= 1.6 {
+            // The trunk sinks into the actual ground, never floats over it.
+            run(out, floor.min(t.root) - 8, crown + 1, OAK_LOG);
+        }
+        let canopy = (1.0 - d / 12.0).max(0.0).ppow(0.45);
+        let low = crown - 5 + (4.0 * (1.0 - canopy)) as i32;
+        let high = crown + 4 - (2.0 * (1.0 - canopy)) as i32;
+        if d <= 11.5 {
+            run(out, (floor + 1).max(low), high + 1, AZALEA_LEAVES);
+        }
+    }
+
+    /// A wind-bent cliff spruce in column (x, z).
+    fn pine(t: &Tree, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let a = t.salt;
+        let wind_x = if a & 1 == 0 { 1 } else { -1 };
+        let wind_z = if a & 2 == 0 { 1 } else { -1 };
+        let first = (t.root.min(floor) - 12).max(floor - 12);
+        for y in first..=t.root + t.height {
+            let rise = (y - t.root).max(0);
+            let drift = if rise > t.height * 2 / 3 {
+                2
+            } else if rise > t.height / 3 {
+                1
+            } else {
+                0
+            };
+            let (cx, cz) = (t.x + wind_x * drift, t.z + (wind_z * drift) / 2);
+            let (sx, sz) = ((x - cx) as f64, (z - cz) as f64);
+            let stem = (sx * sx + sz * sz).sqrt();
+            if stem <= 0.9 + if rise < 3 { 0.7 } else { 0.0 } {
+                run(out, y, y + 1, SPRUCE_LOG);
+            }
+            if rise < t.height / 3 || rise >= t.height + 2 || y <= floor {
+                continue;
+            }
+            // Leaves sit in connected, lopsided whorls at the branch heights.
+            let tier = rise.rem_euclid(4);
+            let terrace = rise.div_euclid(4);
+            let mut span = 7.4 - 0.32 * terrace as f64;
+            if tier == 0 {
+                span += 0.6;
+            }
+            if tier == 3 {
+                span -= 2.6;
+            }
+            let lee = 1.5 + 1.6 * (terrace as f64 * 2.3 + a as i64 as f64 * 0.000_001).psin();
+            let dx = sx - wind_x as f64 * lee;
+            let dz = (sz - wind_z as f64 * 0.65) * 1.22;
+            let reach = (dx * dx + dz * dz).sqrt();
+            let grain = mix(a ^ wmul(x, 19_349_663) ^ wmul(z, 73_856_093) ^ wmul(y, 83_492_791));
+            let ragged = (grain & 7) as f64 * 0.19;
+            if reach < span - ragged && bound(grain, 13) != 0 {
+                run(out, y, y + 1, SPRUCE_LEAVES);
+            }
+            // Dead-wood spurs join the bole to the widest lee-side branches.
+            if tier == 0 && stem < 4.2 && (x - cx) * wind_x >= 0 && (z - cz).abs() <= 1 {
+                run(out, y, y + 1, SPRUCE_SPUR);
+            }
+        }
     }
 }
 
@@ -283,4 +421,57 @@ fn shape(p: &Province, x: i32, z: i32) -> (f64, f64) {
         }
     }
     ((52.0 + folds + ribs - collapse) * fade, collapse)
+}
+
+const FERN: &str = "minecraft:fern";
+const SHORT_GRASS: &str = "minecraft:short_grass";
+const MOSS_CARPET: &str = "minecraft:moss_carpet";
+const OAK_LOG: &str = "minecraft:oak_log[axis=y]";
+const AZALEA_LEAVES: &str = "minecraft:azalea_leaves[persistent=true]";
+const SPRUCE_LOG: &str = "minecraft:spruce_log[axis=y]";
+const SPRUCE_SPUR: &str = "minecraft:spruce_log[axis=x]";
+const SPRUCE_LEAVES: &str = "minecraft:spruce_leaves[persistent=true]";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] =
+    &[FERN, SHORT_GRASS, MOSS_CARPET, OAK_LOG, AZALEA_LEAVES, SPRUCE_LOG, SPRUCE_SPUR, SPRUCE_LEAVES];
+
+impl super::Features for KarstCenotes {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        if !self.owns(x, z) {
+            return;
+        }
+        let Some(p) = self.profile(x, z) else { return };
+        let hole = self.nearest_cenote(x, z);
+        let h = column_hash(self.seed, x, z);
+        let mat = self.cover(&p, x, z);
+        let garden = hole.is_some_and(|c| relative(&c, x, z) < 1.2);
+        if (mat == MOSS || mat == SILT) && hole.is_none_or(|c| floor >= c.water_y + 2) {
+            if bound(h, if garden { 5 } else { 41 }) == 0 {
+                run(out, floor + 1, floor + 2, if garden { FERN } else { SHORT_GRASS });
+            }
+            if bound(h, if garden { 17 } else { 101 }) == 0 {
+                run(out, floor + 1, floor + 2, MOSS_CARPET);
+            }
+        }
+        for gx in (x - 13).div_euclid(64)..=(x + 13).div_euclid(64) {
+            for gz in (z - 13).div_euclid(64)..=(z + 13).div_euclid(64) {
+                let (_, tx, tz) = self.tree_spot(gx, gz);
+                let (dx, dz) = ((x - tx) as f64, (z - tz) as f64);
+                let d = (dx * dx + dz * dz).sqrt();
+                if d > 12.0 {
+                    continue;
+                }
+                let Some(t) = self.tree(gx, gz) else { continue };
+                if floor >= t.root + t.height + 6 {
+                    continue;
+                }
+                if t.pine {
+                    Self::pine(&t, x, z, floor, out);
+                } else {
+                    Self::grove(&t, d, floor, out);
+                }
+            }
+        }
+    }
 }

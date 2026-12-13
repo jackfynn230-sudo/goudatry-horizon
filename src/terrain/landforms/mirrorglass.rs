@@ -26,10 +26,20 @@
 //! andesite trail along the spine, a calcite shingle shore out to 1.19 of a
 //! pool's radius, and grass bands across tuff slate elsewhere.
 //!
-//! The three glass fins (diagonal walls 15 blocks long and 3 thick, two
-//! calcite blocks under light-blue stained glass flecked with amethyst, 5 to 8
-//! blocks tall), seagrass and ferns (Java `details`) are decoration and come
-//! later.
+//! Decoration (`details`, inside 88% of the radius): three glass fins stand on
+//! the dry flanks at u = -139, 0 and 145 (each serving the stretch u < -93,
+//! -93..95 and u >= 95), centred at v = 21, -24 and -29. Each runs diagonally,
+//! drifting one block across for every two along, 15 blocks long and 3 thick,
+//! and only clear of the pools (beyond 1.06 of a pool's radius): two calcite
+//! blocks under light-blue stained glass, amethyst where (u + v) mod 5 = 0, 5
+//! blocks tall at the ends rising to 8 in the middle. Ferns dot the shore band
+//! (1.14 to 1.30 of a pool's radius) where the grass pattern is strong, one
+//! column in seven, and seagrass grows on the pool floors between 0.60 and 0.93
+//! of the radius, one column in thirteen. Nothing goes within 7 blocks of the
+//! spine trail. Java passed a `wet` flag; `details` has none, so a column is
+//! wet when it lies under a pool's water, and a column more than 2.5 blocks
+//! under the reach's own shape where it is at full strength (a river channel
+//! or its lowered banks) gets nothing.
 
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
@@ -37,7 +47,7 @@ use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
 use super::ember::{ground, round, EmberOrchard};
-use super::{bound, cell, key, smooth, wet};
+use super::{bound, cell, key, smooth, wet, Band};
 
 pub const GRID: i32 = 4384;
 const LENGTH: f64 = 321.0;
@@ -133,6 +143,15 @@ impl Reach {
     /// The trail's height at `u`.
     pub fn path_y(&self, u: i32) -> f64 {
         self.elevation as f64 + u as f64 / 24.0 + 2.0 * (u as f64 / 47.0).psin()
+    }
+
+    /// The reach's ground at (u, v) before the fade and the pools: the trail,
+    /// rolling ground away from it and the raised flanks.
+    pub fn height(&self, u: i32, v: i32) -> f64 {
+        let (fu, fv) = (u as f64, v as f64);
+        let across = (v - self.path(u)).abs() as f64;
+        let hill = (7.0 * (fu / 58.0 + fv / 26.0).psin() + 5.0 * (fv / 29.0).pcos()) * smooth((across - 7.0) / 26.0);
+        self.path_y(u) + hill + 8.0 * smooth((across - 76.0) / 44.0)
     }
 }
 
@@ -240,15 +259,11 @@ impl Mirrorglass {
         }
         let Some(reach) = self.at(x, z, 1.0) else { return s };
         let (u, v) = (reach.u(x, z), reach.v(x, z));
-        let (fu, fv) = (u as f64, v as f64);
-        let across = (v - reach.path(u)).abs() as f64;
-        let hill = (7.0 * (fu / 58.0 + fv / 26.0).psin() + 5.0 * (fv / 29.0).pcos()) * smooth((across - 7.0) / 26.0);
-        let height = reach.path_y(u) + hill + 8.0 * smooth((across - 76.0) / 44.0);
-        let fade = smooth((1.0 - radius(u, v)) / 0.25) * (1.0 - smooth(s.riparian / 0.48));
-        let mut floor = s.floor_y + (height - s.floor_y) * fade;
+        let fade = edge_fade(u, v) * (1.0 - smooth(s.riparian / 0.48));
+        let mut floor = s.floor_y + (reach.height(u, v) - s.floor_y) * fade;
         let mut water = floor;
-        if fade > 0.93 && across > 7.0 {
-            if let Some(pool) = POOLS.iter().find(|p| p.edge(u, v) < 1.25) {
+        if fade > 0.93 {
+            if let Some(pool) = pool_at(&reach, u, v) {
                 let edge = pool.edge(u, v);
                 let level = pool.water(&reach);
                 if edge <= 1.0 {
@@ -291,10 +306,88 @@ impl Mirrorglass {
     }
 }
 
+/// The pool whose water or rim holds (u, v), off the trail.
+fn pool_at(reach: &Reach, u: i32, v: i32) -> Option<&'static Pool> {
+    if (v - reach.path(u)).abs() <= 7 {
+        return None;
+    }
+    POOLS.iter().find(|p| p.edge(u, v) < 1.25)
+}
+
+/// The reach's fade into the land over the outer 25% of its radius.
+fn edge_fade(u: i32, v: i32) -> f64 {
+    smooth((1.0 - radius(u, v)) / 0.25)
+}
+
 fn pool_edge(u: i32, v: i32) -> f64 {
     POOLS.iter().map(|p| p.edge(u, v)).fold(f64::INFINITY, f64::min)
 }
 
 fn radius(u: i32, v: i32) -> f64 {
     (u as f64 / LENGTH).phypot(v as f64 / WIDTH)
+}
+
+const CALCITE: &str = "minecraft:calcite";
+const GLASS: &str = "minecraft:light_blue_stained_glass";
+const AMETHYST: &str = "minecraft:amethyst_block";
+const SEAGRASS: &str = "minecraft:seagrass";
+const FERN: &str = "minecraft:fern";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[CALCITE, GLASS, AMETHYST, SEAGRASS, FERN];
+
+impl super::Features for Mirrorglass {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(reach) = self.at(x, z, 0.88) else { return };
+        let (u, v) = (reach.u(x, z), reach.v(x, z));
+        let scatter =
+            mix(reach.salt ^ (u as i64).wrapping_mul(79133) as u64 ^ (v as i64).wrapping_mul(39317) as u64);
+        let shore = pool_edge(u, v);
+        // Java's `wet`: under a pool's water (its top block is `water`), or
+        // well under the reach's own shape where it is at full strength.
+        let pooled = pool_at(&reach, u, v).is_some_and(|p| p.edge(u, v) <= 1.0 && (floor as f64) < p.water(&reach));
+        if pooled {
+            if shore > 0.60 && shore < 0.93 && bound(scatter, 13) == 0 {
+                out.push(Band { from: floor + 1, to: floor + 1, block: SEAGRASS });
+            }
+            return;
+        }
+        if edge_fade(u, v) > 0.99 && (floor as f64) < reach.height(u, v) - 2.5 {
+            return;
+        }
+        if (v - reach.path(u)).abs() <= 7 {
+            return;
+        }
+
+        // Glass fins: diagonal walls 15 long and 3 thick, one per stretch.
+        let fin_u = if u < -93 {
+            -139
+        } else if u < 95 {
+            0
+        } else {
+            145
+        };
+        let fin_v = match fin_u {
+            0 => -24,
+            145 => -29,
+            _ => 21,
+        };
+        let offset = u - fin_u;
+        let face = v - fin_v - offset / 2;
+        if offset.abs() <= 7 && face.abs() <= 1 && shore > 1.06 {
+            let height = 5 + (7 - offset.abs()) / 2;
+            let shine = if (u + v).rem_euclid(5) == 0 { AMETHYST } else { GLASS };
+            out.push(Band { from: floor + 1, to: floor + 2, block: CALCITE });
+            out.push(Band { from: floor + 3, to: floor + height, block: shine });
+            return;
+        }
+
+        if shore > 1.14
+            && shore < 1.30
+            && (u as f64 / 31.0 + v as f64 / 21.0).psin() > 0.4
+            && bound(scatter, 7) == 0
+        {
+            out.push(Band { from: floor + 1, to: floor + 1, block: FERN });
+        }
+    }
 }

@@ -23,9 +23,22 @@
 //! basalt with scattered magma rings around the pools, and broad grass patches
 //! across smooth basalt elsewhere.
 //!
-//! The lava filling the pits, the dark-oak and cherry-leaf orchard trees with
-//! glow-berry fruit, and the blackstone boulders (Java `details`) are
-//! decoration and come later. The lava is not water, so the pits stay dry here.
+//! Decoration (`details`, inside 88% of the radius and more than 6 blocks off
+//! the trail): the two pits fill with `minecraft:lava` from their floor up to
+//! the lava top (10 blocks under the trail beside the pool) wherever the pit
+//! lies within 9 blocks of its centre. The lava is not water, so the pits stay
+//! dry in the column samples. Orchard trees stand on a 28-block grove grid, one
+//! seeded spot per cell (7 to 20 blocks into it), kept inside 74% of the radius,
+//! more than 9 blocks off the trail and 25 from a pool, on the grass side of the
+//! orchard's patch pattern, in six cells out of seven: a dark-oak trunk 6 to 11
+//! blocks tall under a cherry-leaf crown 4.5 blocks across. One tree in three
+//! bears fruit: a two-block dark-oak branch along the orchard's axis with a
+//! cherry-leaf tuft, and a glow-berry vine (`cave_vines[berries=true]`) hanging
+//! from its far end. Two-block blackstone boulders, 4 by 4, sit in one 5-block
+//! cell in 23, more than 16 blocks from a pool. Java skipped wet columns;
+//! `details` has no water flag, so columns lying more than 2.5 blocks under the
+//! orchard's own shape where it is at full strength (a river channel or its
+//! lowered banks) get nothing.
 
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
@@ -47,12 +60,13 @@ use super::starfall::StarfallBasins;
 use super::storm_coast::StormCoast;
 use super::thermal::ThermalTerraces;
 use super::thunderroot::Thunderroot;
-use super::{bound, cell, dry, key, smooth};
+use super::{bound, cell, dry, key, smooth, Band};
 
 pub const GRID: i32 = 4352;
 const LENGTH: f64 = 334.0;
 const WIDTH: f64 = 223.0;
 const POOLS: [(i32, i32); 2] = [(-82, -53), (86, 58)];
+const GROVE_CELL: i32 = 28;
 
 /// `basalt`: smooth basalt; `ash`: the tuff trail; `grass`: grass over dirt;
 /// `magma`: magma blocks ringing the pools. All over smooth basalt.
@@ -256,11 +270,23 @@ pub struct EmberOrchard {
     host: Geography,
     claims: Claims,
     sites: Memo<(i32, i32), Option<Orchard>>,
+    /// The tree of each grove cell, keyed by orchard centre and cell.
+    groves: Memo<(i32, i32, i32, i32), Option<Tree>>,
+}
+
+/// One orchard tree: trunk at (`u`, `v`) rising from `root` for `height` blocks.
+#[derive(Clone, Copy, Debug)]
+struct Tree {
+    u: i32,
+    v: i32,
+    root: i32,
+    height: i32,
+    fruit: bool,
 }
 
 impl EmberOrchard {
     pub fn new(seed: u64, host: Geography) -> Self {
-        Self { seed, host, claims: Claims::new(seed, host), sites: Memo::new(160) }
+        Self { seed, host, claims: Claims::new(seed, host), sites: Memo::new(160), groves: Memo::new(512) }
     }
 
     /// The earlier regions this orchard keeps clear of.
@@ -390,4 +416,104 @@ fn radius(u: i32, v: i32) -> f64 {
 
 fn distance_to_pool(u: i32, v: i32) -> f64 {
     POOLS.iter().map(|&(pu, pv)| ((u - pu) as f64).phypot((v - pv) as f64)).fold(f64::INFINITY, f64::min)
+}
+
+/// Java's `EpicCavePlan.hash(salt ^ a*ka ^ b*kb)`, with its sign-extended long
+/// products.
+fn hash(salt: u64, a: i32, ka: i64, b: i32, kb: i64) -> u64 {
+    mix(salt ^ (a as i64).wrapping_mul(ka) as u64 ^ (b as i64).wrapping_mul(kb) as u64)
+}
+
+impl EmberOrchard {
+    /// The tree of grove cell (`gu`, `gv`), if it has one.
+    fn tree(&self, site: &Orchard, gu: i32, gv: i32) -> Option<Tree> {
+        self.groves.get_or_compute((site.x, site.z, gu, gv), || {
+            let roll = hash(site.salt, gu, 710233, gv, 293471);
+            let u = gu * GROVE_CELL + 7 + bound(roll, 14) as i32;
+            let v = gv * GROVE_CELL + 7 + bound(roll >> 21, 14) as i32;
+            let grows = radius(u, v) < 0.74
+                && (v - site.path(u)).abs() > 9
+                && distance_to_pool(u, v) > 25.0
+                && (u as f64 / 38.0).psin() * (v as f64 / 37.0).pcos() > 0.05
+                && bound(roll, 7) != 0
+                && self.dry(site, u, v);
+            grows.then(|| Tree {
+                u,
+                v,
+                root: site.height(u, v).floor() as i32 + 1,
+                height: 6 + bound(roll >> 32, 6) as i32,
+                fruit: bound(roll >> 43, 3) == 0,
+            })
+        })
+    }
+}
+
+const LAVA: &str = "minecraft:lava";
+const TRUNK: &str = "minecraft:dark_oak_log[axis=y]";
+const BRANCH_X: &str = "minecraft:dark_oak_log[axis=x]";
+const BRANCH_Z: &str = "minecraft:dark_oak_log[axis=z]";
+const LEAVES: &str = "minecraft:cherry_leaves[persistent=true]";
+const BERRIES: &str = "minecraft:cave_vines[berries=true]";
+const BLACKSTONE: &str = "minecraft:blackstone";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[LAVA, TRUNK, BRANCH_X, BRANCH_Z, LEAVES, BERRIES, BLACKSTONE];
+
+impl super::Features for EmberOrchard {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(site) = self.at(x, z, 0.88) else { return };
+        let (u, v) = (site.u(x, z), site.v(x, z));
+        // Java skips wet columns; `details` has no water flag, so treat ground
+        // well under the orchard's own shape where it is at full strength (a
+        // river channel or its banks) as wet. The pits are part of that shape.
+        if radius(u, v) < 0.76 && (floor as f64) < site.height(u, v) - 2.5 {
+            return;
+        }
+        if (v - site.path(u)).abs() <= 6 {
+            return;
+        }
+        for (pu, pv) in POOLS {
+            if ((u - pu) as f64).phypot((v - pv) as f64 * 1.16) <= 9.0 {
+                let top = site.top_of_pool(pu).floor() as i32;
+                if floor < top {
+                    out.push(Band { from: floor + 1, to: top, block: LAVA });
+                }
+                return;
+            }
+        }
+
+        if let Some(tree) = self.tree(&site, u.div_euclid(GROVE_CELL), v.div_euclid(GROVE_CELL)) {
+            let (du, dv) = (u - tree.u, v - tree.v);
+            let tip = tree.root + tree.height;
+            let reach = (du as f64 * 0.91).phypot(dv as f64);
+            if du == 0 && dv == 0 && floor < tip {
+                if floor + 1 < tip {
+                    out.push(Band { from: floor + 1, to: tip - 1, block: TRUNK });
+                }
+                out.push(Band { from: tip, to: tip + 2, block: LEAVES });
+                return;
+            }
+            if reach < 4.5 && floor < tip - 2 {
+                if tree.fruit && (du == 1 || du == 2) && dv == 0 && floor < tip - 5 {
+                    let branch = if site.dx() != 0 { BRANCH_X } else { BRANCH_Z };
+                    if du == 2 {
+                        out.push(Band { from: tip - 4, to: tip - 4, block: BERRIES });
+                    }
+                    out.push(Band { from: tip - 3, to: tip - 3, block: branch });
+                    out.push(Band { from: tip - 2, to: tip + 1, block: LEAVES });
+                    return;
+                }
+                let low = tip - 1 + i32::from(reach > 3.0);
+                let high = tip + if reach < 2.0 { 2 } else { 1 };
+                out.push(Band { from: low, to: high, block: LEAVES });
+                return;
+            }
+        }
+
+        // Blackstone boulders: 4 by 4 and two blocks tall, one 5-block cell in 23.
+        let rock = hash(site.salt, u.div_euclid(5), 71933, v.div_euclid(5), 39317);
+        if distance_to_pool(u, v) > 16.0 && bound(rock, 23) == 0 && u.rem_euclid(5) != 0 && v.rem_euclid(5) != 0 {
+            out.push(Band { from: floor + 1, to: floor + 2, block: BLACKSTONE });
+        }
+    }
 }

@@ -20,7 +20,22 @@
 //! Rivers keep their banks, and columns more than 150 blocks from sea level are
 //! left alone.
 //!
-//! The sea arches and stacks (Java `details`) are decoration and come later.
+//! The Java sea arches and stacks (its `details`, plain basalt) are big rock,
+//! so here they are `solids`, which far terrain shows. Arch sites sit on a
+//! 256-block grid (28% of the cells, inside 80% of the radius, along a seeded
+//! bearing within 1.2 radians of the province axis) where the sea is 18 to 155
+//! blocks deep at both feet and the middle: a span of 116 to 152 blocks and a
+//! deck 26 to 38 wide, its soffit rising from 5 blocks over the sea at the
+//! feet to 55 to 79 at the crown, 13 to 23 blocks thick with 5-block joints;
+//! open water and air stay under it, and the outer 12% of each half span are
+//! legs down to the sea floor. Stacks sit on a 128-block grid (49% of the
+//! cells, inside 84% of the radius, in 12 to 145 blocks of sea, kept 120
+//! blocks clear of every arch): lobed columns 16 to 30 blocks in radius
+//! standing about 40 to 107 blocks over the sea, domed, with 6-block joints.
+//! Solids are dressed by the column's surface material, which over the sea
+//! floor is the gravel beach, so `details` caps each arch and stack top with
+//! one basalt block, as the Java built them. A leg or stack starts three
+//! blocks under this region's own estimate of the sea floor. No voids.
 
 use super::super::fmath::Portable;
 use super::super::geography::{Geography, SEA_LEVEL};
@@ -28,7 +43,7 @@ use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
 use super::thermal::{Family, RegionLayout, Site};
-use super::{bound, cell, dry, key, smooth};
+use super::{bound, cell, dry, key, smooth, Band};
 
 /// `basalt`: basalt cliffs and benches; `beach`: gravel strand and sea floor;
 /// `pool`: blackstone rock-pool beds and blackstone patches on the benches.
@@ -58,16 +73,66 @@ pub struct Profile {
     pub material: u8,
 }
 
+/// A sea arch centred on (x, z), spanning ±`half_span` along the bearing
+/// (`co`, `si`) and ±`half_width` across it, its soffit `rise` over the sea at
+/// the crown.
+#[derive(Clone, Copy, Debug)]
+pub struct Arch {
+    pub x: i32,
+    pub z: i32,
+    pub half_span: i32,
+    pub half_width: i32,
+    pub rise: i32,
+    pub co: f64,
+    pub si: f64,
+    pub salt: u64,
+}
+
+impl Arch {
+    /// (along, across) of (x, z) in the arch's frame.
+    fn frame(&self, x: i32, z: i32) -> (f64, f64) {
+        let (dx, dz) = ((x - self.x) as f64, (z - self.z) as f64);
+        (dx * self.co + dz * self.si, -dx * self.si + dz * self.co)
+    }
+}
+
+/// A sea stack centred on (x, z), `radius` across and `height` over the sea.
+#[derive(Clone, Copy, Debug)]
+pub struct Stack {
+    pub x: i32,
+    pub z: i32,
+    pub radius: i32,
+    pub height: i32,
+    pub salt: u64,
+}
+
+/// Arch site grid, in blocks.
+const ARCH_GRID: i32 = 256;
+/// Stack site grid, in blocks.
+const STACK_GRID: i32 = 128;
+
+/// A site cell of one province: the cell, then the province centre.
+type SiteKey = ((i32, i32), (i32, i32));
+
 pub struct StormCoast {
     seed: u64,
     host: Geography,
     layout: RegionLayout,
     pools: Memo<(i32, i32), Option<Pool>>,
+    arches: Memo<SiteKey, Option<Arch>>,
+    stacks: Memo<SiteKey, Option<Stack>>,
 }
 
 impl StormCoast {
     pub fn new(seed: u64, host: Geography) -> Self {
-        Self { seed, host, layout: RegionLayout::new(seed, host), pools: Memo::new(1024) }
+        Self {
+            seed,
+            host,
+            layout: RegionLayout::new(seed, host),
+            pools: Memo::new(1024),
+            arches: Memo::new(1024),
+            stacks: Memo::new(2048),
+        }
     }
 
     pub fn region(&self, x: i32, z: i32) -> Option<Site> {
@@ -215,5 +280,174 @@ impl StormCoast {
         // The reshaped floor is the profile height outside the rock pools, and
         // the pools pick their own material, so no second natural sample is needed.
         Some(self.finish(s.floor_y, x, z).material)
+    }
+}
+
+// ---- sea arches and stacks -------------------------------------------------------
+
+impl StormCoast {
+    /// The sea arch of `r` in 256-block cell (gx, gz), if any.
+    pub fn arch(&self, r: &Site, gx: i32, gz: i32) -> Option<Arch> {
+        self.arches.get_or_compute((key(gx, gz), key(r.x, r.z)), || self.arch_site(r, gx, gz))
+    }
+
+    fn arch_site(&self, r: &Site, gx: i32, gz: i32) -> Option<Arch> {
+        let h = mix(r.salt ^ mix((gx as i64).wrapping_mul(3329) as u64) ^ mix((gz as i64).wrapping_mul(7927) as u64));
+        if bound(h, 100) > 27 {
+            return None;
+        }
+        let x = gx * ARCH_GRID + 70 + bound(h >> 12, 110) as i32;
+        let z = gz * ARCH_GRID + 70 + bound(h >> 28, 110) as i32;
+        if RegionLayout::radial(r, x, z) > 0.8 {
+            return None;
+        }
+        // Both feet and the middle stand in real sea, 18 to 155 blocks deep.
+        let angle = r.angle + bound(h >> 33, 1200) as f64 / 1000.0;
+        let (co, si) = (angle.pcos(), angle.psin());
+        for u in [-70.0, 0.0, 70.0] {
+            let s = self.host.column(x as f64 + u * co, z as f64 + u * si);
+            if !s.ocean || !(18.0..=155.0).contains(&s.water_depth()) {
+                return None;
+            }
+        }
+        Some(Arch {
+            x,
+            z,
+            half_span: 58 + bound(h >> 42, 19) as i32,
+            half_width: 13 + bound(h >> 53, 7) as i32,
+            rise: 50 + bound(h >> 22, 25) as i32,
+            co,
+            si,
+            salt: h,
+        })
+    }
+
+    /// The sea stack of `r` in 128-block cell (gx, gz), if any.
+    pub fn stack(&self, r: &Site, gx: i32, gz: i32) -> Option<Stack> {
+        self.stacks.get_or_compute((key(gx, gz), key(r.x, r.z)), || self.stack_site(r, gx, gz))
+    }
+
+    fn stack_site(&self, r: &Site, gx: i32, gz: i32) -> Option<Stack> {
+        let h = mix(
+            r.salt
+                ^ 0x53_5441_434B
+                ^ mix((gx as i64).wrapping_mul(1297) as u64)
+                ^ mix((gz as i64).wrapping_mul(7879) as u64),
+        );
+        if bound(h, 100) > 48 {
+            return None;
+        }
+        let x = gx * STACK_GRID + 30 + bound(h >> 10, 68) as i32;
+        let z = gz * STACK_GRID + 30 + bound(h >> 29, 68) as i32;
+        if RegionLayout::radial(r, x, z) >= 0.84 {
+            return None;
+        }
+        let s = self.host.column(x as f64, z as f64);
+        if !s.ocean || !(12.0..=145.0).contains(&s.water_depth()) {
+            return None;
+        }
+        // Keep 120 blocks clear of every arch round the stack.
+        for ax in cell(x - 250, ARCH_GRID)..=cell(x + 250, ARCH_GRID) {
+            for az in cell(z - 250, ARCH_GRID)..=cell(z + 250, ARCH_GRID) {
+                let Some(a) = self.arch(r, ax, az) else { continue };
+                let (u, w) = a.frame(x, z);
+                if u.abs() < (a.half_span + 120) as f64 && w.abs() < (a.half_width + 120) as f64 {
+                    return None;
+                }
+            }
+        }
+        Some(Stack {
+            x,
+            z,
+            radius: 16 + bound(h >> 41, 15) as i32,
+            height: 40 + bound(h >> 49, 61) as i32,
+            salt: h,
+        })
+    }
+
+    /// This region's sea floor block under (x, z): its own rework of the plain
+    /// geography (the sea has no rivers).
+    fn sea_floor(&self, r: &Site, x: i32, z: i32) -> i32 {
+        let s = self.host.column(x as f64, z as f64);
+        let y = if (s.surface_y - SEA_LEVEL as f64).abs() > 150.0 {
+            s.surface_y
+        } else {
+            self.profile(r, s.surface_y, 0.0, x, z).height
+        };
+        y.ceil() as i32 - 1
+    }
+
+    /// Every stack and arch run over column (x, z), with its province:
+    /// `(bottom, top)`, inclusive, with `None` for a bottom on the sea floor.
+    fn rock(&self, x: i32, z: i32, mut each: impl FnMut(&Site, Option<i32>, i32)) {
+        let Some(r) = self.region(x, z) else { return };
+        let sea = SEA_LEVEL;
+        for gx in cell(x - 45, STACK_GRID)..=cell(x + 45, STACK_GRID) {
+            for gz in cell(z - 45, STACK_GRID)..=cell(z + 45, STACK_GRID) {
+                let Some(s) = self.stack(&r, gx, gz) else { continue };
+                let (dx, dz) = ((x - s.x) as f64, (z - s.z) as f64);
+                let a = dz.patan2(dx);
+                let radius = s.radius as f64 * (1.0 + 0.12 * (a * 5.0 + (s.salt as i64 % 31) as f64).psin());
+                let q = dx.phypot(dz) / radius;
+                if q >= 1.0 {
+                    continue;
+                }
+                let joint = mix(
+                    s.salt
+                        ^ mix((cell(x, 6) as i64).wrapping_mul(3329) as u64)
+                        ^ mix((cell(z, 6) as i64).wrapping_mul(7927) as u64),
+                );
+                let top = sea + (s.height as f64 * (0.58 + 0.42 * (1.0 - q * q).sqrt())) as i32 + bound(joint, 8) as i32;
+                each(&r, None, top);
+            }
+        }
+        for gx in cell(x - 100, ARCH_GRID)..=cell(x + 100, ARCH_GRID) {
+            for gz in cell(z - 100, ARCH_GRID)..=cell(z + 100, ARCH_GRID) {
+                let Some(a) = self.arch(&r, gx, gz) else { continue };
+                let (u, w) = a.frame(x, z);
+                let t = u / a.half_span as f64;
+                let width = a.half_width as f64 * (1.0 + 0.08 * (u / 13.0).psin());
+                if t.abs() >= 1.0 || w.abs() > width {
+                    continue;
+                }
+                let soffit = sea + 5 + (a.rise as f64 * (1.0 - t * t).max(0.0).sqrt()) as i32;
+                let joint = mix(
+                    a.salt
+                        ^ mix((cell(x, 5) as i64).wrapping_mul(3329) as u64)
+                        ^ mix((cell(z, 5) as i64).wrapping_mul(7927) as u64),
+                );
+                let top = soffit + 13 + (6.0 * (1.0 - w.abs() / width)) as i32 + bound(joint, 5) as i32;
+                // The outer ends of the span are legs down to the sea floor.
+                each(&r, if t.abs() > 0.88 { None } else { Some(soffit) }, top);
+            }
+        }
+    }
+}
+
+const BASALT_BLOCK: &str = "minecraft:basalt[axis=y]";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[BASALT_BLOCK];
+
+impl super::Features for StormCoast {
+    /// Sea stacks and sea arches (the Java `details` basalt runs).
+    fn solids(&self, x: i32, z: i32, out: &mut Vec<(i32, i32)>) {
+        let mut floor = None;
+        self.rock(x, z, |r, bottom, top| {
+            let from = bottom.unwrap_or_else(|| *floor.get_or_insert_with(|| self.sea_floor(r, x, z)) - 3);
+            if top >= from {
+                out.push((from, top));
+            }
+        });
+    }
+
+    /// One basalt block on each arch and stack top, over the surface rules'
+    /// gravel beach cap.
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        self.rock(x, z, |_, _, top| {
+            if top > floor {
+                out.push(Band { from: top, to: top, block: BASALT_BLOCK });
+            }
+        });
     }
 }

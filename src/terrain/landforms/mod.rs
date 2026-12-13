@@ -18,6 +18,16 @@
 //! biome for the material (`grand_canyon_strata`, `dune_sea_oasis`, ...), and the
 //! data pack's surface rules lay the blocks for that biome.
 //!
+//! **3-D shapes and decoration** ([`Features`]). A column height can't hold an
+//! arch, a floating terrace or a cave gallery, so each region can also name, per
+//! column, runs of extra solid ground (`solids`) and of air (`voids`), which the
+//! density functions `goudatry:wild_solid` and `goudatry:wild_air` (`super::shapes`)
+//! add to the land: far terrain shows them, the surface rules dress solids like any
+//! ground, and voids below sea level flood. Smaller things (trees, boulders,
+//! rings, fins, crystal clusters) are `details`: runs of named blocks over the
+//! column's top block, placed by the structure `goudatry:wild_decor`
+//! (`super::decor`). These follow the Java `details(x, z, floor)` band lists.
+//!
 //! Every function is pure in seed and position; caches only save time.
 
 pub mod basins;
@@ -97,6 +107,76 @@ pub(crate) fn wet(s: &Sample, y: f64, water: f64, river: f64, lake: bool, sedime
     out.sediment = sediment;
     out.riparian = riparian;
     out
+}
+
+/// A run of one block in a column, `from..=to`, placed by `goudatry:wild_decor`.
+/// `block` is a block id with optional properties, `minecraft:oak_log[axis=x]`
+/// style, and must be listed in its module's `DECOR_BLOCKS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Band {
+    pub from: i32,
+    pub to: i32,
+    pub block: &'static str,
+}
+
+/// A region's 3-D shapes and decoration, per column. Each method appends to `out`
+/// and must be pure in seed and position. The defaults add nothing.
+pub trait Features: Send + Sync {
+    /// Runs `(from, to)` (inclusive) of extra solid ground: arches, bridges,
+    /// floating terraces, crowns. The surface rules dress them like the land.
+    fn solids(&self, _x: i32, _z: i32, _out: &mut Vec<(i32, i32)>) {}
+    /// Runs `(from, to)` (inclusive) of air cut out of the land: galleries,
+    /// rooms, tunnels, grottos. Below sea level they fill with water.
+    fn voids(&self, _x: i32, _z: i32, _out: &mut Vec<(i32, i32)>) {}
+    /// Decoration over the column, whose top solid block is at `floor` (after
+    /// `solids` and `voids`: the land's own top, not a terrace's).
+    fn details(&self, _x: i32, _z: i32, _floor: i32, _out: &mut Vec<Band>) {}
+}
+
+/// Every block any region's `details` may name, for registration.
+pub fn decor_blocks() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = [
+        canyon::DECOR_BLOCKS,
+        basins::DECOR_BLOCKS,
+        spires::DECOR_BLOCKS,
+        thermal::DECOR_BLOCKS,
+        storm_coast::DECOR_BLOCKS,
+        fungal::DECOR_BLOCKS,
+        dunes::DECOR_BLOCKS,
+        shattered::DECOR_BLOCKS,
+        karst::DECOR_BLOCKS,
+        starfall::DECOR_BLOCKS,
+        cosmic::DECOR_BLOCKS,
+        frontier::DECOR_BLOCKS,
+        ocean_passages::DECOR_BLOCKS,
+        moonwake::DECOR_BLOCKS,
+        thunderroot::DECOR_BLOCKS,
+        hollowmoon::DECOR_BLOCKS,
+        ember::DECOR_BLOCKS,
+        mirrorglass::DECOR_BLOCKS,
+    ]
+    .concat();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+/// The block id of a band's block, without its properties.
+pub fn block_id(block: &str) -> &str {
+    block.split('[').next().unwrap_or(block)
+}
+
+/// The `(name, value)` properties of a band's block.
+pub fn block_properties(block: &str) -> Vec<(&str, &str)> {
+    match block.split_once('[') {
+        Some((_, rest)) => rest
+            .trim_end_matches(']')
+            .split(',')
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k.trim(), v.trim()))
+            .collect(),
+        None => Vec::new(),
+    }
 }
 
 /// A region that owns a column's surface, with one of its materials.
@@ -220,6 +300,50 @@ pub struct Landforms {
 }
 
 impl Landforms {
+    fn features(&self) -> [&dyn Features; 18] {
+        [
+            &self.canyon,
+            &self.basins,
+            &self.spires,
+            &self.thermal,
+            &self.storm_coast,
+            &self.fungal,
+            &self.dunes,
+            &self.shattered,
+            &self.karst,
+            &self.starfall,
+            &self.cosmic,
+            &self.frontier,
+            &self.ocean_passages,
+            &self.moonwake,
+            &self.thunderroot,
+            &self.hollowmoon,
+            &self.ember,
+            &self.mirrorglass,
+        ]
+    }
+
+    /// Every region's extra solid runs in column (x, z).
+    pub fn solids(&self, x: i32, z: i32, out: &mut Vec<(i32, i32)>) {
+        for f in self.features() {
+            f.solids(x, z, out);
+        }
+    }
+
+    /// Every region's air runs in column (x, z).
+    pub fn voids(&self, x: i32, z: i32, out: &mut Vec<(i32, i32)>) {
+        for f in self.features() {
+            f.voids(x, z, out);
+        }
+    }
+
+    /// Every region's decoration over column (x, z), whose top block is `floor`.
+    pub fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        for f in self.features() {
+            f.details(x, z, floor, out);
+        }
+    }
+
     pub fn new(seed: u64, host: Geography) -> Self {
         Self {
             canyon: canyon::GrandCanyon::new(seed, host),

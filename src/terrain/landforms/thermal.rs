@@ -20,6 +20,18 @@
 //! Surfaces inside 90% of the radius: calcite, pale rims, yellow then ochre
 //! bands in the shallow pool margins, and winding ochre and yellow mineral
 //! runnels across the dry terraces.
+//!
+//! The Java region has no 3-D parts and no `details` of its own: terraces,
+//! pools and rims are all column height and the pool water is ordinary water
+//! from the reshape, so there are no solids or voids. Its one decoration came
+//! from the shared Java scene pass (`EpicWetMarginScenes`, thermal branch),
+//! ported here as `details`: in 28% of chunks, one low calcite ridge on gentle
+//! dry terrace ground well inside the region (full fade, inside 85% of the
+//! radius), never within about two blocks of pool water: a 5 by 3 block cross,
+//! two blocks high along its spine and one block at the shoulders, with a
+//! sixth of its outer blocks weathered away. Each block stands on its own
+//! column's ground and the ridge is dropped when its footprint is not level to
+//! within a block.
 
 use super::super::climate::Climate;
 use super::super::fmath::Portable;
@@ -30,7 +42,7 @@ use super::super::Sample;
 use super::basins;
 use super::canyon;
 use super::spires::{self, StoneSpires};
-use super::{bound, cell, dry, key, smooth, wet};
+use super::{bound, cell, dry, key, smooth, wet, Band};
 
 /// `calcite`, `ochre` (orange terracotta), `yellow` (yellow terracotta) and
 /// `pale` (white terracotta) caps over calcite.
@@ -217,16 +229,34 @@ pub struct Profile {
     pub material: u8,
 }
 
+/// A calcite ridge: centred on (x, z), whose ground block is `floor`, its spine
+/// along x or z, with `salt` picking its weathered blocks.
+#[derive(Clone, Copy, Debug)]
+pub struct Ridge {
+    pub x: i32,
+    pub z: i32,
+    pub floor: i32,
+    pub along_x: bool,
+    pub salt: u64,
+}
+
 pub struct ThermalTerraces {
     seed: u64,
     host: Geography,
     layout: RegionLayout,
     pools: Memo<(i32, i32), Option<Pool>>,
+    ridges: Memo<(i32, i32), Option<Ridge>>,
 }
 
 impl ThermalTerraces {
     pub fn new(seed: u64, host: Geography) -> Self {
-        Self { seed, host, layout: RegionLayout::new(seed, host), pools: Memo::new(4096) }
+        Self {
+            seed,
+            host,
+            layout: RegionLayout::new(seed, host),
+            pools: Memo::new(4096),
+            ridges: Memo::new(1024),
+        }
     }
 
     pub fn region(&self, x: i32, z: i32) -> Option<Site> {
@@ -361,5 +391,104 @@ impl ThermalTerraces {
         }
         let p = self.profile(x, z)?;
         (RegionLayout::radial(&p.region, x, z) < 0.9).then_some(p.material)
+    }
+}
+
+// ---- calcite ridges -------------------------------------------------------------
+
+const CALCITE_BLOCK: &str = "minecraft:calcite";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[CALCITE_BLOCK];
+
+/// The top solid block of ground at height `h` (`density::floor_top` - 1).
+fn top(h: f64) -> i32 {
+    h.ceil() as i32 - 1
+}
+
+/// The candidate ridge of chunk (cx, cz): its seed and centre, if the chunk
+/// rolls one (28%).
+fn ridge_seat(seed: u64, cx: i32, cz: i32) -> Option<(u64, i32, i32)> {
+    let h = mix(
+        seed ^ 0x5343_454E_4553_3139
+            ^ mix((cx as i64).wrapping_mul(3329) as u64)
+            ^ mix((cz as i64).wrapping_mul(7927) as u64),
+    );
+    if bound(h, 100) >= 28 {
+        return None;
+    }
+    let x = cx * 16 + 5 + bound(mix(h ^ 11), 6) as i32;
+    let z = cz * 16 + 5 + bound(mix(h ^ 23), 6) as i32;
+    Some((h, x, z))
+}
+
+/// Blocks of ridge `salt` at (dx, dz) from its centre: 2 on the spine, 1 on
+/// the shoulders, `None` outside it or where it is weathered away.
+fn ridge_height(salt: u64, along_x: bool, dx: i32, dz: i32) -> Option<i32> {
+    let (u, v) = if along_x { (dx, dz) } else { (dz, dx) };
+    if u.abs() > 2 || v.abs() > 1 || (u.abs() == 2 && v != 0) {
+        return None;
+    }
+    let reach = dx.abs() + dz.abs();
+    let weathered = mix(salt ^ (dx as i64).wrapping_mul(71_933) as u64 ^ (dz as i64).wrapping_mul(39_317) as u64);
+    if reach > 1 && bound(weathered, 6) == 0 {
+        return None;
+    }
+    Some(if reach < 2 { 2 } else { 1 })
+}
+
+impl ThermalTerraces {
+    /// The calcite ridge of chunk (cx, cz), if it has one.
+    pub fn ridge(&self, cx: i32, cz: i32) -> Option<Ridge> {
+        self.ridges.get_or_compute(key(cx, cz), || self.place_ridge(cx, cz))
+    }
+
+    fn place_ridge(&self, cx: i32, cz: i32) -> Option<Ridge> {
+        let (salt, x, z) = ridge_seat(self.seed, cx, cz)?;
+        let r = self.region(x, z)?;
+        if RegionLayout::radial(&r, x, z) >= 0.85 {
+            return None;
+        }
+        let along_x = bound(mix(salt ^ 71), 2) == 0;
+        let floor = top(self.profile(x, z)?.height);
+        for dx in -2..=2i32 {
+            for dz in -2..=2i32 {
+                if dx.abs() + dz.abs() > 3 {
+                    continue;
+                }
+                let p = self.profile(x + dx, z + dz)?;
+                // No pool water near the ridge, gentle ground round its centre,
+                // and every block of it on level ground.
+                if p.water_y.is_some() {
+                    return None;
+                }
+                let step = (top(p.height) - floor).abs();
+                if dx.abs() + dz.abs() == 1 && step > 2 {
+                    return None;
+                }
+                if ridge_height(salt, along_x, dx, dz).is_some() && step > 1 {
+                    return None;
+                }
+            }
+        }
+        Some(Ridge { x, z, floor, along_x, salt })
+    }
+}
+
+impl super::Features for ThermalTerraces {
+    /// A low calcite ridge on dry terrace ground (the Java scene pass).
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let (cx, cz) = (cell(x, 16), cell(z, 16));
+        let Some((_, rx, rz)) = ridge_seat(self.seed, cx, cz) else { return };
+        if (x - rx).abs() > 2 || (z - rz).abs() > 2 {
+            return;
+        }
+        let Some(ridge) = self.ridge(cx, cz) else { return };
+        let Some(height) = ridge_height(ridge.salt, ridge.along_x, x - rx, z - rz) else { return };
+        // The column's own ground: a river or riparian bank leaves it off level.
+        if (floor - ridge.floor).abs() > 1 {
+            return;
+        }
+        out.push(Band { from: floor + 1, to: floor + height, block: CALCITE_BLOCK });
     }
 }

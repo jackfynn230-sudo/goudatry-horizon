@@ -19,6 +19,50 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 **Pack-only installs.** A change only to the pack's files (surface rules, our noises, noise settings, dimension type: what `tools/gen_terrain_data.py` writes there) needs no `native-build`: `python tools/install_gtmod.py --worldgen-only` puts the new pack in `new-world-datapacks` and every Wild Overworld world in a few seconds, and the build Jack is testing (injuries, combat) stays as it is. It refuses if the commit changes anything else in the mod against the installed `goudatry.hmod` (Rust code, biomes, tags, assets): the pack calls our density functions and reads our biomes, so those need the full install and build. Worldgen only changes in chunks not generated yet: look at new ground, or make a new world. The installed `.hmod` then keeps old copies of the pack's files, which Horizon doesn't read; the next full install refreshes them.
 
+## Status: 3-D shapes and decoration pass (Dec 12), not yet built
+
+Each region can now name, per column, three things beyond its height (`landforms::Features`):
+
+- **Solids**: runs of extra solid ground (arches, bridges, floating terraces, sea stacks). The density function `goudatry:wild_solid` turns them into land, so far terrain shows them and the surface rules dress them like any ground.
+- **Voids**: runs of air (caverns, galleries, reef rooms, drowned vaults). The density function `goudatry:wild_air` cuts them out, and below sea level they flood.
+- **Details**: runs of named blocks over the column's top (trees, boulders, rings, fins, crystals, lava pools), placed by the structure `goudatry:wild_decor` in the `surface_structures` step. It starts in region-biome chunks, and in ocean chunks for the reefs and vaults.
+
+The noise settings' final density is now `add(min(max(land, wild_solid), wild_air), beardifier)`. Both new terms are exact per block, outside the cave interpolation.
+
+| Region | Solids | Voids | Details |
+|---|---|---|---|
+| Grand Canyon | | | Dead bushes, bench cacti, scrub oaks |
+| Primeval Basins | | | Tree ferns (up to 42 high, mangrove-root buttresses), fallen jungle logs, azalea and fern cover |
+| Stone Spires | | | Short grass, small oaks |
+| Thermal Terraces | | | Calcite ridges (the Java wet-margin scene) |
+| Storm Coast | Sea arches (116-152 span, 55-79 over the sea at the crown), lobed basalt stacks | | Basalt caps |
+| Fungal Chasms | | Wall grottos | Giant red and brown mushrooms, grotto moss, shroomlights, berried vines, froglights; fern and mushroom cover |
+| Dune Seas | | | Leaning oasis palms, cacti, dead bushes |
+| Shattered Highlands | Two rock bridges over the gorge (half-span 150, keel underside) | Three caverns (radius 47) and linking tunnels | Boulders, ferns, grass |
+| Karst Cenotes | | | Azalea groves, wind-bent cliff spruces, ferns, grass, moss carpet |
+| Starfall | | | The suspended obsidian halo and amethyst star, amethyst ejecta, eyeblossoms |
+| Cosmic | Drift's four floating terraces | | Tempest ring, pad and fulgurite spires; Drift lakes, crystals, hanging roots and spiral causeway; Eclipse spring, trees and tulips; Aurora opal arch, lens and clusters |
+| Frontier | | | Cometveil blue-ice arches, floating froststone ring with comet tail, frost ribs, snow; Resonant ring, pillars, crystal cross and chiming trees; crystal clusters |
+| Ocean passages | Reef rib arches; drowned-vault shells and stonework | Reef rooms, shafts and tunnels; cathedral chambers, alcoves, shafts and tunnels | Calcite ribs and sea-lantern tips, tuff columns and mounds, vault banding |
+| Moonwake | Basalt arch crown and feet | Upper stream gallery, skylight shaft, flooded bypass | Gallery shelves, froglights, stream beds and terraced stream water, seep; pool rims, sea pickles, seagrass, boulders, moss and azalea |
+| Thunderroot | | | Spruce shelters with copper and lightning rods, smooth-basalt standing stones, log crosses, ferns |
+| Hollowmoon | | | The two calcite and sandstone arches, calcite boulders with amethyst cores, grass |
+| Ember Orchard | | | Pit lava, dark-oak and cherry-leaf groves with glow-berry branches, blackstone boulders |
+| Mirrorglass | | | Three glass fins (calcite, light-blue glass, amethyst), seagrass, ferns |
+
+Notes:
+
+- Custom blocks use the same vanilla stand-ins as the surface rules. The Eclipse bark and leaves stand in as birch wood and pale oak leaves.
+- **Water checks:** the regions see only the plain geography, not the river-carved ground. Decoration skips rivers by comparing the column's real top with the region's own ground, so a stone or fern can still land on a river bank or bed.
+- **Left out:**
+  - the shared Java wet-margin scenes (canyon gravel bars, storm-coast driftwood);
+  - the ocean canyon bridges (the submarine canyons aren't ported);
+  - the Shattered Highlands' banded-rock shells around caverns;
+  - the runtime effects (low gravity, storms).
+- The decoration structure recomputes each column's runs. Watch chunk generation speed in the regions.
+
+Play-test: in each region, do the shapes stand where they should, the decoration sit on the ground rather than floating or buried, and far terrain show the arches, bridges and terraces? Any data pack error at world creation would name `structure/wild_decor.json` or the noise settings.
+
 ## Status: regional landforms pass 2 (Dec 12), built into GTmod, awaiting play-test
 
 The second generation of the Java regions, chained after the first ten in the Java order. Their surfaces take priority over the first ten's: Moonwake, then Thunderroot, Hollowmoon, Ember Orchard, Mirrorglass, Frontier, Cosmic.
@@ -215,6 +259,8 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/caves.rs` | The density function type `goudatry:wild_caves` (caverns, tunnels, crawlways) and the 3-D cave biomes |
 | `src/terrain/ores.rs` | The structure type `goudatry:wild_ores`: ore veins by depth below the ground |
 | `src/terrain/water.rs` | The structure type `goudatry:wild_water`: river and lake water and beds, deep-sea water below Y -54 |
+| `src/terrain/shapes.rs` | The density functions `goudatry:wild_solid` and `goudatry:wild_air`: the regions' 3-D shapes |
+| `src/terrain/decor.rs` | The structure `goudatry:wild_decor`: the regions' decoration |
 | `src/terrain/landforms/` | The regional landforms: one module per region, `Landforms` (the chain and the surface owner) in `mod.rs` |
 | `src/terrain/horizon.rs` | Registers the density function types, the biome source `goudatry:wild` (cave biomes underground) and the structure types; one shared `World` per seed |
 | `tools/gen_terrain_data.py` | Writes the biome copies and ground variants, tags, our surface rules and patch noises, the ancient city and biome names from the 26.3 jar; run it again after a game update or a palette change |
@@ -249,8 +295,8 @@ All core code is plain Rust with no SDK types besides StrictMath. It's determini
 ## Next passes
 
 - GoudaTry's biome families and custom biome JSON: Redwood, Cloud Canopy and the regional biomes.
-- The regions' decoration, enclosed 3-D features (bridges, arches, caverns, floating terraces, reef rooms), their own blocks, mystical pools and runtime effects (gravity, storms, squalls): see the two landform passes above.
+- The regions' own blocks (replacing the stand-ins), mystical pools and runtime effects (gravity, storms, squalls).
 - Caves: the planned cave network (named systems, underground rivers) on top of the noise caves.
 - Geodes, dungeons and the other underground features at depth below the ground, like the ores.
-- Decoration from pure seeded plans. With no mod feature types yet, it goes in through structure pieces like `goudatry:wild_water`.
+- Decoration outside the regions (forests, the ordinary land), through `goudatry:wild_decor`.
 - Mega landmarks and the End Gate.

@@ -19,15 +19,25 @@
 //! pool 15-21 by 11-15 blocks with water 3 blocks deep 2 blocks over the pan
 //! floor, a grassy rim out to 1.3 times its size, blending back into the pan.
 //!
-//! The palms, cacti and dead bushes (Java `details`) are decoration and come
-//! later.
+//! **Decoration** (`details`; nothing here needs `solids` or `voids`). An
+//! oasis grows three leaning palms just outside its water's edge (93% of its
+//! size, at seeded angles 2.3 radians apart), 11, 13 and 15 blocks tall: a
+//! jungle-log trunk leaning 4 blocks outward over its height, under a crown of
+//! seven drooping jungle-leaf fronds 9 blocks long. Every 32-block cell of open
+//! dune sand has one seeded cactus spot, which grows a cactus 2-4 blocks tall
+//! unless its foot sits lower than a neighbour; one other sand column in 73
+//! holds a dead bush. The oasis water itself is part of the column (`reshape`),
+//! not decoration.
 
+use super::super::density::floor_top;
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
 use super::super::memo::Memo;
+use super::super::noise::mix;
 use super::super::Sample;
+use super::fungal::{column_hash, plain, round, run, wmul};
 use super::thermal::{Family, RegionLayout, Site};
-use super::{bound, key, smooth, wet};
+use super::{bound, key, smooth, wet, Band};
 
 /// `sand`: dune sand; `salt`: the calcite salt pan; `rib`: red sandstone rock
 /// ribs; `oasis`: the grassy oasis rim; `bed`: the oasis pool's sand bed.
@@ -59,6 +69,16 @@ pub struct Oasis {
     pub salt: u64,
 }
 
+/// An oasis palm rooted on the ground's top block `y`, leaning along `angle`.
+#[derive(Clone, Copy, Debug)]
+pub struct Palm {
+    pub x: i32,
+    pub z: i32,
+    pub y: i32,
+    pub height: i32,
+    pub angle: f64,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Profile {
     pub region: Site,
@@ -73,11 +93,12 @@ pub struct DuneSeas {
     host: Geography,
     layout: RegionLayout,
     oases: Memo<(i32, i32), Option<Oasis>>,
+    palms: Memo<(i32, i32), [Option<Palm>; 3]>,
 }
 
 impl DuneSeas {
     pub fn new(seed: u64, host: Geography) -> Self {
-        Self { seed, host, layout: RegionLayout::new(seed, host), oases: Memo::new(64) }
+        Self { seed, host, layout: RegionLayout::new(seed, host), oases: Memo::new(64), palms: Memo::new(64) }
     }
 
     pub fn region(&self, x: i32, z: i32) -> Option<Site> {
@@ -203,5 +224,104 @@ impl DuneSeas {
             return None;
         }
         self.profile(x, z).map(|p| p.material)
+    }
+
+    /// The top block of this region's ground at (x, z) over the plain
+    /// geography (Java `floor(x, z)`).
+    fn ground(&self, x: i32, z: i32) -> i32 {
+        floor_top(&self.reshape(plain(&self.host, x, z), x, z)) - 1
+    }
+
+    /// The three palms around a province's oasis (none without one).
+    pub fn palms(&self, r: &Site) -> [Option<Palm>; 3] {
+        self.palms.get_or_compute(key(r.x, r.z), || {
+            let mut out = [None; 3];
+            let Some(p) = self.oasis(r) else { return out };
+            for (i, slot) in out.iter_mut().enumerate() {
+                let a = (p.salt & 65_535) as f64 / 10_430.0 + i as f64 * 2.3;
+                let x = p.x + round(a.pcos() * p.rx as f64 * 0.93);
+                let z = p.z + round(a.psin() * p.rz as f64 * 0.93);
+                // Never in the pool itself (the Java skipped wet columns).
+                if Self::oasis_q(&p, x, z) < 0.72 || self.host.column(x as f64, z as f64).ocean {
+                    continue;
+                }
+                *slot = Some(Palm { x, z, y: self.ground(x, z), height: 11 + i as i32 * 2, angle: a });
+            }
+            out
+        })
+    }
+
+    /// One palm's trunk and fronds in column (x, z).
+    fn palm(p: &Palm, x: i32, z: i32, out: &mut Vec<Band>) {
+        let (co, si) = (p.angle.pcos(), p.angle.psin());
+        let lean = |h: i32| {
+            let f = 4.0 * h as f64 / p.height as f64;
+            (p.x + round(co * f), p.z + round(si * f))
+        };
+        for h in 1..=p.height {
+            let (cx, cz) = lean(h);
+            let (px, pz) = lean(h - 1);
+            if (x == cx && z == cz) || (x == px && z == pz) || (x == cx && z == pz) {
+                run(out, p.y + h, p.y + h + 1, PALM_LOG);
+            }
+        }
+        let (top_x, top_z) = (p.x + round(co * 4.0), p.z + round(si * 4.0));
+        let top_y = p.y + p.height;
+        for arm in 0..7 {
+            let a = p.angle + arm as f64 * std::f64::consts::PI * 2.0 / 7.0;
+            let (ca, sa) = (a.pcos(), a.psin());
+            for d in 0..=9 {
+                let cx = top_x + round(ca * d as f64);
+                let cz = top_z + round(sa * d as f64);
+                if (x - cx).abs() + (z - cz).abs() > 1 {
+                    continue;
+                }
+                let y = top_y + 2 - (d * d) / 19;
+                run(out, y, y + 2, PALM_LEAVES);
+            }
+        }
+    }
+}
+
+const PALM_LOG: &str = "minecraft:jungle_log[axis=y]";
+const PALM_LEAVES: &str = "minecraft:jungle_leaves[persistent=true]";
+const CACTUS: &str = "minecraft:cactus";
+const DEAD_BUSH: &str = "minecraft:dead_bush";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[PALM_LOG, PALM_LEAVES, CACTUS, DEAD_BUSH];
+
+impl super::Features for DuneSeas {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(r) = self.region(x, z) else { return };
+        if RegionLayout::radial(&r, x, z) >= 0.9 {
+            return;
+        }
+        if let Some(o) = self.oasis(&r) {
+            if (x - o.x).abs() < 45 && (z - o.z).abs() < 45 {
+                for p in self.palms(&r).into_iter().flatten() {
+                    Self::palm(&p, x, z, out);
+                }
+            }
+        }
+        let Some(p) = self.profile(x, z) else { return };
+        if p.material != SAND {
+            return;
+        }
+        let cactus = mix(self.seed ^ mix(wmul(x.div_euclid(32), 3329)) ^ mix(wmul(z.div_euclid(32), 7927)));
+        let root = x.rem_euclid(32) == 8 + bound(cactus >> 12, 16) as i32
+            && z.rem_euclid(32) == 8 + bound(cactus >> 34, 16) as i32
+            && {
+                // A cactus never stands in a hollow: compare like with like on
+                // the plain-geography ground.
+                let here = self.ground(x, z);
+                [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().all(|(dx, dz)| self.ground(x + dx, z + dz) <= here)
+            };
+        if root {
+            let height = 2 + bound(cactus >> 19, 3) as i32;
+            run(out, floor + 1, floor + height + 1, CACTUS);
+        } else if bound(column_hash(self.seed, x, z), 73) == 0 {
+            run(out, floor + 1, floor + 2, DEAD_BUSH);
+        }
     }
 }

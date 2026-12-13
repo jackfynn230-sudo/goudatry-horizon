@@ -28,10 +28,21 @@
 //! through the near shelves, grass and moss bands on the outer slopes, basalt
 //! elsewhere and clay under the basins.
 //!
-//! The spruce shelters on the landings, standing stones, logs and ferns (Java
-//! `details`) are decoration and come later; the thunderstorm over the storm
-//! core (`storm_core`, Java `CosmicBiomeEnvironmentService` TEMPEST) is a
-//! runtime feature, not terrain.
+//! **Decoration** (`details`, Java `details`), inside 88% of the ellipse on dry
+//! ground. Each landing holds a spruce shelter whose footprint matches the
+//! levelled yard, 11 blocks along the trail and 10 to 20 blocks off the spine:
+//! a spruce plank roof 4 blocks over the trail height, stripped spruce log
+//! walls 3 high along the back and both ends, posts at the front corners, and
+//! an oxidized copper block under a lightning rod at the back of the roof. It
+//! stands only where the ground is within a block of the trail height. Away
+//! from the landings and 8 or more blocks off the trail, one rock spot per
+//! 23-block cell (seeded within its cell) is a smooth-basalt standing stone, a
+//! rounded tor up to 5 blocks tall; one in seven holds a spruce log cross at
+//! its heart, a 6-block stripped spruce post with upright spruce log stubs on
+//! its four arms. Ferns grow on the grassy outer bands, one column in 17. The basins'
+//! water holds none of it. The thunderstorm over the storm core (`storm_core`,
+//! Java `CosmicBiomeEnvironmentService` TEMPEST) is a runtime feature, not
+//! terrain.
 
 use super::super::fmath::Portable;
 use super::super::geography::{Column, Geography, SEA_LEVEL};
@@ -39,7 +50,7 @@ use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
 use super::{basins, canyon, cosmic, dunes, frontier, fungal, karst, moonwake, shattered, spires, starfall, storm_coast, thermal};
-use super::{bound, cell, dry, key, smooth, wet};
+use super::{bound, cell, dry, key, smooth, wet, Band};
 
 pub const GRID: i32 = 4096;
 const HALF_LENGTH: i32 = 418;
@@ -423,5 +434,85 @@ impl Thunderroot {
         } else {
             ROCK
         })
+    }
+}
+
+const PLANKS: &str = "minecraft:spruce_planks";
+const STRIPPED_LOG: &str = "minecraft:stripped_spruce_log[axis=y]";
+const LOG: &str = "minecraft:spruce_log[axis=y]";
+const OXIDIZED_COPPER: &str = "minecraft:oxidized_copper";
+const LIGHTNING_ROD: &str = "minecraft:lightning_rod[facing=up]";
+const SMOOTH_BASALT: &str = "minecraft:smooth_basalt";
+const FERN: &str = "minecraft:fern";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[PLANKS, STRIPPED_LOG, LOG, OXIDIZED_COPPER, LIGHTNING_ROD, SMOOTH_BASALT, FERN];
+
+/// Pushes Java's half-open run `[from, to)` as an inclusive band.
+fn run(out: &mut Vec<Band>, from: i32, to: i32, block: &'static str) {
+    if to > from {
+        out.push(Band { from, to: to - 1, block });
+    }
+}
+
+impl super::Features for Thunderroot {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(r) = self.at(x, z, 0.88) else { return };
+        let (u, v) = (r.u(x, z), r.v(x, z));
+        // Java skips wet columns: here, the water of a catch basin.
+        let pool_u = if u < 0 { -98 } else { 94 };
+        let pool_v = r.spine(pool_u) - r.shelter_side(closest_stop(pool_u)) * 48;
+        let bowl = ((u - pool_u) as f64).phypot((v - pool_v) as f64 * 1.14);
+        if bowl <= 8.0 && smooth((1.0 - normalized(u, v)) / 0.25) > 0.94 {
+            return;
+        }
+
+        let stop = closest_stop(u);
+        let side = r.shelter_side(stop);
+        let (a, b) = (u - stop, (v - r.spine(stop)) * side);
+        if a.abs() <= 5 && (10..=20).contains(&b) {
+            let base = r.path_height(stop);
+            if (floor - base).abs() > 1 {
+                return;
+            }
+            let back = b == 20 || a.abs() == 5;
+            let post = (b == 10 || b == 19) && a.abs() == 4;
+            if a == 0 && b == 19 {
+                run(out, base + 4, base + 5, OXIDIZED_COPPER);
+                run(out, base + 5, base + 6, LIGHTNING_ROD);
+            } else if back || post {
+                run(out, base + 1, base + 4, STRIPPED_LOG);
+                run(out, base + 4, base + 5, PLANKS);
+            } else {
+                run(out, base + 4, base + 5, PLANKS);
+            }
+            return;
+        }
+        if (a.abs() <= 11 && (b - 15).abs() <= 11) || (v - r.spine(u)).abs() < 8 {
+            return;
+        }
+        let (gu, gv) = (cell(u, 23), cell(v, 23));
+        let knot = mix(
+            r.salt ^ (gu as i64).wrapping_mul(8123) as u64 ^ (gv as i64).wrapping_mul(71_033) as u64,
+        );
+        let off_u = u - gu * 23 - 6 - bound(knot, 11) as i32;
+        let off_v = v - gv * 23 - 6 - bound(knot >> 16, 11) as i32;
+        let rock = (off_u as f64 * 0.8).phypot(off_v as f64);
+        if rock >= 4.8 {
+            let grassy = (u as f64 / 36.0 + v as f64 / 19.0).psin() > 0.78;
+            let roll = knot ^ (u as i64).wrapping_mul(71_933) as u64 ^ (v as i64).wrapping_mul(39_317) as u64;
+            if (v - r.spine(u)).abs() > 16 && grassy && bound(roll, 17) == 0 {
+                run(out, floor + 1, floor + 2, FERN);
+            }
+            return;
+        }
+        let cross = bound(knot, 7) == 0;
+        if cross && off_u == 0 && off_v == 0 {
+            run(out, floor + 1, floor + 7, STRIPPED_LOG);
+        } else if cross && rock < 3.0 && (off_u == 0 || off_v == 0) {
+            run(out, floor + 1, floor + 2, LOG);
+        } else {
+            run(out, floor + 1, floor + 2 + ((4.8 - rock) * 0.86) as i32, SMOOTH_BASALT);
+        }
     }
 }

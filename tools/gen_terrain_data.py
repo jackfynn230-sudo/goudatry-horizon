@@ -679,6 +679,9 @@ def main():
     dump("data/goudatry/tags/worldgen/biome/has_structure/wild_water.json",
          {"values": ["goudatry:river", "goudatry:frozen_river", "goudatry:deep_ocean", "goudatry:deep_frozen_ocean"]})
     dump("data/goudatry/tags/worldgen/biome/has_structure/ancient_city.json", {"values": ["goudatry:deep_dark"]})
+    dump("data/goudatry/tags/worldgen/biome/has_structure/wild_decor.json",
+         {"values": [f"goudatry:{b}" for b in region_biomes()]
+                    + [f"goudatry:{b}" for b in ("ocean", "deep_ocean", "warm_ocean", "frozen_ocean", "deep_frozen_ocean")]})
 
     # Surface rules: our own ground (surface_rules), plus vanilla's bedrock, ore veins and
     # deepslate, copied with every biome condition also matching our copies.

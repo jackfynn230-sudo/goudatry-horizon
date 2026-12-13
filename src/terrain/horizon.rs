@@ -1,12 +1,14 @@
 //! Horizon side of the terrain, registered once at startup:
 //!
-//! - the density function types `goudatry:wild_floor` (the land shape) and
-//!   `goudatry:wild_caves` (the noise caves);
+//! - the density function types `goudatry:wild_floor` (the land shape),
+//!   `goudatry:wild_caves` (the noise caves) and `goudatry:wild_solid` /
+//!   `goudatry:wild_air` (the regions' 3-D shapes, see `shapes`);
 //! - the biome source `goudatry:wild`, with ground-class variants of the land
 //!   biomes (see `biomes::ground`) and cave biomes underground;
 //! - the structure types `goudatry:wild_water`, for the water the noise generator
 //!   can't place (see `water`), and `goudatry:wild_ores`, ores by depth below the
-//!   ground (see `ores`).
+//!   ground (see `ores`), and `goudatry:wild_decor`, the regions' decoration
+//!   (see `decor`).
 //!
 //! The world preset `data/goudatry/worldgen/world_preset/wild_overworld.json`
 //! gives the Overworld vanilla's noise generator with the noise settings
@@ -24,9 +26,11 @@ use mod_api::{BiomeSource, Registrar};
 
 use super::biomes::{biome_ids, quart_biome};
 use super::caves::{cave_biome, CavesType, WILD_CAVES};
+use super::decor::{self, WildDecor, WILD_DECOR};
 use super::density::{floor_top, FloorType, WILD_FLOOR};
 use super::memo::Memo;
 use super::ores::{self, WildOres, WILD_ORES};
+use super::shapes::{ShapesType, WILD_AIR, WILD_SOLID};
 use super::water::{self, WildWater, WILD_WATER};
 use super::World;
 
@@ -36,11 +40,15 @@ pub const WILD: &str = "goudatry:wild";
 pub fn register(r: &mut dyn Registrar) {
     let water_keys = water::Keys::request(r);
     let ore_keys = ores::Keys::request(r);
+    let decor_keys = decor::Keys::request(r);
     r.register_density_function_type(WILD_FLOOR, FloorType);
     r.register_density_function_type(WILD_CAVES, CavesType);
+    r.register_density_function_type(WILD_SOLID, ShapesType::solid());
+    r.register_density_function_type(WILD_AIR, ShapesType::air());
     r.register_biome_source(WILD, WildBiomes { columns: Memo::new(1 << 16) });
     r.register_structure_type(WILD_WATER, WildWater { keys: water_keys });
     r.register_structure_type(WILD_ORES, WildOres { keys: ore_keys });
+    r.register_structure_type(WILD_DECOR, WildDecor { keys: decor_keys });
 }
 
 /// The terrain of one world seed, shared by every worker. A few seeds at most

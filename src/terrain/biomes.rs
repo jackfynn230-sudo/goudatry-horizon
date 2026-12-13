@@ -99,6 +99,11 @@ pub fn biome_ids() -> Vec<String> {
     ids
 }
 
+/// Whether biome index `b` is a region's (see [`region_biome`]).
+pub fn is_region(b: u16) -> bool {
+    b as usize >= BIOMES.len() + GROUNDS.len() * LAND.len()
+}
+
 /// The index of a region's biome for one of its materials.
 pub fn region_biome(m: Material) -> u16 {
     let mut i = BIOMES.len() + GROUNDS.len() * LAND.len();

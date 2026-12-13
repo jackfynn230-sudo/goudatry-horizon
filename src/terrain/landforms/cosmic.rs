@@ -25,18 +25,47 @@
 //! where the Java landmark stood. Mineral spots are discs 5 blocks across: one
 //! candidate per 96-block cell, one cell in eleven.
 //!
-//! Not ported: the Java `details` (Tempest's 29-block stone ring, fulgurite
-//! spires and bolt marks; Drift's four suspended terraces with clay-lined
-//! lakes, hanging roots and the spiral causeway up to them; Eclipse's walled,
-//! lantern-lit spring and its bark-and-leaf trees and tulips; Aurora's opal
-//! arch with a floating null prism lens, and the prism crystals on the spots)
-//! is decoration, and the suspended pieces are true 3-D shapes a column
-//! height cannot hold. Sky-island and volcanic-region exclusions are dropped.
+//! **Shapes and decoration** (Java `details`, inside 90% of the radius). Drift's
+//! four suspended terraces are `solids`: ellipses of radius 95-149 blocks
+//! (82% of that across the other axis), 7-32 blocks thick, their tops at the
+//! centre height + 80, 114, 148 and 182, one 10% of the radius from the centre
+//! and three at 36%. The rest are `details`, over the land's top block:
+//!
+//! - Tempest: a deepslate ring of radius 29, from 3 below the ground to 11
+//!   above, with two gaps; a tinted-glass fulgurite pad (a diamond 23 across);
+//!   fulgurite spires 5-14 high and 7 across, one per 96-block cell, one cell
+//!   in seven.
+//! - Drift: on each terrace a 4-deep water lake lined with clay inside 23% of
+//!   it and a purpur lip 5 blocks proud around it (23-36%); one amethyst
+//!   anchor crystal in 997 columns of its outer ring; rooted-dirt roots 8-23
+//!   long hanging under it every 19 by 17 blocks. A causeway of 42 purpur
+//!   steps (7 across, 4 deep) spirals four fifths of a turn, from 225 blocks
+//!   out to 35, in to the first terrace, from the basin floor to its top.
+//! - Eclipse: an enclosed spring at the centre: a calcite basin 39 across,
+//!   2 blocks proud, walled 8 high from 16 blocks out with a sea-lantern crown
+//!   (two gaps), lantern cross on the floor, 7 deep in water. Birch-wood trees
+//!   16-27 high with pale oak leaf crowns 22 across, branch arms and hanging
+//!   fringes, one per 48-block cell in three of four, kept 48 blocks from the
+//!   spring; white tulips on one grass column in 41, 35 blocks out.
+//! - Aurora: a prismarine arch 7 wide along the province axis, a half-circle of
+//!   radius 55 springing 15 blocks over the centre height, its legs (|u| >
+//!   50) grounded, a crying-obsidian keystone, and a floating crying-obsidian
+//!   lens (a diamond 21 by 29) under the crown; two-block crying-obsidian
+//!   clusters on the null-prism spots.
+//!
+//! Stand-ins for blocks not ported yet: tempest stone deepslate, charged
+//! fulgurite tinted glass, drift stone purpur, anchor crystal amethyst,
+//! eclipse bark birch wood, eclipse leaves pale oak leaves, aurora opalstone
+//! prismarine, null prism crying obsidian. Anchored pieces (spires, trees)
+//! root on this region's reshape of the plain geography, and plants and
+//! crystals skip columns well below it (rivers): the Java read the river-
+//! carved sample, which the regions don't hold. Sky-island and
+//! volcanic-region exclusions are dropped.
 
 use std::f64::consts::PI;
 
 use super::super::fmath::Portable;
-use super::super::geography::Geography;
+use super::super::geography::{Column, Geography};
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
@@ -44,7 +73,7 @@ use super::karst::KarstCenotes;
 use super::spires::{self, StoneSpires};
 use super::starfall::StarfallBasins;
 use super::thermal::RegionLayout;
-use super::{basins, bound, canyon, cell, dry, key, smooth};
+use super::{basins, bound, canyon, cell, dry, key, smooth, Band};
 
 pub const GRID: i32 = 12_288;
 /// In Java code order (120-127), two per kind: `tempest_stone` and its
@@ -102,12 +131,79 @@ pub struct Region {
     pub base_y: i32,
     pub salt: u64,
     pub angle: f64,
+    /// Top solid block of the levelled centre (Java `anchorY`).
+    pub anchor_y: i32,
+    /// Violet Drift's suspended terraces and causeway.
+    pub drift: Option<Drift>,
 }
 
 impl Region {
     /// Distance from the centre: 1 at the edge.
     pub fn radial(&self, x: i32, z: i32) -> f64 {
         ((x - self.x) as f64).phypot((z - self.z) as f64) / self.radius as f64
+    }
+}
+
+/// One of Violet Drift's suspended terraces: an ellipse `radius` blocks along
+/// x and 82% of that along z, whose flat top is at `top_y`.
+#[derive(Clone, Copy, Debug)]
+pub struct Terrace {
+    pub x: i32,
+    pub z: i32,
+    pub radius: i32,
+    pub top_y: i32,
+    pub salt: u64,
+}
+
+impl Terrace {
+    /// The terrace's slab over column (x, z), `(bottom, top)` inclusive, and
+    /// the column's elliptic distance from its centre (1 at the rim).
+    fn slab(&self, x: i32, z: i32) -> Option<(i32, i32, f64)> {
+        let (rx, rz) = (self.radius as f64, self.radius as f64 * 0.82);
+        let (dx, dz) = ((x - self.x) as f64, (z - self.z) as f64);
+        if dx.abs() >= rx || dz.abs() >= rz {
+            return None;
+        }
+        let d = (dx / rx).phypot(dz / rz);
+        if d >= 1.0 {
+            return None;
+        }
+        let top = self.top_y + (8.0 * d.powi(3)) as i32;
+        let bottom = top - 7 - (25.0 * (1.0 - d * d).sqrt()) as i32;
+        Some((bottom, top, d))
+    }
+}
+
+/// Violet Drift's four terraces and the 42 causeway steps `[x, z, y]` that
+/// spiral up to the first.
+#[derive(Clone, Copy, Debug)]
+pub struct Drift {
+    pub terraces: [Terrace; 4],
+    pub steps: [[i32; 3]; 42],
+}
+
+impl Drift {
+    fn plan(h: u64, x: i32, z: i32, radius: i32, base: i32, angle: f64) -> Self {
+        let terraces: [Terrace; 4] = std::array::from_fn(|i| {
+            let a = angle + i as f64 * PI / 2.0;
+            let distance = radius as f64 * if i == 0 { 0.10 } else { 0.36 };
+            Terrace {
+                x: x + (a.pcos() * distance) as i32,
+                z: z + (a.psin() * distance) as i32,
+                radius: 95 + bound(mix(h.wrapping_add(i as u64 * 1193)), 55) as i32,
+                top_y: base + 80 + i as i32 * 34,
+                salt: mix(h.wrapping_add(i as u64 * 7933)),
+            }
+        });
+        let first = terraces[0];
+        let steps = std::array::from_fn(|i| {
+            let t = i as f64 / 41.0;
+            let a = angle + t * PI * 1.6;
+            let reach = 190.0 * (1.0 - t) + 35.0;
+            let y = (base as f64 - 43.0 + t * (first.top_y - base + 43) as f64 + 0.5).floor() as i32;
+            [first.x + (a.pcos() * reach) as i32, first.z + (a.psin() * reach) as i32, y]
+        });
+        Self { terraces, steps }
     }
 }
 
@@ -119,6 +215,8 @@ pub struct CosmicRegions {
     karst: KarstCenotes,
     starfall: StarfallBasins,
     sites: Memo<(i32, i32), Option<Region>>,
+    /// Ground under spire and tree anchors.
+    roots: Memo<(i32, i32), Option<i32>>,
 }
 
 impl CosmicRegions {
@@ -131,6 +229,7 @@ impl CosmicRegions {
             karst: KarstCenotes::new(seed, host),
             starfall: StarfallBasins::new(seed, host),
             sites: Memo::new(256),
+            roots: Memo::new(4096),
         }
     }
 
@@ -198,7 +297,16 @@ impl CosmicRegions {
         }
         let kind = Kind::ALL[bound(h >> 13, 4) as usize];
         let angle = bound(h >> 19, 6283) as f64 / 1000.0;
-        Some(Region { kind, x, z, radius, base_y: centre.surface_y as i32, salt: h, angle })
+        let base_y = centre.surface_y as i32;
+        let offset = match kind {
+            Kind::Tempest => 290,
+            Kind::Drift => -45,
+            Kind::Eclipse => -18,
+            Kind::Aurora => 107,
+        };
+        let anchor_y = top((base_y + offset) as f64);
+        let drift = (kind == Kind::Drift).then(|| Drift::plan(h, x, z, radius, base_y, angle));
+        Some(Region { kind, x, z, radius, base_y, salt: h, angle, anchor_y, drift })
     }
 
     pub fn region(&self, x: i32, z: i32) -> Option<Region> {
@@ -261,6 +369,12 @@ impl CosmicRegions {
             let exposed = r.radial(x, z) < 0.18 || boulder(r.salt, x, z) > 2.5;
             return Some(first + exposed as u8);
         }
+        Some(first + self.spot(x, z) as u8)
+    }
+
+    /// Whether (x, z) lies on a mineral spot: a disc 5 blocks across, one
+    /// candidate per 96-block cell, one cell in eleven.
+    fn spot(&self, x: i32, z: i32) -> bool {
         let (gx, gz) = (cell(x, 96), cell(z, 96));
         let h = mix(
             self.seed
@@ -270,8 +384,226 @@ impl CosmicRegions {
         );
         let px = gx * 96 + 16 + bound(h, 64) as i32;
         let pz = gz * 96 + 16 + bound(h >> 28, 64) as i32;
-        let spot = bound(h, 11) == 0 && ((x - px) as f64).phypot((z - pz) as f64) < 2.5;
-        Some(first + spot as u8)
+        bound(h, 11) == 0 && ((x - px) as f64).phypot((z - pz) as f64) < 2.5
+    }
+
+    /// The top solid block at (x, z) when this region alone reshapes the plain
+    /// geography (Java `floor(x, z)`), or `None` over the sea.
+    fn ground(&self, x: i32, z: i32) -> Option<i32> {
+        let col = self.host.column(x as f64, z as f64);
+        (!col.ocean).then(|| top(self.reshape(plain(col), x, z).floor_y))
+    }
+
+    /// [`Self::ground`] under a spire or tree anchor, memoised.
+    fn root(&self, x: i32, z: i32) -> Option<i32> {
+        self.roots.get_or_compute(key(x, z), || self.ground(x, z))
+    }
+
+    /// Whether the column's top block `floor` is the region's dry ground: not
+    /// a river bed or a bank well below it.
+    fn on_land(&self, x: i32, z: i32, floor: i32) -> bool {
+        self.ground(x, z).is_some_and(|g| floor >= g - 2)
+    }
+
+    fn tempest(&self, r: &Region, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let (dx, dz) = ((x - r.x) as f64, (z - r.z) as f64);
+        let distance = dx.phypot(dz);
+        if (distance - 29.0).abs() < 2.5 {
+            let a = dz.patan2(dx);
+            if (a - 0.75).abs() > 0.24 && (a + 2.35).abs() > 0.20 {
+                add(out, floor - 3, floor + 12, TEMPEST_STONE);
+            }
+        }
+        if dx.abs() + dz.abs() < 12.0 {
+            add(out, floor, floor + 2, FULGURITE);
+        }
+        // Fulgurite spires: one candidate per 96-block cell, one cell in seven.
+        for gx in cell(x - 4, 96)..=cell(x + 4, 96) {
+            for gz in cell(z - 4, 96)..=cell(z + 4, 96) {
+                let h = mix(
+                    self.seed
+                        ^ 0x5354_4F52_4D53_5049
+                        ^ mix((gx as i64).wrapping_mul(7319) as u64)
+                        ^ mix((gz as i64).wrapping_mul(1973) as u64),
+                );
+                if bound(h, 7) != 0 {
+                    continue;
+                }
+                let tx = gx * 96 + 16 + bound(h, 64) as i32;
+                let tz = gz * 96 + 16 + bound(h >> 25, 64) as i32;
+                if (x - tx).abs() > 3 || (z - tz).abs() > 3 {
+                    continue;
+                }
+                let d = ((x - tx) as f64).phypot((z - tz) as f64);
+                if d > 3.0 || self.at(tx, tz).is_none() {
+                    continue;
+                }
+                let Some(root) = self.root(tx, tz) else { continue };
+                let height = 5 + bound(h >> 41, 10) as i32 - (d * 3.0) as i32;
+                add(out, floor.min(root) - 3, root + height, FULGURITE);
+            }
+        }
+    }
+
+    fn drift(&self, drift: &Drift, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        for t in &drift.terraces {
+            let Some((bottom, top, d)) = t.slab(x, z) else { continue };
+            // Small lakes inside a continuous raised lip; the slab is a solid.
+            if d < 0.23 {
+                add(out, t.top_y - 3, t.top_y, CLAY);
+                add(out, t.top_y, t.top_y + 4, WATER);
+            } else if d < 0.36 {
+                add(out, t.top_y - 2, t.top_y + 6, DRIFT_STONE);
+            }
+            let grain = mix(t.salt ^ (x as i64).wrapping_mul(73_133) as u64 ^ (z as i64).wrapping_mul(29_123) as u64);
+            if d > 0.42 && d < 0.82 && bound(grain, 997) == 0 {
+                add(out, top + 1, top + 4, ANCHOR_CRYSTAL);
+            }
+            // Tapering roots hang under the terrace.
+            if (x - t.x).rem_euclid(19) == 0 && (z - t.z).rem_euclid(17) == 0 {
+                add(out, bottom - 8 - bound(grain, 16) as i32, bottom, ROOTED_DIRT);
+            }
+        }
+        let first = drift.terraces[0];
+        if (x - first.x).abs() > 230 || (z - first.z).abs() > 230 {
+            return;
+        }
+        for (i, &[px, pz, y]) in drift.steps.iter().enumerate() {
+            if (x - px).abs() > 3 || (z - pz).abs() > 3 || ((x - px) as f64).phypot((z - pz) as f64) > 3.0 {
+                continue;
+            }
+            add(out, if i == 0 { floor.min(y) - 4 } else { y - 3 }, y + 1, DRIFT_STONE);
+        }
+    }
+
+    fn eclipse(&self, r: &Region, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let (dx, dz) = ((x - r.x) as f64, (z - r.z) as f64);
+        let distance = dx.phypot(dz);
+        // An enclosed spring with solid pale walls and a lit floor.
+        let root = r.anchor_y;
+        if distance < 20.0 {
+            add(out, floor.min(root) - 5, root + 3, CALCITE);
+            if distance >= 16.0 {
+                add(out, root + 3, root + 11, CALCITE);
+                let mark = dz.patan2(dx);
+                if distance > 18.0 && (mark - 0.75).abs() > 0.24 && (mark + 2.35).abs() > 0.20 {
+                    add(out, root + 10, root + 11, SEA_LANTERN);
+                }
+            } else {
+                if dx.abs() + dz.abs() < 12.0 && (dx.abs() < 2.0 || dz.abs() < 2.0) {
+                    add(out, root + 2, root + 3, SEA_LANTERN);
+                }
+                add(out, root + 3, root + 10, WATER);
+            }
+        }
+        // Trees: one candidate per 48-block cell, three cells in four.
+        for gx in cell(x - 12, 48)..=cell(x + 12, 48) {
+            for gz in cell(z - 12, 48)..=cell(z + 12, 48) {
+                let h = mix(
+                    self.seed
+                        ^ 0x4543_4C49_5053_454C
+                        ^ mix((gx as i64).wrapping_mul(8111) as u64)
+                        ^ mix((gz as i64).wrapping_mul(9739) as u64),
+                );
+                if bound(h, 4) == 0 {
+                    continue;
+                }
+                let tx = gx * 48 + 10 + bound(h, 28) as i32;
+                let tz = gz * 48 + 10 + bound(h >> 24, 28) as i32;
+                if (x - tx).abs() > 11 || (z - tz).abs() > 11 {
+                    continue;
+                }
+                let d = ((x - tx) as f64).phypot((z - tz) as f64);
+                if d > 11.0 || ((tx - r.x) as f64).phypot((tz - r.z) as f64) < 48.0 || self.at(tx, tz).is_none() {
+                    continue;
+                }
+                let Some(root) = self.root(tx, tz) else { continue };
+                let height = 16 + bound(h >> 41, 12) as i32;
+                if d < 1.5 {
+                    add(out, root.min(floor) - 6, root + height + 1, ECLIPSE_BARK);
+                }
+                let lift = (3.0 * (d / 11.0).powi(2)) as i32;
+                let crown_low = (floor + 1).max(root + height - 5 + lift);
+                add(out, crown_low, root + height + 3 - lift, ECLIPSE_LEAVES);
+                // Pale branch arms meet the bole and carry the crown.
+                if d < 9.0 && ((x - tx).abs() <= 1 || (z - tz).abs() <= 1) {
+                    let branch = root + height - 7 + (d / 3.0) as i32;
+                    add(out, (floor + 1).max(branch), branch + 2, ECLIPSE_BARK);
+                }
+                let fringe = mix(h ^ (x as i64).wrapping_mul(39_317) as u64 ^ (z as i64).wrapping_mul(17_939) as u64);
+                if d > 7.0 && bound(fringe, 7) == 0 {
+                    let low = (floor + 3).max(root + height - 11 - bound(fringe >> 33, 5) as i32);
+                    add(out, low, crown_low + 1, ECLIPSE_LEAVES);
+                }
+            }
+        }
+        let grain = mix(self.seed ^ (x as i64).wrapping_mul(83_177) as u64 ^ (z as i64).wrapping_mul(91_933) as u64);
+        // Not on the bare calcite (the centre and the boulders).
+        if distance > 35.0
+            && bound(grain, 41) == 0
+            && r.radial(x, z) >= 0.18
+            && boulder(r.salt, x, z) <= 2.5
+            && self.on_land(x, z, floor)
+        {
+            add(out, floor + 1, floor + 2, WHITE_TULIP);
+        }
+    }
+
+    fn aurora(&self, r: &Region, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let (dx, dz) = ((x - r.x) as f64, (z - r.z) as f64);
+        if dx.abs() < 62.0 && dz.abs() < 62.0 {
+            let (co, si) = (r.angle.pcos(), r.angle.psin());
+            let (u, w) = (dx * co + dz * si, -dx * si + dz * co);
+            if w.abs() <= 3.0 && u.abs() < 58.0 {
+                let root = r.anchor_y;
+                let shoulder = (55.0 * 55.0 - u * u).max(0.0).sqrt();
+                let high = root + 15 + shoulder as i32;
+                let low = if u.abs() > 50.0 { floor.min(root) - 6 } else { high - 5 };
+                add(out, low, high + 1, AURORA_OPAL);
+                if u.abs() < 2.0 {
+                    add(out, high - 8, high + 3, NULL_PRISM);
+                }
+                // The floating lens: a diamond under the crown.
+                if w.abs() <= 2.0 && u.abs() <= 10.0 {
+                    let lens = (root + 18..=root + 46)
+                        .filter(|&y| u.abs() / 10.0 + (y - root - 32).abs() as f64 / 14.0 <= 1.0);
+                    let (lo, hi) = lens.fold((i32::MAX, i32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+                    add(out, lo, hi + 1, NULL_PRISM);
+                }
+            }
+        }
+        if self.spot(x, z) && self.on_land(x, z, floor) {
+            add(out, floor + 1, floor + 3, NULL_PRISM);
+        }
+    }
+}
+
+/// A Java `[low, high)` band, kept when it holds a block.
+pub(crate) fn add(out: &mut Vec<Band>, low: i32, high: i32, block: &'static str) {
+    if high > low {
+        out.push(Band { from: low, to: high - 1, block });
+    }
+}
+
+/// The top solid block of ground at fractional height `y` (the column's
+/// `floor_top - 1`).
+pub(crate) fn top(y: f64) -> i32 {
+    y.ceil() as i32 - 1
+}
+
+/// A plain geography column as dry ground, to ask a region's reshape for its
+/// height without the rivers.
+pub(crate) fn plain(col: Column) -> Sample {
+    Sample {
+        base: col,
+        floor_y: col.surface_y,
+        water_y: None,
+        river: 0.0,
+        lake: false,
+        sediment: 0.0,
+        delta: false,
+        riparian: 0.0,
+        ravine: 0.0,
     }
 }
 
@@ -360,4 +692,67 @@ pub fn boulder(salt: u64, x: i32, z: i32) -> f64 {
     let v = (dz - dx * 0.28) / (5 + ((hash >> 25) & 3)) as f64;
     let radius = u.abs().max(v.abs()) + 0.18 * u.abs().min(v.abs());
     (6 + ((hash >> 31) & 7)) as f64 * smooth(1.0 - radius)
+}
+
+const TEMPEST_STONE: &str = "minecraft:deepslate";
+const FULGURITE: &str = "minecraft:tinted_glass";
+const DRIFT_STONE: &str = "minecraft:purpur_block";
+const ANCHOR_CRYSTAL: &str = "minecraft:amethyst_block";
+const CLAY: &str = "minecraft:clay";
+const WATER: &str = "minecraft:water";
+const ROOTED_DIRT: &str = "minecraft:rooted_dirt";
+const CALCITE: &str = "minecraft:calcite";
+const SEA_LANTERN: &str = "minecraft:sea_lantern";
+const ECLIPSE_BARK: &str = "minecraft:birch_wood[axis=y]";
+const ECLIPSE_LEAVES: &str = "minecraft:pale_oak_leaves[persistent=true]";
+const WHITE_TULIP: &str = "minecraft:white_tulip";
+const AURORA_OPAL: &str = "minecraft:prismarine";
+const NULL_PRISM: &str = "minecraft:crying_obsidian";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[
+    TEMPEST_STONE,
+    FULGURITE,
+    DRIFT_STONE,
+    ANCHOR_CRYSTAL,
+    CLAY,
+    WATER,
+    ROOTED_DIRT,
+    CALCITE,
+    SEA_LANTERN,
+    ECLIPSE_BARK,
+    ECLIPSE_LEAVES,
+    WHITE_TULIP,
+    AURORA_OPAL,
+    NULL_PRISM,
+];
+
+impl super::Features for CosmicRegions {
+    /// Violet Drift's suspended terraces.
+    fn solids(&self, x: i32, z: i32, out: &mut Vec<(i32, i32)>) {
+        let Some(r) = self.at(x, z) else { return };
+        let Some(drift) = &r.drift else { return };
+        if r.radial(x, z) > 0.90 {
+            return;
+        }
+        for t in &drift.terraces {
+            if let Some((bottom, top, _)) = t.slab(x, z) {
+                out.push((bottom, top));
+            }
+        }
+    }
+
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(r) = self.at(x, z) else { return };
+        if r.radial(x, z) > 0.90 {
+            return;
+        }
+        match (r.kind, &r.drift) {
+            (Kind::Tempest, _) => self.tempest(&r, x, z, floor, out),
+            (Kind::Drift, Some(drift)) => self.drift(drift, x, z, floor, out),
+            (Kind::Drift, None) => {}
+            (Kind::Eclipse, _) => self.eclipse(&r, x, z, floor, out),
+            (Kind::Aurora, _) => self.aurora(&r, x, z, floor, out),
+        }
+    }
 }

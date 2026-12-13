@@ -27,11 +27,22 @@
 //! rim-trail ring at 64% to 67% of the radius, then grass, calcite chalk or
 //! smooth sandstone limestone in broad patches, and clay under the tarn.
 //!
-//! The two arches, boulders, amethyst and grass (Java `details`) are decoration
-//! and come later: the arch spans are true 3-D (open under their crowns) and a
-//! column height cannot hold them. The low-gravity drift inside 43% of the bowl
-//! (`gravity_basin`, Java `CosmicBiomeEnvironmentService` DRIFT) is a runtime
-//! feature, not terrain.
+//! Decoration (`details`, inside 86% of the radius, off the track and its
+//! 7-block margin and off the rim trail): two arches span the lower bowl,
+//! centred at (-73, 53) and (106, -57), 37 blocks long (|du| <= 18) and 9 wide
+//! (|dv| <= 4). The crown peaks at the centre's ground + 32 - du²/26 - dv/2;
+//! the legs (|du| >= 14) stand solid from the ground, and between them only the
+//! top 5 blocks of the crown hang over open air. They are smooth sandstone where
+//! (u + v) mod 4 = 0, calcite elsewhere, so they stay `details`, not `solids`.
+//! Calcite boulders (one chance in three per 33-block cell, up to 7 blocks tall
+//! and about 8 across) have amethyst cores in one cell in seven, and short grass
+//! scatters one column in thirteen over the strongest grass patches. Java
+//! skipped wet columns; `details` has no water flag, so columns lying more than
+//! 2.5 blocks under the bowl's own shape where it is at full strength (the tarn,
+//! a river channel or its lowered banks) get nothing.
+//!
+//! The low-gravity drift inside 43% of the bowl (`gravity_basin`, Java
+//! `CosmicBiomeEnvironmentService` DRIFT) is a runtime feature, not terrain.
 
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
@@ -39,7 +50,7 @@ use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
 use super::thunderroot::Thunderroot;
-use super::{bound, cell, dry, key, smooth, wet};
+use super::{bound, cell, dry, key, smooth, wet, Band};
 
 pub const GRID: i32 = 4608;
 const LONG_RADIUS: i32 = 317;
@@ -112,6 +123,33 @@ fn radius(u: i32, v: i32) -> f64 {
 
 fn rim_trail(u: i32, v: i32) -> bool {
     (radius(u, v) - 0.657).abs() < 0.014
+}
+
+/// The bowl's ground at (u, v) before the fade and the tarn: floor, crescent
+/// rim and the track that breaches it.
+fn target(b: &Bowl, u: i32, v: i32) -> f64 {
+    let (fu, fv) = (u as f64, v as f64);
+    let r = radius(u, v);
+    let angle = fv.patan2(fu);
+    let arcuate = 39.0 + 13.0 * (angle * 2.0 + (b.salt & 7) as f64).psin();
+    let rise = smooth((r - 0.40) / 0.21) * (1.0 - smooth((r - 0.70) / 0.19));
+    let target = b.elevation as f64 + 5.0 + r * 7.0 + rise * arcuate + 3.0 * (fu / 32.0 + fv / 37.0).psin();
+    // The rim's spillways and a marked central track give clear routes
+    // across the otherwise high walls, with gradual height changes.
+    let walk = (v - b.path(u)).abs() as f64;
+    let path_height = b.elevation as f64 + 5.0 + fu.abs() / 14.0 + 2.0 * (fu / 57.0).psin();
+    target + (path_height - target) * (1.0 - smooth((walk - 5.0) / 16.0))
+}
+
+/// The bowl's fade into the land over the outer 22% of its radius.
+fn edge_fade(r: f64) -> f64 {
+    smooth((1.0 - r) / 0.22)
+}
+
+/// Java's `EpicCavePlan.hash(salt ^ a*ka ^ b*kb)`, with its sign-extended long
+/// products.
+fn hash(salt: u64, a: i32, ka: i64, b: i32, kb: i64) -> u64 {
+    mix(salt ^ (a as i64).wrapping_mul(ka) as u64 ^ (b as i64).wrapping_mul(kb) as u64)
 }
 
 pub struct Hollowmoon {
@@ -227,17 +265,8 @@ impl Hollowmoon {
         let (u, v) = (b.u(x, z), b.v(x, z));
         let (fu, fv) = (u as f64, v as f64);
         let r = radius(u, v);
-        let angle = fv.patan2(fu);
-        let arcuate = 39.0 + 13.0 * (angle * 2.0 + (b.salt & 7) as f64).psin();
-        let rise = smooth((r - 0.40) / 0.21) * (1.0 - smooth((r - 0.70) / 0.19));
-        let mut target =
-            b.elevation as f64 + 5.0 + r * 7.0 + rise * arcuate + 3.0 * (fu / 32.0 + fv / 37.0).psin();
-        // The rim's spillways and a marked central track give clear routes
-        // across the otherwise high walls, with gradual height changes.
-        let walk = (v - b.path(u)).abs() as f64;
-        let path_height = b.elevation as f64 + 5.0 + fu.abs() / 14.0 + 2.0 * (fu / 57.0).psin();
-        target += (path_height - target) * (1.0 - smooth((walk - 5.0) / 16.0));
-        let fade = smooth((1.0 - r) / 0.22) * (1.0 - smooth(s.riparian / 0.46));
+        let target = target(&b, u, v);
+        let fade = edge_fade(r) * (1.0 - smooth(s.riparian / 0.46));
         let mut floor = s.floor_y + (target - s.floor_y) * fade;
         let mut water = floor;
         let tarn = ((fu - 29.0) * 0.84).phypot((fv + 63.0) * 1.12);
@@ -288,5 +317,66 @@ impl Hollowmoon {
         } else {
             LIMESTONE
         })
+    }
+}
+
+/// The two arch spans, one in each half of the bowl: centre (u, v).
+const ARCHES: [(i32, i32); 2] = [(-73, 53), (106, -57)];
+
+const SANDSTONE: &str = "minecraft:smooth_sandstone";
+const CALCITE: &str = "minecraft:calcite";
+const AMETHYST: &str = "minecraft:amethyst_block";
+const SHORT_GRASS: &str = "minecraft:short_grass";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[SANDSTONE, CALCITE, AMETHYST, SHORT_GRASS];
+
+impl super::Features for Hollowmoon {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(b) = self.at(x, z, 0.86) else { return };
+        let (u, v) = (b.u(x, z), b.v(x, z));
+        // Java skips wet columns; `details` has no water flag, so treat ground
+        // well under the bowl's own shape where it is at full strength (the tarn,
+        // a river channel or its banks) as wet.
+        if edge_fade(radius(u, v)) > 0.99 && (floor as f64) < target(&b, u, v) - 2.5 {
+            return;
+        }
+        if (v - b.path(u)).abs() <= 7 || rim_trail(u, v) {
+            return;
+        }
+
+        // Two arches rise across the lower bowl: solid legs at the ends, a
+        // 5-block crown over open air between them.
+        let (arch_u, arch_v) = if u < 0 { ARCHES[0] } else { ARCHES[1] };
+        let (du, dv) = (u - arch_u, (v - arch_v).abs());
+        if du.abs() <= 18 && dv <= 4 {
+            let peak = b.elevation + 32 - du * du / 26 - dv / 2;
+            let lower = if du.abs() >= 14 { floor + 1 } else { peak - 4 };
+            if peak > floor && lower > floor {
+                let block = if (u + v).rem_euclid(4) == 0 { SANDSTONE } else { CALCITE };
+                out.push(Band { from: lower, to: peak, block });
+                return;
+            }
+        }
+
+        // Calcite boulders, one chance per 33-block cell, some with amethyst cores.
+        let (gu, gv) = (u.div_euclid(33), v.div_euclid(33));
+        let boulder = hash(b.salt, gu, 71933, gv, 39317);
+        let ox = u - gu * 33 - 9 - bound(boulder, 13) as i32;
+        let oz = v - gv * 33 - 9 - bound(boulder >> 17, 13) as i32;
+        let distance = (ox as f64).phypot(oz as f64 * 1.12);
+        if distance < 4.0 && bound(boulder, 3) != 0 {
+            let height = 1 + ((4.0 - distance) * 1.5).floor() as i32;
+            let block = if bound(boulder, 7) == 0 && distance < 2.0 { AMETHYST } else { CALCITE };
+            out.push(Band { from: floor + 1, to: floor + height, block });
+            return;
+        }
+
+        // Short grass over the grass patches.
+        let (fu, fv) = (u as f64, v as f64);
+        let patch = (fu / 28.0 + (fv / 16.0).psin()).psin() + 0.6 * (fv / 24.0).pcos();
+        if patch > 1.25 && bound(hash(boulder, u, 8123, v, 71033), 13) == 0 {
+            out.push(Band { from: floor + 1, to: floor + 1, block: SHORT_GRASS });
+        }
     }
 }

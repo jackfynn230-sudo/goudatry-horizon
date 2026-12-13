@@ -1,0 +1,7 @@
+{
+  "type": "goudatry:wild_decor",
+  "biomes": "#goudatry:has_structure/wild_decor",
+  "spawn_overrides": {},
+  "step": "surface_structures",
+  "terrain_adaptation": "none"
+}

@@ -7,13 +7,21 @@
 //! whose beds rise away from their confluences, stepped walls up to a plateau
 //! about 285 blocks above the river, and three flat-capped buttes on the
 //! benches. The rim fades into the land over the outer 18%.
+//!
+//! The canyon has no solids or voids: its gorge, benches and buttes are all
+//! column height. Its decoration (`details`, Java `details`) sits on dry ground
+//! inside the faded rim: a dead bush on one column in 149; a 2-3 block cactus
+//! in a quarter of the 32-block cells, on a level bench at least 110 blocks
+//! from the water course and alone in its column; and small scrub oaks in 47%
+//! of the 64-block cells, on benches and plateau at least 200 blocks from the
+//! water: a 2-block log under a leaf mound of radius 2.
 
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
-use super::{bound, cell, dry, key, smooth, wet};
+use super::{bound, cell, dry, key, smooth, wet, Band};
 
 pub const GRID: i32 = 12_288;
 /// `strata`: layered terracotta and sandstone walls under red sand;
@@ -206,4 +214,85 @@ fn valley(distance: f64, width: f64, bed: f64, plateau: f64, x: i32, z: i32, sal
     let step = (rise / 52.0).floor() * 52.0;
     let within = rise - step;
     bed + 9.0 + step + within * 0.10 + 46.8 * smooth((within - 50.0) / 2.0)
+}
+
+const DEAD_BUSH: &str = "minecraft:dead_bush";
+const CACTUS: &str = "minecraft:cactus";
+const OAK_LOG: &str = "minecraft:oak_log[axis=y]";
+const OAK_LEAVES: &str = "minecraft:oak_leaves[persistent=true]";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[DEAD_BUSH, CACTUS, OAK_LOG, OAK_LEAVES];
+
+/// The top solid block of ground at height `h` (`density::floor_top` - 1).
+fn top(h: f64) -> i32 {
+    h.ceil() as i32 - 1
+}
+
+/// Adds `from..=to` of `block` when the run is not empty.
+fn band(out: &mut Vec<Band>, from: i32, to: i32, block: &'static str) {
+    if to >= from {
+        out.push(Band { from, to, block });
+    }
+}
+
+impl super::Features for GrandCanyon {
+    /// Dead bushes, cacti on level benches and small plateau scrub on dry
+    /// ground inside the faded rim (Java `details`).
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(p) = self.profile(x, z) else { return };
+        if p.fade < 0.98 || p.wet {
+            return;
+        }
+        let salt = p.province.salt;
+        let start = out.len();
+        let h = mix(salt ^ (x as i64).wrapping_mul(73_856_093) as u64 ^ (z as i64).wrapping_mul(19_349_663) as u64);
+        if bound(h, 149) == 0 {
+            band(out, floor + 1, floor + 1, DEAD_BUSH);
+        }
+        // One cactus in a quarter of the 32-block cells, on a level bench away
+        // from the water course; it stands alone in its column.
+        let (gx, gz) = (cell(x, 32), cell(z, 32));
+        let c = mix(salt ^ mix((gx as i64).wrapping_mul(3911) as u64) ^ mix((gz as i64).wrapping_mul(7129) as u64));
+        if bound(c, 100) < 25
+            && x == gx * 32 + 8 + bound(c >> 12, 16) as i32
+            && z == gz * 32 + 8 + bound(c >> 31, 16) as i32
+            && p.distance > 110.0
+        {
+            let level = |o: Option<Profile>| o.is_some_and(|o| (o.height - p.height).abs() < 1.0);
+            if level(self.profile(x + 2, z)) && level(self.profile(x, z + 2)) {
+                out.truncate(start);
+                band(out, floor + 1, floor + 2 + bound(c >> 44, 2) as i32, CACTUS);
+                return;
+            }
+        }
+        // Small, discontinuous plateau scrub; never in the river corridor.
+        for a in cell(x - 3, 64)..=cell(x + 3, 64) {
+            for b in cell(z - 3, 64)..=cell(z + 3, 64) {
+                let q = mix(salt ^ mix((a as i64).wrapping_mul(1297) as u64) ^ mix((b as i64).wrapping_mul(7879) as u64));
+                if bound(q, 100) > 46 {
+                    continue;
+                }
+                let tx = a * 64 + 12 + bound(q >> 9, 40) as i32;
+                let tz = b * 64 + 12 + bound(q >> 25, 40) as i32;
+                let (dx, dz) = (x - tx, z - tz);
+                if dx * dx + dz * dz > 8 {
+                    continue;
+                }
+                let Some(root) = self.profile(tx, tz) else { continue };
+                if root.fade < 0.98 || root.wet || root.distance < 200.0 {
+                    continue;
+                }
+                let y = top(root.height);
+                if (floor - y).abs() > 1 {
+                    continue;
+                }
+                if dx == 0 && dz == 0 {
+                    band(out, y + 1, y + 2, OAK_LOG);
+                } else {
+                    band(out, (floor + 1).max(y + 1), y + 2, OAK_LEAVES);
+                }
+            }
+        }
+    }
 }

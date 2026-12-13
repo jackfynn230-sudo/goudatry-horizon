@@ -13,8 +13,15 @@
 //! ground is grassy soil, moderate low slopes are scree and the rest bare
 //! banded rock.
 //!
-//! Scattered grass and small oaks (Java `details`) are decoration and come in a
-//! later pass.
+//! The towers need no solids or voids: in the Java they are pure column height
+//! (lobed walls, blunt caps and a shoulder, no overhangs), and so are the ribs.
+//! Decoration (`details`, Java `details`) is on gentle dry ground (slope under
+//! 0.8) inside 86% of the radius: short grass on 12% of columns, and small oaks
+//! in 35% of the 64-block cells on near-flat ground (slope up to 0.45) inside
+//! 84% of the radius: a 4-7 block log under a four-block leaf crown of radius
+//! about 3.6. Without the river-carved sample here, a column counts as dry
+//! when its top block is within one of the province's own ground, which leaves
+//! out river beds and the blended riparian banks.
 
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
@@ -23,7 +30,7 @@ use super::super::noise::mix;
 use super::super::Sample;
 use super::basins::{self, PrimevalBasins};
 use super::canyon;
-use super::{bound, cell, dry, key, smooth};
+use super::{bound, cell, dry, key, smooth, Band};
 
 pub const GRID: i32 = 12_288;
 /// `rock`: banded calcite, andesite, tuff and stone; `soil`: grass over dirt;
@@ -253,5 +260,67 @@ impl StoneSpires {
         } else {
             0
         })
+    }
+}
+
+const SHORT_GRASS: &str = "minecraft:short_grass";
+const OAK_LOG: &str = "minecraft:oak_log[axis=y]";
+const OAK_LEAVES: &str = "minecraft:oak_leaves[persistent=true]";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[SHORT_GRASS, OAK_LOG, OAK_LEAVES];
+
+/// The top solid block of ground at height `h` (`density::floor_top` - 1).
+fn top(h: f64) -> i32 {
+    h.ceil() as i32 - 1
+}
+
+/// Adds `from..=to` of `block` when the run is not empty.
+fn band(out: &mut Vec<Band>, from: i32, to: i32, block: &'static str) {
+    if to >= from {
+        out.push(Band { from, to, block });
+    }
+}
+
+impl super::Features for StoneSpires {
+    /// Short grass and small oaks on gentle valley ground (Java `details`).
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(p) = self.profile(x, z) else { return };
+        // The Java ran only on dry columns; river beds and riparian banks keep
+        // their own floor, away from the province's ground.
+        if p.q > 0.86 || p.slope >= 0.8 || (floor - top(p.height)).abs() > 1 {
+            return;
+        }
+        let h = mix(self.seed ^ (x as i64).wrapping_mul(73_856_093) as u64 ^ (z as i64).wrapping_mul(19_349_663) as u64);
+        if bound(h, 100) < 12 {
+            band(out, floor + 1, floor + 1, SHORT_GRASS);
+        }
+        let salt = p.province.salt;
+        for gx in cell(x - 4, 64)..=cell(x + 4, 64) {
+            for gz in cell(z - 4, 64)..=cell(z + 4, 64) {
+                let a = mix(salt ^ mix((gx as i64).wrapping_mul(1297) as u64) ^ mix((gz as i64).wrapping_mul(7879) as u64));
+                if bound(a, 100) > 34 {
+                    continue;
+                }
+                let tx = gx * 64 + 12 + bound(a >> 10, 40) as i32;
+                let tz = gz * 64 + 12 + bound(a >> 28, 40) as i32;
+                let (dx, dz) = (x - tx, z - tz);
+                if dx * dx + dz * dz > 13 {
+                    continue;
+                }
+                let Some(root) = self.profile(tx, tz) else { continue };
+                if root.q > 0.84 || root.slope > 0.45 || (root.height - floor as f64).abs() > 2.0 {
+                    continue;
+                }
+                let y = top(root.height);
+                let height = 4 + bound(a >> 44, 4) as i32;
+                if dx == 0 && dz == 0 {
+                    band(out, floor + 1, y + height, OAK_LOG);
+                } else {
+                    let far = i32::from(dx.abs() + dz.abs() > 3);
+                    band(out, (floor + 1).max(y + height - 2), y + height + 1 - far, OAK_LEAVES);
+                }
+            }
+        }
     }
 }

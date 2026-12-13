@@ -14,6 +14,7 @@
 pub mod biomes;
 pub mod caves;
 pub mod climate;
+pub mod decor;
 pub mod density;
 pub mod drainage;
 mod fmath;
@@ -23,6 +24,7 @@ pub mod landforms;
 mod memo;
 pub mod noise;
 pub mod ores;
+pub mod shapes;
 pub mod surface;
 pub mod water;
 

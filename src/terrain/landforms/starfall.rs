@@ -21,22 +21,31 @@
 //! 64% of a crater) are impact glass; the outer province is patched with
 //! silver star moss.
 //!
-//! The suspended halo, amethyst star, ejecta and plants (Java `details`) are
-//! decoration and come later; the craters' low gravity and floating star
-//! fragments (`EpicStarfallGravity`, `StarfallClient`) are runtime features,
-//! not terrain.
+//! **Decoration** (`details`, inside 90% of the radius; no `solids` or
+//! `voids`). 100 blocks over the province base, above the main crater, hangs
+//! a broken halo: a vertical ring of impact glass (obsidian stand-in) 42-48
+//! blocks in radius and 9 blocks thick, set across the province axis, with two
+//! permanent gaps in it. A four-pointed amethyst star, 26 blocks wide, 34 tall
+//! and 5 thick, floats at its centre. Faceted amethyst ejecta (one 64-block
+//! cell in five) jut up to 9 blocks from the ground in 4-block cones sunk 5
+//! blocks in, and one silver-star-moss column in 29 holds a closed eyeblossom.
+//! The craters' low gravity and floating star fragments
+//! (`EpicStarfallGravity`, `StarfallClient`) are runtime features, not
+//! terrain.
 
 use std::f64::consts::PI;
 
+use super::super::density::floor_top;
 use super::super::fmath::Portable;
 use super::super::geography::Geography;
 use super::super::memo::Memo;
 use super::super::noise::mix;
 use super::super::Sample;
+use super::fungal::{column_hash, plain, run, wmul};
 use super::karst::KarstCenotes;
 use super::spires::{self, StoneSpires};
 use super::thermal::RegionLayout;
-use super::{basins, bound, canyon, cell, dry, key, smooth};
+use super::{basins, bound, canyon, cell, dry, key, smooth, Band};
 
 pub const GRID: i32 = 12_288;
 /// `regolith`: starfall regolith; `glass`: impact glass on the crater floors;
@@ -226,12 +235,31 @@ impl StarfallBasins {
         if radial >= 0.94 {
             return None;
         }
+        Some(self.cover(&r, x, z))
+    }
+
+    /// The surface material of an owned column of province `r`.
+    fn cover(&self, r: &Basin, x: i32, z: i32) -> u8 {
         if r.craters.iter().any(|c| ((x - c.x) as f64).phypot((z - c.z) as f64) < c.radius as f64 * 0.64) {
-            return Some(GLASS);
+            return GLASS;
         }
         let seed = self.seed as i64;
         let patch = ((x as i64 + seed % 997) as f64 / 29.0).psin() * ((z as i64 - seed % 991) as f64 / 37.0).pcos();
-        Some(if radial > 0.38 && patch > 0.15 { MOSS } else { REGOLITH })
+        if r.radial(x, z) > 0.38 && patch > 0.15 { MOSS } else { REGOLITH }
+    }
+
+    /// The halo and star block at height `y` of a column (u along, w across
+    /// the province axis), with `cy` the halo's centre height.
+    fn halo(u: f64, w: f64, y: i32, cy: i32) -> Option<&'static str> {
+        let v = (y - cy) as f64;
+        // The star sits inside the ring and wins where they meet.
+        if w.abs() <= 2.0 && u.abs() / 13.0 + v.abs() / 17.0 <= 1.0 {
+            return Some(AMETHYST);
+        }
+        let d = (u * u + v * v).sqrt();
+        let a = v.patan2(u);
+        let gap = (a - 0.65).abs() < 0.24 || (a + 2.35).abs() < 0.18;
+        (!gap && (42.0..=48.0).contains(&d)).then_some(HALO_GLASS)
     }
 }
 
@@ -267,4 +295,68 @@ fn boulder(salt: u64, x: i32, z: i32) -> f64 {
     let v = (dz - dx * 0.28) / (5 + ((hash >> 25) & 3)) as f64;
     let radius = u.abs().max(v.abs()) + 0.18 * u.abs().min(v.abs());
     (6 + ((hash >> 31) & 7)) as f64 * smooth(1.0 - radius)
+}
+
+/// Starfall glass's stand-in.
+const HALO_GLASS: &str = "minecraft:obsidian";
+const AMETHYST: &str = "minecraft:amethyst_block";
+const EYEBLOSSOM: &str = "minecraft:closed_eyeblossom";
+
+/// Every block `details` may name (see `super::Band`).
+pub const DECOR_BLOCKS: &[&str] = &[HALO_GLASS, AMETHYST, EYEBLOSSOM];
+
+impl super::Features for StarfallBasins {
+    fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {
+        let Some(r) = self.region(x, z) else { return };
+        if r.radial(x, z) >= 0.90 {
+            return;
+        }
+        let (dx, dz) = ((x - r.x) as f64, (z - r.z) as f64);
+        let (co, si) = (r.angle.pcos(), r.angle.psin());
+        let (u, w) = (dx * co + dz * si, -dx * si + dz * co);
+        if w.abs() <= 4.0 && u.abs() <= 49.0 {
+            // A vertical broken halo: its gaps are geometry, never particles.
+            let cy = r.base_y + 100;
+            let mut start = (floor + 1).max(cy - 49);
+            let mut current: Option<&'static str> = None;
+            for y in start..=cy + 50 {
+                let block = if y <= cy + 49 { Self::halo(u, w, y, cy) } else { None };
+                if block != current {
+                    if let Some(b) = current {
+                        run(out, start, y, b);
+                    }
+                    (start, current) = (y, block);
+                }
+            }
+        }
+        let grain = column_hash(self.seed, x, z);
+        if bound(grain, 29) == 0 && self.cover(&r, x, z) == MOSS && !self.host.column(x as f64, z as f64).ocean {
+            run(out, floor + 1, floor + 2, EYEBLOSSOM);
+        }
+        // Sparse, faceted amethyst ejecta anchored to the ground.
+        for gx in (x - 5).div_euclid(64)..=(x + 5).div_euclid(64) {
+            for gz in (z - 5).div_euclid(64)..=(z + 5).div_euclid(64) {
+                let h = mix(self.seed ^ 0x5354_4152_4348_4950 ^ mix(wmul(gx, 7193)) ^ mix(wmul(gz, 9931)));
+                if bound(h, 5) != 0 {
+                    continue;
+                }
+                let tx = gx * 64 + 12 + bound(h, 40) as i32;
+                let tz = gz * 64 + 12 + bound(h >> 24, 40) as i32;
+                let (ex, ez) = ((x - tx) as f64, (z - tz) as f64);
+                let d = (ex * ex + ez * ez).sqrt();
+                if d > 4.0 || !self.owns(tx, tz) {
+                    continue;
+                }
+                let s = plain(&self.host, tx, tz);
+                if s.ocean() {
+                    continue;
+                }
+                let root = floor_top(&self.reshape(s, tx, tz)) - 1;
+                let high = root + 2 + ((4.0 - d) * 2.0) as i32;
+                if high > floor {
+                    run(out, floor.max(root - 5), high, AMETHYST);
+                }
+            }
+        }
+    }
 }
