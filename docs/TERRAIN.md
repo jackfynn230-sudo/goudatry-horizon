@@ -54,7 +54,7 @@ Starfall's own blocks don't exist yet: tuff stands in for regolith, obsidian for
 - Climate gates use our `Climate` fields with the Java thresholds.
 - Each region builds its own copy of the regions it keeps clear of, so their site lookups run more than once. That costs time only on the first lookup of each site.
 
-Checked with `cargo check` only (no warnings in terrain code); the generated data was checked: every rule reference resolves, every block exists, and every region biome has its file. BUILD_PENDING
+Checked with `cargo check` only (no warnings in terrain code); the generated data was checked: every rule reference resolves, every block exists, and every region biome has its file. Built into GTmod on Dec 12 as `native-11cd443-dceb010fa39d` (from main `0ba6232`). Not released to Jace. **Not play-tested yet.**
 
 ## Status: ground materials pass (Dec 12), built into GTmod, awaiting play-test
 
