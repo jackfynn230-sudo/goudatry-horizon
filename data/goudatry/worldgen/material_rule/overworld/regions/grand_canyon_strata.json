@@ -49,7 +49,7 @@
         "add_surface_depth": false,
         "secondary_depth_range": 0
       },
-      "then_run": "goudatry:overworld/regions/grand_canyon_rock"
+      "then_run": "goudatry:overworld/regions/grand_canyon_bands"
     }
   ]
 }

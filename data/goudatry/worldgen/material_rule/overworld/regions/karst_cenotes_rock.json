@@ -10,7 +10,7 @@
         "add_surface_depth": false,
         "secondary_depth_range": 0
       },
-      "then_run": "goudatry:overworld/regions/karst_cenotes_rock"
+      "then_run": "goudatry:overworld/regions/karst_cenotes_bands"
     }
   ]
 }

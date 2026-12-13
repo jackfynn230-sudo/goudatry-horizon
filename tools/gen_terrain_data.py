@@ -1113,7 +1113,7 @@ def region_ground(spec, r):
     near += [when(depth(d), block(b)) for d, b in r["layers"]]
     rules = [when({"type": "minecraft:above_preliminary_surface"}, seq(*near))] if near else []
     if r["below"] == "rock":
-        rules.append(when(depth(r["to_depth"]), "goudatry:overworld/regions/" + spec["_name"] + "_rock"))
+        rules.append(when(depth(r["to_depth"]), "goudatry:overworld/regions/" + spec["_name"] + "_bands"))
     elif r["below"]:
         rules.append(when(depth(r["to_depth"]), block(r["below"])))
     return seq(*rules)
@@ -1125,7 +1125,7 @@ def surface_rules():
         dump(f"data/goudatry/worldgen/noise/{name}.json", params)
 
     rule = "data/goudatry/worldgen/material_rule/overworld"
-    files = {}
+    files = OnceDict()
 
     def put(path, tree):
         files[path] = tree
@@ -1159,7 +1159,9 @@ def surface_rules():
     for name, spec in REGIONS.items():
         spec["_name"] = name
         if "rock" in spec:
-            files[f"regions/{name}_rock"] = rock_rule(spec["rock"])
+            # Not `_rock`: several regions have a material named "rock", whose rule
+            # would overwrite this one and then run itself (a cyclic material rule).
+            files[f"regions/{name}_bands"] = rock_rule(spec["rock"])
         for mat, r in spec["materials"].items():
             regions.append(when(g(f"{name}_{mat}"), put(f"regions/{name}_{mat}", region_ground(spec, r))))
     files["regions"] = seq(*regions)
@@ -1172,9 +1174,56 @@ def surface_rules():
         when({"type": "minecraft:above_preliminary_surface"}, "goudatry:overworld/ground"),
         "goudatry:overworld/underground",
     )
+    check_rule_cycles(files)
     for path, tree in files.items():
         dump(f"{rule}/{path}.json" if path else f"{rule}.json", tree)
     return len(files)
+
+
+class OnceDict(dict):
+    """A dict that refuses to overwrite a key: two rules with one file name is a bug."""
+
+    def __setitem__(self, key, value):
+        if key in self:
+            raise SystemExit(f"Two material rules both want the file overworld/{key}")
+        super().__setitem__(key, value)
+
+
+def check_rule_cycles(files):
+    """Stops if a rule of the `goudatry:overworld` tree runs itself, directly or through others.
+    The game refuses such a tree ("cyclic material rule") when a world loads."""
+    prefix = "goudatry:overworld"
+
+    def refs(node, out):
+        if isinstance(node, str):
+            if node == prefix or node.startswith(prefix + "/"):
+                out.add(node[len(prefix) + 1:] if node != prefix else "")
+        elif isinstance(node, dict):
+            for v in node.values():
+                refs(v, out)
+        elif isinstance(node, list):
+            for v in node:
+                refs(v, out)
+
+    graph = {}
+    for path, tree in files.items():
+        graph[path] = set()
+        refs(tree, graph[path])
+    state = {}
+
+    def visit(path, trail):
+        state[path] = "open"
+        for nxt in sorted(graph.get(path, ())):
+            if state.get(nxt) == "open":
+                loop = trail[trail.index(nxt):] + [nxt]
+                raise SystemExit("Cyclic material rule: " + " -> ".join(f"{prefix}/{p}" for p in loop))
+            if nxt not in state and nxt in graph:
+                visit(nxt, trail + [nxt])
+        state[path] = "done"
+
+    for path in sorted(graph):
+        if path not in state:
+            visit(path, [path])
 
 
 def print_strips(load):
