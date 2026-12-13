@@ -4,7 +4,7 @@ A rewrite of GoudaTry's Wild Overworld terrain. It's a clean slate: no old world
 
 The Nether belongs to Juiceter, so only the Overworld (and later the End Gate) is ours. Effects must be 3-D meshes, and everything must be server-authoritative.
 
-## Status: underground pass (Dec 12), awaiting play-test
+## Status: underground pass (Dec 12), built into GTmod, awaiting play-test
 
 The world is 2,560 blocks tall (Y -1024 to 1536), but vanilla's ores, caves and cave biomes are made for Y -64 to 320. This pass fills the deep world, following the Java Wild Overworld's designs:
 
@@ -29,7 +29,7 @@ The world is 2,560 blocks tall (Y -1024 to 1536), but vanilla's ores, caves and 
 
 Earlier passes: the far-terrain pass (Dec 12) moved the land onto Horizon's density functions so far terrain and structures read it, with portable StrictMath maths and the `goudatry:wild_water` structure for rivers, lakes and deep sea; built into GTmod as `native-11cd443-ce48bf8dd7ec`. Its notes are below.
 
-Checked with `cargo check` only (no warnings in terrain code) against SDK `11cd443`. Not launched or play-tested. Not released to Jace.
+Checked with `cargo check` only (no warnings in terrain code) against SDK `11cd443`. Built into GTmod on Dec 12 as `native-11cd443-3d6b07e38c80` (from main `8dcf94b`, installed with `tools/install_gtmod.py`). Not released to Jace. **Not launched or play-tested yet.**
 
 ### The far-terrain pass
 
