@@ -8,6 +8,14 @@ This script does the proper install:
    assets/, data/, icon.png) into dist/goudatry-<version>.hmod. The .hmod is a plain zip.
 2. Copies it to <instance>/horizon-native-mods/goudatry.hmod.
 3. Turns it on with `mod.goudatry:true` in <instance>/horizon-mods.txt.
+4. Packs the Wild Overworld's worldgen as a data pack, dist/goudatry-worldgen.zip, and puts it
+   in the instance folder (to add on Create World) and in every world of the instance that uses
+   the Wild Overworld or already has it, enabled in that world's datapacks.json.
+
+Why a data pack: Horizon reads noise settings (and with them our surface rules, noises, the
+dimension type and the preset) only from a world's own data packs, never from a mod's data/
+folder, which still brings the biomes, tags and structures. See "World data pack" in
+docs/TERRAIN.md.
 
 Then build with: horizon-launcher native-build --instance gtmod
 (no folder: it builds the mods installed in the instance). Close the launcher window first,
@@ -19,6 +27,8 @@ session's unsaved edits can't slip into it.
 Usage: python tools/install_gtmod.py [--instance gtmod] [--ref HEAD] [--package-only]
 """
 import argparse
+import gzip
+import json
 import os
 import re
 import shutil
@@ -30,6 +40,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INSTANCES = os.path.join(os.environ["APPDATA"], "horizon", "instances")
 TOP_FILES = {"horizon-mod.toml", "Cargo.toml", "Cargo.lock", "icon.png"}
 TOP_DIRS = ("src/", "assets/", "data/")
+# The worldgen Horizon reads only from a world's data packs.
+PACK = "goudatry-worldgen.zip"
+PACK_DIRS = (
+    "data/goudatry/worldgen/noise_settings/", "data/goudatry/worldgen/noise/",
+    "data/goudatry/worldgen/material_rule/", "data/goudatry/worldgen/world_preset/",
+    "data/goudatry/dimension_type/", "data/minecraft/tags/worldgen/world_preset/",
+)
+# 26.3's data pack format.
+PACK_FORMAT = 121
 
 
 def git(*args: str) -> bytes:
@@ -81,6 +100,71 @@ def install(hmod: str, instance: str, ref: str = "HEAD") -> None:
     print(f"turned on in {listing}")
 
 
+def worldgen_pack(ref: str = "HEAD") -> str:
+    """Packs the worldgen data of commit `ref` into dist/goudatry-worldgen.zip and returns its path."""
+    version = manifest_value("version", ref)
+    commit = git("rev-parse", "--short", ref).decode().strip()
+    files = git("ls-tree", "-r", "--name-only", ref).decode("utf-8").split("\n")
+    files = [f for f in files if f.startswith(PACK_DIRS)]
+    if not any(f.startswith("data/goudatry/worldgen/noise_settings/") for f in files):
+        sys.exit("no noise settings to pack")
+    meta = {"pack": {"description": f"GoudaTry Wild Overworld terrain (goudatry {version}, {commit})",
+                     "min_format": PACK_FORMAT, "max_format": PACK_FORMAT}}
+    out = os.path.join(ROOT, "dist", PACK)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with zipfile.ZipFile(out + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("pack.mcmeta", json.dumps(meta, indent=2) + "\n")
+        for f in sorted(files):
+            z.writestr(f, git("show", f"{ref}:{f}"))
+    os.replace(out + ".tmp", out)
+    print(f"packed {len(files)} worldgen files of {commit} -> {out}")
+    return out
+
+
+def wild_world(world: str) -> bool:
+    """Whether a save uses the Wild Overworld (its saved world settings name our noise settings)."""
+    path = os.path.join(world, "data", "minecraft", "world_gen_settings.dat")
+    try:
+        data = open(path, "rb").read()
+        try:
+            data = gzip.decompress(data)
+        except OSError:
+            pass
+    except OSError:
+        return False
+    return b"goudatry:wild_overworld" in data
+
+
+def install_pack(pack: str, instance: str) -> None:
+    folder = os.path.join(INSTANCES, instance)
+    spare = os.path.join(folder, PACK)
+    shutil.copyfile(pack, spare + ".tmp")
+    os.replace(spare + ".tmp", spare)
+    print(f"worldgen pack to add on Create World -> {spare}")
+    saves = os.path.join(folder, "saves")
+    for name in sorted(os.listdir(saves)) if os.path.isdir(saves) else []:
+        world = os.path.join(saves, name)
+        packs = os.path.join(world, "datapacks")
+        if not (wild_world(world) or os.path.exists(os.path.join(packs, PACK))):
+            continue
+        os.makedirs(packs, exist_ok=True)
+        dest = os.path.join(packs, PACK)
+        shutil.copyfile(pack, dest + ".tmp")
+        os.replace(dest + ".tmp", dest)
+        listing = os.path.join(world, "datapacks.json")
+        try:
+            state = json.load(open(listing, encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {"disabled": [], "enabled": ["vanilla"]}
+        pack_id = f"file/{PACK}"
+        state["enabled"] = [p for p in state.get("enabled", []) if p != pack_id] + [pack_id]
+        state["disabled"] = [p for p in state.get("disabled", []) if p != pack_id]
+        with open(listing + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(state, f, separators=(",", ":"))
+        os.replace(listing + ".tmp", listing)
+        print(f"worldgen pack installed and enabled in world \"{name}\"")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--instance", default="gtmod")
@@ -90,6 +174,7 @@ def main() -> None:
     hmod = package(args.ref)
     if not args.package_only:
         install(hmod, args.instance, args.ref)
+        install_pack(worldgen_pack(args.ref), args.instance)
         print("next: close the launcher window, then run: horizon-launcher native-build --instance " + args.instance)
 
 

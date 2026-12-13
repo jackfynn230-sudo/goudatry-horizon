@@ -4,15 +4,21 @@ A rewrite of GoudaTry's Wild Overworld terrain. It's a clean slate: no old world
 
 The Nether belongs to Juiceter, so only the Overworld (and later the End Gate) is ours. Effects must be 3-D meshes, and everything must be server-authoritative.
 
-## Blocker found Dec 12: a new Wild Overworld world does not start
+## World data pack (Dec 12): how a Wild Overworld world starts
 
-Creating a Wild Overworld world on build `native-11cd443-3e7fa6419b3d` crashes at world load: `invalid generator resources: missing noise settings goudatry:wild_overworld`. This is not the ground pass: no build since the far-terrain pass (main `f857c3b`, Dec 12 16:15) can start one, and none was launched before today's crash. What Horizon does, read from its logs, its prepared bundle and its `horizon_mod_host.dll`:
+Horizon reads noise settings only from a **world's own data packs**, never from a mod's `data/` folder (found Dec 12 from its logs, its prepared bundle and `horizon_mod_host.dll`). The mod's data still brings the biomes, tags and structures, but `goudatry:wild_overworld` (and with it our surface rules and noises) never loaded, so no Wild Overworld world could start after the far-terrain pass (`f857c3b`): world load crashed with `missing noise settings goudatry:wild_overworld`. The Dec 11 world loaded only because it used the old mod chunk generator `goudatry:wild`, which needs no noise settings. The SDK does allow our density function types in a data pack's noise settings.
 
-- **Noise settings come only from a world's own data packs** (`<world>/datapacks`, logged as "data pack worldgen"), never from a mod's `data/` folder. Horizon's prepared bundle for our mod (`.horizon-cache/mod-content/*/worldgen/`) takes our biomes, tags and structures, but its `settings.json`, `rules.json`, `noises.json` and `world_presets.json` stay vanilla. So `goudatry:wild_overworld`, its surface rules and noises never load, though the SDK allows our density function types in a data pack's noise settings.
-- **Our tall dimension type is refused**: every log today, the Dec 11 chunk-generator world included, says "the dimension type of minecraft:overworld is not one the game accepts; the level keeps the vanilla build height". So the world has run at Y -64 to 320, not -1024 to 1536.
-- The Dec 11 world loaded because its Overworld used the mod chunk generator `goudatry:wild` (preset of `77e3614`), which needs no noise settings; that generator was removed in `f857c3b`, so that world could not load either (`is not a noise generator`).
+So the worldgen ships as a data pack, `goudatry-worldgen.zip`: the noise settings, our noises, the surface rules, the dimension type, the preset and its `normal` tag (26.3 data format 121). `tools/install_gtmod.py` builds it from the same commit as the mod (`dist/goudatry-worldgen.zip`, its description naming the commit) and:
 
-Next step, Jack's call: try the worldgen as a world data pack (noise settings, noises, surface rules, dimension type, added on Create World), or go back to a mod chunk generator, and find out what build height Horizon accepts for the Overworld.
+- puts a copy in the instance folder (`%APPDATA%/horizon/instances/gtmod/goudatry-worldgen.zip`) to add on Create World;
+- installs it into every world of the instance whose saved world settings name `goudatry:wild_overworld` (or that already has it), enabled as `file/goudatry-worldgen.zip` in the world's `datapacks.json`, and replaces it there on every install so worlds keep pack and mod in step.
+
+A world keeps its pack, so it's one step per new world. A server needs the zip in its world's `datapacks` folder. `tools/release.py` doesn't ship the pack yet; it must before a terrain release to Jace.
+
+**Still unknown, for the play-test:**
+
+- whether Horizon takes our dimension type from the pack. Every log so far said "the dimension type of minecraft:overworld is not one the game accepts; the level keeps the vanilla build height" (Y -64 to 320), possibly only because it was never in a data pack. The SDK allows a build height up to Y 2031, so Y -1024 to 1536 should fit.
+- whether Horizon offers a way to add a file pack on Create World. If not: create the world, let the first load fail, and the next install adds the pack.
 
 ## Status: ground materials pass (Dec 12), built into GTmod, awaiting play-test
 
@@ -85,8 +91,8 @@ Earlier still, the far-terrain pass (Dec 12) moved the land onto Horizon's densi
 
 ### Play-test
 
-1. In the Horizon launcher, play **GTmod**. Wait until a build has finished: `install_gtmod.py` puts the new data in place before `native-build` compiles the matching code, and a launch in between runs new data on old code. On Dec 12 that crashed at world load with "minecraft:overworld is not a noise generator".
-2. Create a new world, and under World Type pick **Wild Overworld**. If the game reports a data pack error, copy its message; that's question 1 below.
+1. In the Horizon launcher, play **GTmod**. (A world made at 18:10 on Dec 12, "New World", already has the pack: open it and skip to step 3.) Wait until a build has finished: `install_gtmod.py` puts the new data in place before `native-build` compiles the matching code, and a launch in between runs new data on old code. On Dec 12 that crashed at world load with "minecraft:overworld is not a noise generator".
+2. Create a new world. Under Data Packs, add `goudatry-worldgen.zip` from the instance folder and turn it on; then under World Type pick **Wild Overworld**. If there's no way to add it, create the world anyway: its first load fails, and the next install puts the pack in. If the game reports a data pack error, copy its message; that's question 1 below.
 3. Fly around in Creative and look for:
    - wide oceans with shelves and deep basins; dive one deep basin and check there's no lava at the bottom;
    - plains rising to foothills, with some huge ranges and snow on the high peaks;
@@ -131,7 +137,8 @@ All core code is plain Rust with no SDK types besides StrictMath. It's determini
 
 ## Things the play-test must answer
 
-1. Does everything in `data/` load? The new files whose format couldn't be checked against a vanilla example are the mod structure (`structure/wild_water.json`) and the noise settings' use of a mod density function. A data pack error at world creation names the file.
+0. Does the world start with the data pack, and how deep does it go (F3 at the bottom: Y -1024, or vanilla's -64)?
+1. Does everything in `data/` and the pack load? The new files whose format couldn't be checked against a vanilla example are the mod structure (`structure/wild_water.json`) and the noise settings' use of a mod density function. A data pack error at world creation names the file.
 2. Does far terrain now show our land: the right mountains, coasts and oceans in the distance?
 3. Do rivers and lakes have water, and deep basins water rather than lava?
 4. Do villages and other structures sit on the ground, not buried or floating?
