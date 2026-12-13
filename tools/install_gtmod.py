@@ -55,6 +55,9 @@ PACK_DIRS = (
     "data/goudatry/worldgen/noise_settings/", "data/goudatry/worldgen/noise/",
     "data/goudatry/worldgen/material_rule/", "data/goudatry/dimension_type/",
     "data/goudatry/worldgen/density_function/",
+    # Raised copies of vanilla's carvers and placed features (geodes, dungeons), which our biomes
+    # name; also packed in case a world reads them only from its data packs.
+    "data/goudatry/worldgen/carver/", "data/goudatry/worldgen/placed_feature/",
 )
 # 26.3's data pack format.
 PACK_FORMAT = 121

@@ -40,7 +40,23 @@ Built from main `a4a9fe0` as `native-11cd443-39a42bae28fb`. It needs a new world
   - the regions' banded rock;
   - the reef crests, lagoons and sea tunnels of the tropical atolls;
   - the deep basins' target, now Y 154;
-  - vanilla's carvers, which our biomes now take as raised copies.
+  - vanilla's carvers, which our biomes now take as raised copies;
+  - every vanilla placed feature our biomes name that sits between absolute heights. `tools/gen_terrain_data.py` finds them itself (no hand list) and gives our biomes `goudatry:` copies with every `absolute` anchor raised by 604; `above_bottom` and `below_top` anchors stay at the world's floor and top, as for the carvers. That's 25 features:
+    - amethyst geodes, up to Y 634 (old 30);
+    - monster rooms (dungeons), the upper ones from Y 604 (old 0) to the top, the deep ones up to Y 603;
+    - all cave decoration: the lush-cave, dripstone and deep-dark features, glow lichen, clay and the magma on sea floors, now up to Y 860 (old 256);
+    - jungle vines, now Y 668 to 704 (old 64 to 100);
+    - blue ice in frozen seas, Y 634 to 665;
+    - infested stone, up to Y 667;
+    - water springs, up to Y 796;
+    - underground lava lakes, from Y 604 up;
+    - fossils, from Y 604 up and up to Y 596.
+
+    Lava springs (`spring_lava`, `spring_lava_frozen`) have no absolute anchor (floor to 8 under the top), so they needed nothing;
+  - vanilla's trial chambers: our copy `goudatry:trial_chambers` starts at Y 564 to 584 (old -40 to -20), with its own set salt and vanilla's pieces, spacing and spawns. Its biomes are `goudatry:has_structure/trial_chambers`, built from vanilla's tag; vanilla's chambers no longer list our biomes. Seas still don't get them, and now neither does the Colossal Arctic (a deep-sea province that had slipped in);
+  - the ocean monument, rebuilt on the real sea floor (see "Ocean monuments" below).
+- **Our raised structures on explorer maps.** Cartographers' monument and trial chamber maps (`#minecraft:on_ocean_monument_maps`, `#minecraft:on_buried_trial_chambers_maps`) also list ours. The "Minecraft: Trial(s) Edition" advancement names `minecraft:trial_chambers` itself, so entering our chambers doesn't grant it.
+- **The data pack** (`tools/install_gtmod.py` `PACK_DIRS`) also carries the raised carvers and placed features, in case a world reads them only from its packs.
 - **The soft sea floor.** No sea floor, and no void, opens below Y -48, 6 blocks above the lava line.
   - The geography squeezes any floor deeper than Y -40 into the 8 blocks below it (`geography::soft_floor`, an exponential knee).
   - `Landforms` cuts every void run at Y -48 and keeps the reshaped floor there or higher.
@@ -53,6 +69,24 @@ Built from main `a4a9fe0` as `native-11cd443-39a42bae28fb`. It needs a new world
 **Existing Wild Overworld worlds won't match.** Their saved chunks and their dimension height are the old ones, so Jack needs a new world, with the new data pack.
 
 Checked with `cargo check` and the generator only; not play-tested. The question for the play-test is whether far terrain over the deep ocean now shows water down to the sea floor with no lava, and whether the clouds sit around Y 1,000.
+
+**What's left at absolute heights** (audited Dec 13 from the 26.3 jar). The generator raises every vanilla placed feature with an absolute anchor, so none is left in our biomes. Some ranges are still narrower than our world now:
+- **Cave decoration stops at Y 860.** Our lush and dripstone caves reach from Y 124 up to 20 blocks under the ground, which under mountains is up to about Y 1,500. Above Y 860 those caves are still bare. This could follow our cave bands instead.
+- **Jungle vines** only reach Y 704, so only jungles near the sea get vanilla's vines (Java's jungles were mostly above its range too). Our flora's own jungle trees are unaffected.
+- **Structures:** mineshafts and strongholds are placed relative to sea level (anywhere from 10 below it down to the world's floor), so they follow the raise; mineshaft pieces skip water, so under the deep sea they sit in the rock as vanilla's do. Ruined portals "in a mountain" pick Y 70 up to the ground, so they're now buried deep. That height is in vanilla's code (`RuinedPortalStructure`), not the structure JSON, so it can't be raised by a data copy; it would need our own structure type. Buried treasure, shipwrecks, ocean ruins, villages, outposts, camps, trail ruins, temples, igloos, huts and mansions all follow the ground (heightmaps).
+
+## Ocean monuments (Dec 13)
+
+Vanilla's monument is built in code with its base at Y 39 (the top just under vanilla's sea at 63), with no template or jigsaw pieces a data pack could move. After the raise, Y 39 is inside our sea floors, so vanilla's is turned off in the Wild Overworld and **`goudatry:ocean_monument`** (type `goudatry:wild_monument`, `src/terrain/monument.rs`) builds one on the real floor.
+
+- **Turning vanilla's off.** Vanilla's monument finds its biomes through `#minecraft:is_deep_ocean`. The generator keeps our deep seas out of that tag (`INLINED_TAGS`) and lists them in `is_ocean` directly instead, so everything else that names oceans still finds them.
+- **Where.** The same set as vanilla's (spacing 32, separation 5, triangular, our own salt), in our four deep-sea copies (`goudatry:has_structure/ocean_monument`, from vanilla's tag). A candidate chunk gets a monument centred on it when its whole 58x58 footprint is open sea (sampled every 8 blocks), the floor varies by at most 12 blocks, and at least 6 blocks of water stay over the roof. Our seas are bigger than vanilla's, so there are more monuments per world, at vanilla's spacing.
+- **On the floor, never buried.** The base sits on the highest sampled floor. Anything inside the building's volume is replaced by prismarine or water, the brick pillars reach down to the floor (up to 96 blocks), and five rings of water around it cut back any floor rising beside it, as vanilla's do.
+- **What.** Vanilla's layout and size, written from vanilla's `OceanMonumentPieces`: 58x58 and 23 tall; two front wings with an elder guardian's chamber each (the two designs); the arched entrance channel and front wall; the stepped side, back and roof tiers; the penthouse with the third elder guardian; inside, a 5x4x2 grid of rooms plus 3x2 on top, with doors pruned at random so every room still reaches the entry, merged into double rooms, wet-sponge rooms, and the 2x2x2 core with eight gold blocks. Every hollow is water. It's a faithful reconstruction, not a byte-exact copy; the rooms' furnishings are simplified.
+- **Mobs.** Vanilla's spawn overrides stay: guardians spawn in its whole box. The three elder guardians are placed as persistent entities with the chunk that holds them, finished by the game like structure mobs.
+- **Order.** It places in the `strongholds` step, after `wild_decor` (`surface_structures`), so no kelp or reef from the sea floor's decoration cuts into it.
+
+All worldgen, pure in seed and position, so it works on servers. Checked with `cargo check` and the generator only; not play-tested. For the play-test: `/locate structure goudatry:ocean_monument`, then check that it sits on the floor, is full of water inside, and has its elder guardians and gold.
 
 ## World spawn on land (Dec 13)
 

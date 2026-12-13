@@ -1,5 +1,4 @@
 {
-  "replace": false,
   "values": [
     "goudatry:beach",
     "goudatry:stony_shore",
@@ -270,7 +269,6 @@
     "goudatry:cloud_canopy_highlands_scree",
     "goudatry:cloud_canopy_highlands_banks",
     "goudatry:cloud_canopy_highlands_riverside",
-    "goudatry:colossal_arctic",
     "goudatry:volcanic_caldera",
     "goudatry:volcanic_caldera_blackstone",
     "goudatry:volcanic_caldera_magma",

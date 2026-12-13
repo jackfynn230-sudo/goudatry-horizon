@@ -2,9 +2,14 @@
   "replace": false,
   "values": [
     "goudatry:ocean",
+    "goudatry:deep_ocean",
     "goudatry:frozen_ocean",
     "goudatry:warm_ocean",
+    "goudatry:deep_frozen_ocean",
     "goudatry:cold_ocean",
-    "goudatry:lukewarm_ocean"
+    "goudatry:lukewarm_ocean",
+    "goudatry:deep_cold_ocean",
+    "goudatry:deep_lukewarm_ocean",
+    "goudatry:colossal_arctic"
   ]
 }

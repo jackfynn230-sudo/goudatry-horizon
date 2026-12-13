@@ -111,39 +111,39 @@
   "features": [
     [],
     [
-      "minecraft:lake_lava_underground",
+      "goudatry:lake_lava_underground",
       "minecraft:lake_lava_surface"
     ],
     [
-      "minecraft:amethyst_geode"
+      "goudatry:amethyst_geode"
     ],
     [
-      "minecraft:monster_room",
-      "minecraft:monster_room_deep"
+      "goudatry:monster_room",
+      "goudatry:monster_room_deep"
     ],
     [],
     [],
     [
-      "minecraft:underwater_magma",
-      "minecraft:ore_clay",
+      "goudatry:underwater_magma",
+      "goudatry:ore_clay",
       "minecraft:disk_sand",
       "minecraft:disk_clay",
       "minecraft:disk_gravel"
     ],
     [],
     [
-      "minecraft:spring_water",
+      "goudatry:spring_water",
       "minecraft:spring_lava"
     ],
     [
-      "minecraft:glow_lichen",
-      "minecraft:lush_caves_ceiling_vegetation",
-      "minecraft:cave_vines",
-      "minecraft:lush_caves_clay",
-      "minecraft:lush_caves_vegetation",
-      "minecraft:rooted_azalea_tree",
-      "minecraft:spore_blossom",
-      "minecraft:classic_vines_cave_feature"
+      "goudatry:glow_lichen",
+      "goudatry:lush_caves_ceiling_vegetation",
+      "goudatry:cave_vines",
+      "goudatry:lush_caves_clay",
+      "goudatry:lush_caves_vegetation",
+      "goudatry:rooted_azalea_tree",
+      "goudatry:spore_blossom",
+      "goudatry:classic_vines_cave_feature"
     ],
     [
       "minecraft:freeze_top_layer"

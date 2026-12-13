@@ -114,34 +114,34 @@
   "features": [
     [],
     [
-      "minecraft:lake_lava_underground",
+      "goudatry:lake_lava_underground",
       "minecraft:lake_lava_surface"
     ],
     [
-      "minecraft:amethyst_geode"
+      "goudatry:amethyst_geode"
     ],
     [
-      "minecraft:monster_room",
-      "minecraft:monster_room_deep"
+      "goudatry:monster_room",
+      "goudatry:monster_room_deep"
     ],
     [],
     [],
     [
-      "minecraft:underwater_magma",
+      "goudatry:underwater_magma",
       "minecraft:disk_sand",
       "minecraft:disk_clay",
       "minecraft:disk_gravel"
     ],
     [
-      "minecraft:ore_infested"
+      "goudatry:ore_infested"
     ],
     [
-      "minecraft:spring_water",
+      "goudatry:spring_water",
       "minecraft:spring_lava",
       "minecraft:spring_lava_frozen"
     ],
     [
-      "minecraft:glow_lichen"
+      "goudatry:glow_lichen"
     ],
     [
       "minecraft:freeze_top_layer"
