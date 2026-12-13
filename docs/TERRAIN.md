@@ -25,7 +25,7 @@ GoudaTry's own ground, as surface rules, so far terrain shows it too. Vanilla's 
   Vanilla's bedrock, ore-vein and deepslate rules stay. Every height is for our sea level (96); vanilla's rules were tuned for 63.
 - **The surface rules reach deeper.** 26.3 runs them only from `chunk_surface_level` minus about 3 blocks up, and that was our exact ground height, which cut every soil to 2-5 blocks. `chunk_surface_level` (read only by the surface system) is now the ground minus 20, so soils reach their full depth; the noise caves start below that.
 
-Checked with `cargo check` only (no warnings in terrain code) against SDK `11cd443`; the generated data was checked for missing biome files and unresolved rule references. Not built into GTmod yet. Not released to Jace. **Not launched or play-tested yet.**
+Checked with `cargo check` only (no warnings in terrain code) against SDK `11cd443`; the generated data was checked for missing biome files and unresolved rule references. Built into GTmod on Dec 12 as `native-11cd443-3e7fa6419b3d` (from main `eaf844e`, installed with `tools/install_gtmod.py`). Not released to Jace. **Not launched or play-tested yet.**
 
 ### The underground pass (Dec 12)
 
@@ -75,7 +75,7 @@ Earlier still, the far-terrain pass (Dec 12) moved the land onto Horizon's densi
 
 ### Play-test
 
-1. In the Horizon launcher, play **GTmod**.
+1. In the Horizon launcher, play **GTmod**. Wait until a build has finished: `install_gtmod.py` puts the new data in place before `native-build` compiles the matching code, and a launch in between runs new data on old code. On Dec 12 that crashed at world load with "minecraft:overworld is not a noise generator".
 2. Create a new world, and under World Type pick **Wild Overworld**. If the game reports a data pack error, copy its message; that's question 1 below.
 3. Fly around in Creative and look for:
    - wide oceans with shelves and deep basins; dive one deep basin and check there's no lava at the bottom;
