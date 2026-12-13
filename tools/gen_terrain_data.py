@@ -98,8 +98,11 @@ GROUNDS = {"cliffs": "Cliffs", "scree": "Scree", "banks": "Banks", "riverside": 
 STEEP_STRUCTURES = {"has_structure/mineshaft", "has_structure/mineshaft_mesa",
                     "has_structure/stronghold", "has_structure/trial_chambers"}
 
-# Vanilla's valuable ores; the stone blobs (granite, tuff, gravel, dirt, clay...) stay.
+# Vanilla's ores and its stone blobs (granite, diorite, andesite, tuff, dirt, gravel): ores.rs
+# places both by depth below the ground. Clay disks and lush-cave clay stay.
 ORES = {
+    "ore_dirt", "ore_gravel", "ore_granite_upper", "ore_granite_lower", "ore_diorite_upper",
+    "ore_diorite_lower", "ore_andesite_upper", "ore_andesite_lower", "ore_tuff",
     "ore_coal_upper", "ore_coal_lower", "ore_iron_upper", "ore_iron_middle", "ore_iron_small",
     "ore_gold", "ore_gold_lower", "ore_gold_extra", "ore_redstone", "ore_redstone_lower",
     "ore_diamond", "ore_diamond_medium", "ore_diamond_large", "ore_diamond_buried",
@@ -197,6 +200,9 @@ BASE_STRIPS = {
     "pale_moss_patch", "forest_rock",
     # Ground cover: grass, flowers, special plants, shrubs, crops, cactus and cane, lilies.
     "grass", "flower", "special", "shrub", "ground_crop", "column_plant", "waterlily",
+    # Sea life and ice (pass 4): kelp, seagrass, pickles, icebergs, ice spikes and patches.
+    # Vanilla's warm_ocean_vegetation (coral) stays: Java ran it beside its own coral.
+    "kelp", "seagrass", "sea_pickle", "iceberg", "ice_spike", "ice_patch",
 }
 
 # Families one biome copy leaves out beyond BASE_STRIPS, with its ground variants.

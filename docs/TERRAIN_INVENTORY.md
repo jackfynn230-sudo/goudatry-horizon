@@ -106,9 +106,9 @@ Java: all of these run in `applyBiomeDecoration` after vanilla features, with th
 | `EpicColumnPlantField/Native` | Cactus and sugar cane with real shoreline support | **ported (pass 3)** | 79 | `patch_cactus_*`, `patch_sugar_cane*` |
 | `EpicWaterlilyField/Native` | Lily pads on real water | **ported (pass 3)** | 131 | `patch_waterlily` |
 | `EpicHabitatScenes/Native` | Small scenes in the Shattered, Karst, Cenote and Fungal regions: young pines and broadleaves, boulders, fallen logs, rooted stumps | **ported (pass 3)** | 461 | Regions (ported) |
-| `EpicWetMargins`, `EpicWetMarginScenes`, `EpicTerrainEcology(Native)` | Connected habitat patches and complete natural scenes at water edges (gravel bars, driftwood), with protected landmark approaches; a completion pass that also runs ocean-floor and arctic accents | **not ported** | 492 | Drainage banks (ported) |
-| `EpicNativeSceneryDecorator` + `EpicFeaturePlacement` + `EpicSharedLavaPool` | Aggregate trees and sparse ruined towers (made for the LOD, but written as real blocks); seeded surface lava pools (radius 3 to 7, on a 256-block grid) | **not ported**. The ruins and lava pools are worth keeping; the rest is LOD baggage | 402 | Vanilla `lake_lava_surface` is still in every Rust biome |
-| `EpicStoneBlobsNative` | Granite, diorite, andesite, dirt and gravel blobs through the whole stone column; tuff and calcite in deepslate | **not ported**. Vanilla blobs remain at -64..320 | 95 | Extend `ores.rs`. Strip `ore_dirt`, `ore_granite_*` and the rest |
+| `EpicWetMargins`, `EpicWetMarginScenes`, `EpicTerrainEcology(Native)` | Connected habitat patches and complete natural scenes at water edges (gravel bars, driftwood), with protected landmark approaches; a completion pass that also runs ocean-floor and arctic accents | **ported (pass 4)** | 492 | Drainage banks (ported) |
+| `EpicNativeSceneryDecorator` + `EpicFeaturePlacement` + `EpicSharedLavaPool` | Aggregate trees and sparse ruined towers (made for the LOD, but written as real blocks); seeded surface lava pools (radius 3 to 7, on a 256-block grid) | **ported (pass 4)** | 402 | Vanilla `lake_lava_surface` is still in every Rust biome |
+| `EpicStoneBlobsNative` | Granite, diorite, andesite, dirt and gravel blobs through the whole stone column; tuff and calcite in deepslate | **ported (pass 4)** | 95 | Extend `ores.rs`. Strip `ore_dirt`, `ore_granite_*` and the rest |
 | `EpicSnowFinish`, `EpicSurfaceIceField`, `EpicSnowTreeRootRepair` | Snow on owned canopies, ice on water, root-gap repair | **covered**. Vanilla `freeze_top_layer` (top-layer step) runs after `wild_decor` (surface-structures step) | 315 | Keep `freeze_top_layer` |
 | `EpicSedimentDiskField`, `EpicPodzolCoverageField`, `EpicForestryScenery`, `EpicOwnedFeatureFootprint` | Predictions of vanilla features for the LOD | **drop** | - | - |
 | `EpicCherryPetalReservations`, `EpicOpenLandFlowerReservations`, `EpicPaleGroundReservations`, `EpicShoreWetlandReservations` | Guards on vanilla features | **drop**. The pure plan owns its own placement | - | - |
@@ -117,23 +117,23 @@ Java: all of these run in `applyBiomeDecoration` after vanilla features, with th
 
 | Java class(es) | What it is | Status | Rust hook | Size | Depends on |
 |---|---|---|---|---|---|
-| `EpicKelpField/Native` | Kelp columns with real age states | **not ported** | decor (waterlogged runs) | 109 | Strip `kelp_*` |
-| `EpicSeagrassField/Native` | Seagrass in oceans and rivers | **not ported** (only Moonwake and Mirrorglass decor) | decor | 139 | Strip `seagrass_*` |
-| `EpicSeaPickleField/Native` | Warm-ocean pickle colonies | **not ported** | decor | 90 | Strip `sea_pickle` |
-| `EpicCoralField` + `EpicTropicalCoralNative` | Coral mounds, tables, branches and towers | **not ported**. Vanilla `warm_ocean_vegetation` is still in place | decor | 98 | Tropical ocean (section 1) |
-| `EpicOceanFloorAccents` | Habitat mosaics by depth and temperature: kelp columns, reef knolls, open seabed | **not ported** | decor | 86 | Kelp |
-| `EpicOceanCrystalField/Native` | Amethyst clusters and seams in flooded fractures | **not ported** | decor | 104 | Ocean caverns |
-| `EpicDeepOceanField` | Rare black-smoker chimney forests, monolith groups, abyssal nodules | **not ported** | solid + decor | 154 | Deep ocean terrain |
-| `EpicAbyssalStarfield` | Luminous mineral rosettes in quiet deep basins | **not ported** | decor | 98 | Deep ocean |
-| `EpicOceanLanternField` | Mineral stalks with branching luminous pods | **not ported** | solid + decor | 84 | - |
-| `EpicTwilightSpongeField` | Hollow wet-sponge tubes and fans | **not ported** | solid + decor | 92 | - |
-| `EpicPolarRockField` | Cold rock gardens under iceberg families | **not ported** | solid | 38 | Arctic |
+| `EpicKelpField/Native` | Kelp columns with real age states | **ported (pass 4)** | decor (waterlogged runs) | 109 | Strip `kelp_*` |
+| `EpicSeagrassField/Native` | Seagrass in oceans and rivers | **ported (pass 4)** | decor | 139 | Strip `seagrass_*` |
+| `EpicSeaPickleField/Native` | Warm-ocean pickle colonies | **ported (pass 4)** | decor | 90 | Strip `sea_pickle` |
+| `EpicCoralField` + `EpicTropicalCoralNative` | Coral mounds, tables, branches and towers | **ported (pass 4)** | decor | 98 | Tropical ocean (section 1) |
+| `EpicOceanFloorAccents` | Habitat mosaics by depth and temperature: kelp columns, reef knolls, open seabed | **ported (pass 4)** | decor | 86 | Kelp |
+| `EpicOceanCrystalField/Native` | Amethyst clusters and seams in flooded fractures | **ported (pass 4)** | decor | 104 | Ocean caverns |
+| `EpicDeepOceanField` | Rare black-smoker chimney forests, monolith groups, abyssal nodules | **ported (pass 4)** | solid + decor | 154 | Deep ocean terrain |
+| `EpicAbyssalStarfield` | Luminous mineral rosettes in quiet deep basins | **ported (pass 4)** | decor | 98 | Deep ocean |
+| `EpicOceanLanternField` | Mineral stalks with branching luminous pods | **ported (pass 4)** | solid + decor | 84 | - |
+| `EpicTwilightSpongeField` | Hollow wet-sponge tubes and fans | **ported (pass 4)** | solid + decor | 92 | - |
+| `EpicPolarRockField` | Cold rock gardens under iceberg families | **ported (pass 4)** | solid | 38 | Arctic |
 | `EpicOceanRockField` canyon bridges | Multilevel bridges over submarine canyons | **not ported** (the reef arches are ported) | solid | about 40 | Submarine canyons |
-| `oceanresources/OceanResource*` (outside `terrain/`) | Ocean resource deposits, abyssal nodule block; their native runs in the decoration chain | **not ported** | decor + a custom block | about 400 | Deep ocean |
-| `EpicIcebergField/Native` + `EpicIcebergShape` | Complete vanilla-shaped icebergs on 48-block cells | **not ported**. Vanilla `iceberg_*` features are still in the frozen-ocean copies | struct, or solid+decor | 430 | Strip `iceberg_packed` and `iceberg_blue` |
-| `EpicArcticGiantField/Native` + `EpicArcticShelfField` | Giant iceberg columns (radius up to 125, on a 264-block grid); fractured shelf, coast pack and floes | **not ported** | solid. A 3-D ice biome dresses the ice, or decor lays the ice blocks | 385 | Arctic regions |
-| `EpicArcticGlacialField/Native`, `EpicArcticIceCaves`, `EpicPolarIceVaults`, `EpicArcticAccents` | Crevasses, seracs, ice arches, caves and flooded rooms in iceberg hulls, snow drifts and pressure rubble | **not ported** | void + decor | 380 | Giant icebergs |
-| `EpicIceSpikeField/Native`, `EpicIcePatchField/Native` | Ice spikes and packed-ice disks | **not ported** | decor | 169 | Ice-spikes biome; strip `ice_spike`, `ice_patch` |
+| `oceanresources/OceanResource*` (outside `terrain/`) | Ocean resource deposits, abyssal nodule block; their native runs in the decoration chain | **ported (pass 4)** | decor + a custom block | about 400 | Deep ocean |
+| `EpicIcebergField/Native` + `EpicIcebergShape` | Complete vanilla-shaped icebergs on 48-block cells | **ported (pass 4)** | struct, or solid+decor | 430 | Strip `iceberg_packed` and `iceberg_blue` |
+| `EpicArcticGiantField/Native` + `EpicArcticShelfField` | Giant iceberg columns (radius up to 125, on a 264-block grid); fractured shelf, coast pack and floes | **ported (pass 4)** | solid. A 3-D ice biome dresses the ice, or decor lays the ice blocks | 385 | Arctic regions |
+| `EpicArcticGlacialField/Native` (never ran in Java: floating continents were off; not ported), `EpicArcticIceCaves`, `EpicPolarIceVaults`, `EpicArcticAccents` | Crevasses, seracs, ice arches, caves and flooded rooms in iceberg hulls, snow drifts and pressure rubble | **not ported** | void + decor | 380 | Giant icebergs |
+| `EpicIceSpikeField/Native`, `EpicIcePatchField/Native` | Ice spikes and packed-ice disks | **ported (pass 4)** | decor | 169 | Ice-spikes biome; strip `ice_spike`, `ice_patch` |
 
 ## 6. Caves
 

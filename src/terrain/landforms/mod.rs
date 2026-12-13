@@ -160,6 +160,8 @@ pub fn decor_blocks() -> Vec<&'static str> {
         super::volcanic::DECOR_BLOCKS,
         super::ocean::DECOR_BLOCKS[0],
         super::ocean::DECOR_BLOCKS[1],
+        super::ocean::abyss::DECOR_BLOCKS,
+        super::ocean::arctic::DECOR_BLOCKS,
     ]
     .concat();
     all.sort_unstable();
@@ -306,10 +308,12 @@ pub struct Landforms {
     mystical: mystical::MysticalPools,
     lava: super::volcanic::Lava,
     ocean: super::ocean::Ocean,
+    abyss: super::ocean::abyss::Abyss,
+    arctic: super::ocean::arctic::Arctic,
 }
 
 impl Landforms {
-    fn features(&self) -> [&dyn Features; 21] {
+    fn features(&self) -> [&dyn Features; 23] {
         [
             &self.canyon,
             &self.basins,
@@ -332,6 +336,8 @@ impl Landforms {
             &self.mystical,
             &self.lava,
             &self.ocean,
+            &self.abyss,
+            &self.arctic,
         ]
     }
 
@@ -379,6 +385,10 @@ impl Landforms {
             mystical: mystical::MysticalPools::new(seed, host),
             lava: super::volcanic::Lava::new(seed, host),
             ocean: super::ocean::Ocean::new(seed, host),
+            // After the geology, so its bands overwrite the sea-floor beds.
+            abyss: super::ocean::abyss::Abyss::new(seed, host)
+                .with_icebergs(Box::new(super::ocean::arctic::PolarIcebergs::new(seed, host))),
+            arctic: super::ocean::arctic::Arctic::new(seed, host),
         }
     }
 

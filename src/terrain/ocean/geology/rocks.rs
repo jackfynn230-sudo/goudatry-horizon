@@ -114,6 +114,9 @@ pub fn bridges(p: &Province, host: &Geography, climate: &Climate) -> [Option<Bri
     out
 }
 
+/// The cluster on a shard's tip.
+pub const CLUSTER: &str = "minecraft:amethyst_cluster[facing=up,waterlogged=true]";
+
 /// One pointed amethyst shard rising from a cave floor.
 #[derive(Clone, Copy, Debug)]
 pub struct Shard {
@@ -183,6 +186,12 @@ impl Shard {
         }
         if let Some(block) = prior {
             out.push(Band { from: begin, to: self.floor + self.height + 1, block });
+        }
+        // Java `EpicOceanCrystalNative`: a cluster on the leaning tip.
+        let lift = self.height as f64;
+        if x == self.x + (self.tilt_x * lift).round() as i32 && z == self.z + (self.tilt_z * lift).round() as i32 {
+            let y = self.floor + self.height + 1;
+            out.push(Band { from: y, to: y, block: CLUSTER });
         }
     }
 }

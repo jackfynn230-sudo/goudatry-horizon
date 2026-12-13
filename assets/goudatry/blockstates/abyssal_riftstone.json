@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "goudatry:block/ocean_resources/riftstone",
+        "y": 0
+      },
+      {
+        "model": "goudatry:block/ocean_resources/riftstone",
+        "y": 90
+      },
+      {
+        "model": "goudatry:block/ocean_resources/riftstone",
+        "y": 180
+      },
+      {
+        "model": "goudatry:block/ocean_resources/riftstone",
+        "y": 270
+      }
+    ]
+  }
+}

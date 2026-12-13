@@ -18,6 +18,8 @@
 use super::geography::Geography;
 use super::landforms::{Band, Features};
 
+pub mod abyss;
+pub mod arctic;
 pub mod geology;
 pub mod tropical;
 

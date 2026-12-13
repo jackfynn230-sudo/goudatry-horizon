@@ -23,6 +23,45 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
 
+### Pass 4: water life, ice and scenes (Dec 12)
+
+- **Sea life** (`flora/`):
+  - `kelp.rs`: kelp, with giant kelp forests 30 to 60 tall in temperate seas.
+  - `seagrass.rs`: seagrass and tall seagrass.
+  - `sea_pickle.rs`: warm-sea pickle colonies.
+  - `coral.rs`: coral mounds, tables, branches and towers on the atoll reefs and warm shelves, with fans; dead coral deep down.
+  - `floor_accents.rs`: kelp columns, seagrass tufts, rubble and reef knolls.
+  - Vanilla's warm-ocean coral stays beside ours, as in Java.
+- **The deep sea** (`ocean/abyss/`, a `Features` after the geology):
+  - black-smoker chimney forests with magma seals and sea-lantern windows;
+  - monolith groups;
+  - abyssal starfields;
+  - lantern stalks;
+  - twilight sponge tubes;
+  - polar rock gardens under the giant icebergs;
+  - Java's ocean resources: abyssal mineral nodules, buried, seam and vent ore pockets with clue patches, riftstone lodes.
+  - Two new blocks (`blocks/ocean.rs`):
+    - `abyssal_mineral_nodules`, with no item;
+    - `abyssal_riftstone`, which drops itself for now. Java dropped raw riftstone.
+  - The geology's crystal shards now carry an amethyst cluster on their tips.
+- **The arctic** (`ocean/arctic/`, a `Features` of exact ice bands):
+  - **Colossal Arctic giant icebergs:** families of a giant, medium bergs and shards on a 264-block grid. The hulls have arches, galleries, a skyline crevasse, and flooded keel passages and vaults lined with blue ice.
+  - The fractured shelf, coast pack and floes, and snow drifts and pressure ridges on the crowns.
+  - Vanilla-shaped icebergs in frozen seas, using a bit-exact `java.util.Random`.
+  - Ice spikes and packed-ice patches (`flora/ice_spikes.rs`).
+  - Java's glacial seracs and crevasses only served the floating continents, which Java had switched off, so they stay out.
+- **Scenes** (`flora/`):
+  - `lava_pool.rs`: surface lava pools with basalt rims on plains and meadows.
+  - `ruins.rs`: rare ruined stone-brick towers.
+  - `wet_margins.rs`: bank and region plants at water edges.
+- **Stone blobs** (`ores.rs`): granite, diorite, andesite, dirt and gravel through the whole stone column, and tuff, gravel and calcite in deepslate. They are measured from the ground, like the ores, and vanilla's blob features leave every copy.
+
+Not done:
+- Expedition wrecks with survey-book loot.
+- Chimney smoke, which needs a mesh effect.
+- Locate targets.
+- A giant iceberg hull reaching into a chunk whose centre is land gets no ice there; this is rare.
+
 ### Pass 3: vegetation (Dec 12), built into GTmod
 
 Built from main `031974a` as `native-11cd443-9548fd94230a` (410 s).

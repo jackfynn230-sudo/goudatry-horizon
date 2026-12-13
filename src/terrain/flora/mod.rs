@@ -112,6 +112,16 @@ pub mod giants;
 pub mod redwood;
 pub mod redwood_ground;
 pub mod cloud_canopy;
+pub mod sea;
+pub mod kelp;
+pub mod seagrass;
+pub mod sea_pickle;
+pub mod coral;
+pub mod floor_accents;
+pub mod lava_pool;
+pub mod ruins;
+pub mod wet_margins;
+pub mod ice_spikes;
 
 use std::any::Any;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -268,6 +278,11 @@ pub const FAMILIES: &[Entry] = &[
     island_fungus::ENTRY,
     small_mushroom::ENTRY,
     habitat_scenes::ENTRY,
+    // Scenes and ice.
+    lava_pool::ENTRY,
+    ruins::ENTRY,
+    ice_spikes::ENTRY,
+    wet_margins::ENTRY,
     // Ground cover last: it only fills air.
     grass::ENTRY,
     flowers::ENTRY,
@@ -275,6 +290,12 @@ pub const FAMILIES: &[Entry] = &[
     crops::ENTRY,
     column_plants::ENTRY,
     lilies::ENTRY,
+    // Sea life, in Java's order: coral could take a seagrass cell.
+    coral::ENTRY,
+    floor_accents::ENTRY,
+    seagrass::ENTRY,
+    kelp::ENTRY,
+    sea_pickle::ENTRY,
 ];
 
 /// The families of one world.

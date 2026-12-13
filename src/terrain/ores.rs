@@ -26,6 +26,23 @@
 //! and other blocks keep theirs; below Y 0, or in deepslate or tuff, it is the
 //! deepslate ore.
 //!
+//! **Stone blobs** (Java `EpicStoneBlobsNative`, ecology 32) then mottle the
+//! stone: one blob per 52 blocks of depth per chunk, from the chunk's ground (at
+//! its centre) down to the bottom of the world, each at a seeded depth in its
+//! 52-block slot and a seeded column of the chunk. A blob is an ellipsoid 1.8-4.0
+//! blocks across each horizontal radius and 1.4-3.0 tall with a ragged edge. At
+//! or above Y 0 it is granite, diorite or andesite (24 in 100 each), dirt (14) or
+//! gravel (14); below Y 0, in the deepslate, tuff (70), gravel (20) or calcite
+//! (10). Blobs only replace plain stone and deepslate, after the ores, so ores,
+//! caves, surface materials and structures keep theirs, and they cross chunk
+//! lines cleanly (each chunk writes its share of its own and its eight
+//! neighbours' blobs). Java placed them at fixed heights from Y -1018 up to the
+//! chunk's top and skipped half of those in Y 0-128 where vanilla's own blobs
+//! were; here depth is measured from the ground, as the ores' is, and vanilla's
+//! blob features (`ore_dirt`, `ore_gravel`, `ore_granite_*`, `ore_diorite_*`,
+//! `ore_andesite_*`, `ore_tuff`) are meant to leave the biome copies, so every
+//! slot is filled.
+//!
 //! The structure's set tries every chunk, and it may only start in GoudaTry's
 //! biomes (`#goudatry:wild`), so other world types never get it. It runs in the
 //! `underground_ores` step.
@@ -237,6 +254,117 @@ fn near_chunk(world: &World, x0: i32, z0: i32) -> Vec<Vein> {
     out
 }
 
+/// Stone blobs: one try per this many blocks of depth per chunk.
+const BLOB_SPACING: i32 = 52;
+/// The deepest a blob's centre goes.
+const BLOB_FLOOR: i32 = MIN_Y + 6;
+/// The largest a blob reaches from its centre column (horizontal radius 4.0, +1).
+const BLOB_REACH: i32 = 5;
+/// The largest a blob's ragged edge reaches, in unit radii squared (Java `.82 + .36`).
+const BLOB_EDGE: f64 = 1.18;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rock {
+    Granite,
+    Diorite,
+    Andesite,
+    Dirt,
+    Gravel,
+    Tuff,
+    Calcite,
+}
+
+impl Rock {
+    /// Java `type(y, roll)`: the stone column's mix at or above Y 0, the
+    /// deepslate's below.
+    fn of(y: i32, roll: u32) -> Self {
+        if y >= 0 {
+            match roll {
+                0..24 => Rock::Granite,
+                24..48 => Rock::Diorite,
+                48..72 => Rock::Andesite,
+                72..86 => Rock::Dirt,
+                _ => Rock::Gravel,
+            }
+        } else {
+            match roll {
+                0..70 => Rock::Tuff,
+                70..90 => Rock::Gravel,
+                _ => Rock::Calcite,
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Blob {
+    x: i32,
+    y: i32,
+    z: i32,
+    rx: f64,
+    ry: f64,
+    rz: f64,
+    hash: u64,
+    rock: Rock,
+}
+
+impl Blob {
+    /// Whether (x, y, z) is inside the ragged ellipsoid.
+    #[inline]
+    fn contains(&self, x: i32, y: i32, z: i32, horizontal: f64) -> bool {
+        let dy = (y - self.y) as f64 / self.ry;
+        let q = horizontal + dy * dy;
+        if q > BLOB_EDGE {
+            return false;
+        }
+        let grain = mix(
+            self.hash
+                ^ (x as i64 as u64).wrapping_mul(31)
+                ^ (y as i64 as u64).wrapping_mul(1013)
+                ^ (z as i64 as u64).wrapping_mul(7919),
+        );
+        q <= 0.82 + 0.36 * ((grain >> 54) as f64 / 1023.0)
+    }
+}
+
+/// The blobs seeded in chunk (cx, cz): Java's per-chunk stream, one per
+/// 52-block slot of depth below the chunk's ground at its centre.
+fn plan_blobs(world: &World, cx: i32, cz: i32) -> Vec<Blob> {
+    let top = floor_top(&world.sample((cx * 16 + 8) as f64, (cz * 16 + 8) as f64));
+    let mut h = mix(world.seed
+        ^ (cx as i64 as u64).wrapping_mul(0x4F1B_BCDC_BFA5_3E0B)
+        ^ (cz as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ 0x42_4C4F_4253); // "BLOBS"
+    let mut out = Vec::new();
+    for slot in 0.. {
+        h = mix(h.wrapping_add(0x632B_E59B_D9B4_E019));
+        let y = top - slot * BLOB_SPACING - (h % BLOB_SPACING as u64) as i32;
+        if y < BLOB_FLOOR {
+            break;
+        }
+        let unit = |shift: u32| ((h >> shift) & 255) as f64 / 255.0;
+        out.push(Blob {
+            x: cx * 16 + ((h >> 8) & 15) as i32,
+            y,
+            z: cz * 16 + ((h >> 12) & 15) as i32,
+            rx: 1.8 + unit(16) * 2.2,
+            rz: 1.8 + unit(24) * 2.2,
+            ry: 1.4 + unit(32) * 1.6,
+            hash: h,
+            rock: Rock::of(y, (((h >> 40) & 1023) % 100) as u32),
+        });
+    }
+    out
+}
+
+/// Planned blob chunks, shared by every worker.
+fn blobs(world: &World, cx: i32, cz: i32) -> Arc<Vec<Blob>> {
+    static CHUNKS: OnceLock<Memo<(u64, i32, i32), Arc<Vec<Blob>>>> = OnceLock::new();
+    CHUNKS
+        .get_or_init(|| Memo::new(4096))
+        .get_or_compute((world.seed, cx, cz), || Arc::new(plan_blobs(world, cx, cz)))
+}
+
 /// The blocks the piece reads and writes, requested at registration.
 #[derive(Clone, Copy)]
 pub struct Keys {
@@ -250,6 +378,8 @@ pub struct Keys {
     andesite: BlockKey,
     calcite: BlockKey,
     sandstone: BlockKey,
+    dirt: BlockKey,
+    gravel: BlockKey,
 }
 
 const ORE_NAMES: [&str; 8] = ["coal", "iron", "copper", "gold", "redstone", "lapis", "diamond", "emerald"];
@@ -270,6 +400,8 @@ impl Keys {
             andesite: k("minecraft:andesite"),
             calcite: k("minecraft:calcite"),
             sandstone: k("minecraft:sandstone"),
+            dirt: k("minecraft:dirt"),
+            gravel: k("minecraft:gravel"),
         }
     }
 }
@@ -286,6 +418,8 @@ struct States {
     andesite: BlockState,
     calcite: BlockState,
     sandstone: BlockState,
+    dirt: BlockState,
+    gravel: BlockState,
 }
 
 impl States {
@@ -310,6 +444,8 @@ impl States {
             andesite: of(k.andesite)?,
             calcite: of(k.calcite)?,
             sandstone: of(k.sandstone)?,
+            dirt: of(k.dirt)?,
+            gravel: of(k.gravel)?,
         })
     }
 
@@ -323,6 +459,18 @@ impl States {
             || b == self.andesite
             || b == self.calcite
             || b == self.sandstone
+    }
+
+    fn rock(&self, r: Rock) -> BlockState {
+        match r {
+            Rock::Granite => self.granite,
+            Rock::Diorite => self.diorite,
+            Rock::Andesite => self.andesite,
+            Rock::Dirt => self.dirt,
+            Rock::Gravel => self.gravel,
+            Rock::Tuff => self.tuff,
+            Rock::Calcite => self.calcite,
+        }
     }
 }
 
@@ -410,6 +558,38 @@ impl StructurePiece for OrePiece {
                             };
                         }
                         cx.set_block([x, y, z], next);
+                    }
+                }
+            }
+        }
+        // Stone blobs after the ores: only plain stone and deepslate.
+        let (cx0, cz0) = (x_lo.div_euclid(16), z_lo.div_euclid(16));
+        for ncx in cx0 - 1..=cx0 + 1 {
+            for ncz in cz0 - 1..=cz0 + 1 {
+                for blob in blobs(&world, ncx, ncz).iter() {
+                    let reach_y = blob.ry.ceil() as i32 + 1;
+                    let (lo, hi) = (y_lo.max(blob.y - reach_y), y_hi.min(blob.y + reach_y));
+                    if lo > hi {
+                        continue;
+                    }
+                    for x in x_lo.max(blob.x - BLOB_REACH)..=x_hi.min(blob.x + BLOB_REACH) {
+                        let dx = (x - blob.x) as f64 / blob.rx;
+                        for z in z_lo.max(blob.z - BLOB_REACH)..=z_hi.min(blob.z + BLOB_REACH) {
+                            let dz = (z - blob.z) as f64 / blob.rz;
+                            let horizontal = dx * dx + dz * dz;
+                            if horizontal > BLOB_EDGE {
+                                continue;
+                            }
+                            for y in lo..=hi {
+                                if !blob.contains(x, y, z, horizontal) {
+                                    continue;
+                                }
+                                let Some(old) = cx.block([x, y, z]) else { continue };
+                                if old == st.stone || old == st.deepslate {
+                                    cx.set_block([x, y, z], st.rock(blob.rock));
+                                }
+                            }
+                        }
                     }
                 }
             }

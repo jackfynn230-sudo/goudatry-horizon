@@ -377,5 +377,7 @@
   "biome.goudatry.volcanic_caldera": "Volcanic Caldera",
   "biome.goudatry.volcanic_caldera_blackstone": "Volcanic Caldera Blackstone",
   "biome.goudatry.volcanic_caldera_magma": "Volcanic Caldera Magma",
-  "biome.goudatry.volcanic_caldera_ash": "Volcanic Caldera Ash"
+  "biome.goudatry.volcanic_caldera_ash": "Volcanic Caldera Ash",
+  "block.goudatry.abyssal_mineral_nodules": "Abyssal Mineral Nodules",
+  "block.goudatry.abyssal_riftstone": "Abyssal Riftstone"
 }

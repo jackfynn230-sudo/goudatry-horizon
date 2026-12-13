@@ -125,7 +125,7 @@ const SEA_LANTERN: &str = "minecraft:sea_lantern";
 
 /// Every block `details` may name.
 pub const DECOR_BLOCKS: &[&str] =
-    &[GRAVEL, CLAY, MUD, TUFF, STONE, DEEPSLATE, BASALT, BLACKSTONE, SOUL_SOIL, CALCITE, AMETHYST, SEA_LANTERN];
+    &[GRAVEL, CLAY, MUD, TUFF, STONE, DEEPSLATE, BASALT, BLACKSTONE, SOUL_SOIL, CALCITE, AMETHYST, SEA_LANTERN, rocks::CLUSTER];
 
 /// A sea-floor bed (the Java materials).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
