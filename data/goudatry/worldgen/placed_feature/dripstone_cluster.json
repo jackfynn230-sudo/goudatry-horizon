@@ -3,6 +3,10 @@
   "placement": [
     {
       "type": "minecraft:count",
+      "count": 9
+    },
+    {
+      "type": "minecraft:count",
       "count": {
         "type": "minecraft:uniform",
         "max_inclusive": 96,
@@ -16,11 +20,11 @@
       "type": "minecraft:height_range",
       "height": {
         "type": "minecraft:uniform",
-        "max_inclusive": {
-          "absolute": 860
-        },
         "min_inclusive": {
-          "above_bottom": 0
+          "absolute": -980
+        },
+        "max_inclusive": {
+          "absolute": 1988
         }
       }
     },

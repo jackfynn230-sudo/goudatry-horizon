@@ -16,8 +16,26 @@
     "goudatry:savanna",
     "goudatry:savanna_banks",
     "goudatry:savanna_riverside",
+    "goudatry:meadow",
+    "goudatry:meadow_banks",
+    "goudatry:meadow_riverside",
     "goudatry:grove",
     "goudatry:grove_banks",
-    "goudatry:grove_riverside"
+    "goudatry:grove_riverside",
+    "goudatry:snowy_slopes",
+    "goudatry:snowy_slopes_banks",
+    "goudatry:snowy_slopes_riverside",
+    "goudatry:jagged_peaks",
+    "goudatry:jagged_peaks_banks",
+    "goudatry:jagged_peaks_riverside",
+    "goudatry:cherry_grove",
+    "goudatry:cherry_grove_banks",
+    "goudatry:cherry_grove_riverside",
+    "goudatry:frozen_peaks",
+    "goudatry:frozen_peaks_banks",
+    "goudatry:frozen_peaks_riverside",
+    "goudatry:stony_peaks",
+    "goudatry:stony_peaks_banks",
+    "goudatry:stony_peaks_riverside"
   ]
 }

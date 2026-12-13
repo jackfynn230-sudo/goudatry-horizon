@@ -472,7 +472,8 @@ pub fn variant(host: &dyn Host, e: EntityRef, kind: &str) -> String {
             "minecraft:forest" => "woods",
             _ if tagged("minecraft:is_jungle") => "rusty",
             _ if tagged("minecraft:is_savanna") => "spotted",
-            _ if tagged("minecraft:is_badlands") => "striped",
+            // Vanilla's badlands and ours (the Wild Overworld's leave `minecraft:is_badlands`).
+            _ if tagged("goudatry:is_badlands") => "striped",
             _ => "",
         }
     };

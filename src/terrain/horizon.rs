@@ -52,12 +52,16 @@ pub fn register(r: &mut dyn Registrar) {
     r.register_structure_type(WILD_ORES, WildOres { keys: ore_keys });
     r.register_structure_type(WILD_DECOR, WildDecor { keys: decor_keys });
     monument::register(r);
+    portal::register(r);
 }
 
-/// The ocean monument on the deep-sea floor (`src/terrain/monument.rs`), declared
-/// here so `terrain/mod.rs` stays untouched; it may move there as `pub mod monument`.
+/// The ocean monument on the deep-sea floor (`src/terrain/monument.rs`) and the
+/// ruined portals inside the mountains (`src/terrain/portal.rs`), declared here so
+/// `terrain/mod.rs` stays untouched; they may move there as `pub mod`.
 #[path = "monument.rs"]
 mod monument;
+#[path = "portal.rs"]
+mod portal;
 
 /// The terrain of one world seed, shared by every worker. A few seeds at most
 /// are live at once (single player plus a server, say).

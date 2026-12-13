@@ -1,0 +1,22 @@
+{
+  "values": [
+    "#minecraft:is_badlands",
+    "goudatry:badlands",
+    "goudatry:badlands_cliffs",
+    "goudatry:badlands_scree",
+    "goudatry:badlands_banks",
+    "goudatry:badlands_riverside",
+    "goudatry:eroded_badlands",
+    "goudatry:eroded_badlands_cliffs",
+    "goudatry:eroded_badlands_scree",
+    "goudatry:eroded_badlands_banks",
+    "goudatry:eroded_badlands_riverside",
+    "goudatry:wooded_badlands",
+    "goudatry:wooded_badlands_cliffs",
+    "goudatry:wooded_badlands_scree",
+    "goudatry:wooded_badlands_banks",
+    "goudatry:wooded_badlands_riverside",
+    "goudatry:grand_canyon_strata",
+    "goudatry:grand_canyon_river"
+  ]
+}

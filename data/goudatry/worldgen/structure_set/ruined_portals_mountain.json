@@ -1,0 +1,18 @@
+{
+  "placement": {
+    "type": "minecraft:random_spread",
+    "salt": 34222651,
+    "separation": 15,
+    "spacing": 40
+  },
+  "structures": [
+    {
+      "structure": "goudatry:ruined_portal_mountain",
+      "weight": 5
+    },
+    {
+      "structure": "goudatry:ruined_portal_mountain_inside",
+      "weight": 5
+    }
+  ]
+}

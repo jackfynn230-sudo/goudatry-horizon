@@ -1,6 +1,6 @@
 {
-  "replace": false,
   "values": [
+    "#minecraft:is_hill",
     "goudatry:windswept_forest",
     "goudatry:windswept_forest_cliffs",
     "goudatry:windswept_forest_scree",

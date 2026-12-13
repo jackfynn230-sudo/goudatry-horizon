@@ -49,6 +49,12 @@ Written, all from the game jar the launcher prepared (%APPDATA%/horizon-launcher
   out of our biomes (`INLINED_TAGS`);
 - data/minecraft/tags/worldgen/structure/*.json: our monument and trial chambers on the
   cartographers' explorer maps;
+- data/minecraft/advancement/adventure/minecraft_trials_edition.json: vanilla's advancement,
+  granted for our trial chambers too;
+- data/goudatry/worldgen/structure{,_set}/ruined_portal_mountain*.json: the mountain ruined
+  portals: vanilla's surface half as a copy, its "in a mountain" half as our own type
+  (`src/terrain/portal.rs`, `goudatry:mountain_portal`), in
+  `goudatry:has_structure/ruined_portal_mountain`;
 - assets/goudatry/lang/en_us.json: the biome names (other keys are kept).
 
 Usage: python tools/gen_terrain_data.py [--jar PATH] [--strips]
@@ -109,7 +115,9 @@ ALL_LAND = LAND + FAMILY_LAND
 GROUNDS = {"cliffs": "Cliffs", "scree": "Scree", "banks": "Banks", "riverside": "Riverside"}
 # Structure tags the steep classes (cliffs, scree) still join: the underground ones.
 STEEP_STRUCTURES = {"has_structure/mineshaft", "has_structure/mineshaft_mesa",
-                    "has_structure/stronghold", "has_structure/trial_chambers"}
+                    "has_structure/stronghold", "has_structure/trial_chambers",
+                    # Half of these sit inside the mountain, and our mountains are mostly steep.
+                    "has_structure/ruined_portal_mountain"}
 
 # Vanilla's ores and its stone blobs (granite, diorite, andesite, tuff, dirt, gravel): ores.rs
 # places both by depth below the ground. Clay disks and lush-cave clay stay.
@@ -133,14 +141,20 @@ SKIP_TAGS = {
 
 # Vanilla structure tags whose GoudaTry biomes go to our tag of the same name instead
 # (`goudatry:has_structure/<name>`), for our raised copy of the structure: the vanilla one stays
-# out of the Wild Overworld. Our ocean monument takes vanilla's deep oceans this way.
-MOVED_TAGS = {"has_structure/trial_chambers", "has_structure/ocean_monument"}
+# out of the Wild Overworld. Our ocean monument takes vanilla's deep oceans this way, and our
+# mountain ruined portals vanilla's mountains.
+MOVED_TAGS = {"has_structure/trial_chambers", "has_structure/ocean_monument",
+              "has_structure/ruined_portal_mountain"}
 
 # Vanilla tags our copies stay out of entirely, while every vanilla tag that names one with `#`
 # takes the copies it would have given directly. Vanilla's monument (`minecraft:monument`) finds
 # its biomes through `#minecraft:is_deep_ocean`; it is built at Y 39, buried under our sea
 # floors, so our deep seas leave that tag and `is_ocean` (which names it) lists them itself.
-INLINED_TAGS = {"is_deep_ocean"}
+# Vanilla's mountain ruined portals find theirs through `is_badlands`, `is_hill` and
+# `is_mountain` (their "in a mountain" half buries them in our tall mountains). Any other vanilla
+# data naming one of these tags (the striped wolf) names `#goudatry:<tag>` instead: that tag
+# holds vanilla's and our copies, so it means the same in every world type.
+INLINED_TAGS = {"is_deep_ocean", "is_badlands", "is_hill", "is_mountain"}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -422,6 +436,30 @@ RAISED_CARVERS = ["cave", "cave_extra_underground", "canyon"]
 # Our own salts for the raised structures' sets, so they never line up with vanilla's.
 TRIAL_CHAMBERS_SALT = 94251331
 MONUMENT_SALT = 10387319
+MOUNTAIN_PORTALS_SALT = 34222651
+
+# Where our cave biomes reach (`src/terrain/caves.rs` `cave_biome`, keep in step): from 20 under
+# CAVE_BOTTOM (Y -960) up to 20 under the ground, whose highest is the peak cap (MAX_Y - 24, Y 2008);
+# lush caves only above LUSH_ABOVE (old -480), the deep dark only below DEEP_DARK_BELOW (old -520).
+CAVE_FLOOR = -960 - 20
+CAVE_TOP = 2032 - 24 - 20
+CAVE_BANDS = {
+    "lush_caves": (y(-480) + 1, CAVE_TOP),
+    "dripstone_caves": (CAVE_FLOOR, CAVE_TOP),
+    "deep_dark": (CAVE_FLOOR, y(-520) - 1),
+}
+# Any other biome's underground: the world's floor up to the highest cave biome.
+UNDERGROUND = (-1024, CAVE_TOP)
+# Vanilla's cave decoration (the lush-cave, dripstone and deep-dark features, glow lichen, clay,
+# magma) runs from its world's floor (Y -64) to Y 256. Ours spans the band its biomes reach
+# (CAVE_BANDS, or UNDERGROUND), with its count multiplied to keep vanilla's attempts per block.
+VANILLA_CAVE_RANGE = ({"above_bottom": 0}, {"absolute": 256})
+VANILLA_CAVE_SPAN = 256 - (-64) + 1
+# Vanilla's jungle vines go from its sea to 37 above (Y 64 to 100). Ours cover the jungles' whole
+# height: from our sea to the highest jungle ground (jungle gives way to meadow 140 under the
+# snowline, which is at most old Y 930) plus its tallest trees, old Y 840 in all, with the count
+# multiplied the same way.
+SURFACE_BANDS = {"vines": ((64, 100), (SEA, y(840)))}
 
 MAX = 1.7976931348623157e308
 ON_FLOOR = "minecraft:on_floor"
@@ -1543,20 +1581,53 @@ def main():
             return [raise_heights(v) for v in node]
         return node
 
-    used = sorted({f for path, biome in OUT.items() if path.startswith("data/goudatry/worldgen/biome/")
-                   for step in biome["features"] for f in step if f.startswith("minecraft:")})
-    raised = {}
-    for f in used:
-        placed = load(f"{data}worldgen/placed_feature/{f.removeprefix('minecraft:')}.json")
+    users = {}
+    for path, biome in OUT.items():
+        if path.startswith("data/goudatry/worldgen/biome/"):
+            for step in biome["features"]:
+                for f in step:
+                    users.setdefault(f, set()).add(path[len("data/goudatry/worldgen/biome/"):-len(".json")])
+
+    def span(band, vanilla_span):
+        """A uniform height over `band`, and the count multiplier that keeps vanilla's density."""
+        height = {"type": "minecraft:uniform", "min_inclusive": {"absolute": band[0]},
+                  "max_inclusive": {"absolute": band[1]}}
+        return height, max(1, round((band[1] - band[0] + 1) / vanilla_span))
+
+    raised, widened = {}, []
+    for f in sorted(f for f in users if f.startswith("minecraft:")):
+        name = f.removeprefix("minecraft:")
+        placed = load(f"{data}worldgen/placed_feature/{name}.json")
         if not has_absolute(placed["placement"]):
             continue
-        placed["placement"] = raise_heights(placed["placement"])
-        dump(f"data/goudatry/worldgen/placed_feature/{f.removeprefix('minecraft:')}.json", placed)
-        raised[f] = f"goudatry:{f.removeprefix('minecraft:')}"
+        ranges = [m for m in placed["placement"] if m.get("type") == "minecraft:height_range"]
+        height = ranges[0]["height"] if len(ranges) == 1 else None
+        multiplier = 1
+        if height and (height.get("min_inclusive"), height.get("max_inclusive")) == VANILLA_CAVE_RANGE:
+            # Cave decoration: the band of its biomes, all the way up.
+            bands = [CAVE_BANDS.get(b) for b in users[f]]
+            band = UNDERGROUND if None in bands else (min(b[0] for b in bands), max(b[1] for b in bands))
+            ranges[0]["height"], multiplier = span(band, VANILLA_CAVE_SPAN)
+        elif name in SURFACE_BANDS:
+            (low, high), band = SURFACE_BANDS[name]
+            if (height or {}).get("min_inclusive") != {"absolute": low} or height.get("max_inclusive") != {"absolute": high}:
+                raise SystemExit(f"{f}: vanilla's height range changed (SURFACE_BANDS)")
+            ranges[0]["height"], multiplier = span(band, high - low + 1)
+        else:
+            placed["placement"] = raise_heights(placed["placement"])
+        if multiplier > 1:
+            placed["placement"] = [{"type": "minecraft:count", "count": multiplier}] + placed["placement"]
+            widened.append(f"{name} x{multiplier}")
+        dump(f"data/goudatry/worldgen/placed_feature/{name}.json", placed)
+        raised[f] = f"goudatry:{name}"
+    for name in SURFACE_BANDS:
+        if f"minecraft:{name}" not in raised:
+            raise SystemExit(f"SURFACE_BANDS: no biome of ours uses {name}")
     for path, biome in OUT.items():
         if path.startswith("data/goudatry/worldgen/biome/"):
             biome["features"] = [[raised.get(f, f) for f in step] for step in biome["features"]]
     print(f"{len(raised)} placed features raised: {', '.join(f.removeprefix('minecraft:') for f in raised)}")
+    print(f"  widened to their biomes' full height: {', '.join(widened)}")
 
     # Vanilla biome tags that name an original directly gain our copy. INLINED_TAGS gain nothing;
     # a tag naming one with `#` takes its originals as its own. MOVED_TAGS go to our tag instead.
@@ -1565,9 +1636,12 @@ def main():
     for name in sorted(n for n in names if n.startswith(prefix) and n.endswith(".json")):
         rel = name[len(prefix):-len(".json")]
         values = load(name)["values"]
-        for t in INLINED_TAGS:
+        for t in sorted(INLINED_TAGS):
             if f"#minecraft:{t}" in values:
-                values = values + load(f"{prefix}{t}.json")["values"]
+                inner = load(f"{prefix}{t}.json")["values"]
+                if any(v.startswith("#") for v in inner):
+                    raise SystemExit(f"Inlined tag {t} names other tags")
+                values = values + inner
         add = []
         for b in COPIES:
             if f"minecraft:{b}" not in values or b in SKIP_TAGS.get(rel, set()):
@@ -1587,6 +1661,7 @@ def main():
                     if b in ALL_LAND:
                         add += [f"goudatry:{b}_{g}" for g in GROUNDS]
         if rel in INLINED_TAGS:
+            dump(f"data/goudatry/tags/worldgen/biome/{rel}.json", {"values": [f"#minecraft:{rel}"] + add})
             add = []
         if rel in MOVED_TAGS:
             if not add:
@@ -1599,7 +1674,29 @@ def main():
             tags += 1
         elif os.path.exists(os.path.join(ROOT, target)):
             REMOVE.append(target)
+    # Vanilla data other than tags that names an inlined tag names ours (vanilla's plus our copies).
+    inlined_refs = 0
+    for name in sorted(n for n in names if n.startswith("data/minecraft/") and n.endswith(".json")
+                       and not n.startswith("data/minecraft/tags/")):
+        text = jar.read(name).decode("utf-8")
+        if not any(f'"#minecraft:{t}"' in text for t in INLINED_TAGS):
+            continue
+        obj = load(name)
+
+        def renamed(node):
+            if isinstance(node, str):
+                return f"#goudatry:{node[len('#minecraft:'):]}" if node.removeprefix("#minecraft:") in INLINED_TAGS \
+                    and node.startswith("#minecraft:") else node
+            if isinstance(node, list):
+                return [renamed(v) for v in node]
+            if isinstance(node, dict):
+                return {k: renamed(v) for k, v in node.items()}
+            return node
+
+        dump(name, renamed(obj))
+        inlined_refs += 1
     print(f"{tags} vanilla biome tags extended")
+    print(f"  {inlined_refs} vanilla data files name our copies of the inlined tags")
 
     ours = ([f"goudatry:{b}" for b in BIOMES] + [f"goudatry:{b}_{g}" for g in GROUNDS for b in LAND]
             + [f"goudatry:{b}" for b in region_biomes()]
@@ -1681,6 +1778,19 @@ def main():
     chamber_set["structures"] = [{"structure": "goudatry:trial_chambers", "weight": 1}]
     dump("data/goudatry/worldgen/structure_set/trial_chambers.json", chamber_set)
 
+    # "Minecraft: Trial(s) Edition" grants for entering either chamber: vanilla's criterion, and the
+    # same for ours, either one enough (one `requirements` group).
+    trials = load(f"{data}advancement/adventure/minecraft_trials_edition.json")
+    (criterion,) = trials["criteria"]
+    ours_criterion = json.loads(json.dumps(trials["criteria"][criterion]))
+    where = ours_criterion["conditions"]["player"]["predicate"]["minecraft:location"]
+    if where.get("structures") != "minecraft:trial_chambers":
+        raise SystemExit("minecraft_trials_edition no longer names minecraft:trial_chambers")
+    where["structures"] = "goudatry:trial_chambers"
+    trials["criteria"]["goudatry_trial_chambers"] = ours_criterion
+    trials["requirements"] = [[criterion, "goudatry_trial_chambers"]]
+    dump("data/minecraft/advancement/adventure/minecraft_trials_edition.json", trials)
+
     # The ocean monument on the real deep-sea floor (src/terrain/monument.rs): vanilla's biomes
     # (our deep seas), guardian spawns, spacing and spread. It places in the `strongholds` step,
     # after `wild_decor` (surface_structures), so the sea floor's decoration never cuts into it.
@@ -1694,6 +1804,29 @@ def main():
     monuments["placement"]["salt"] = MONUMENT_SALT
     monuments["structures"] = [{"structure": "goudatry:ocean_monument", "weight": 1}]
     dump("data/goudatry/worldgen/structure_set/ocean_monuments.json", monuments)
+
+    # Mountain ruined portals. Vanilla's half "in a mountain" starts between Y 70 (in its code) and
+    # the ground, which in our tall mountains buries it deep in the rock. Our type
+    # `goudatry:mountain_portal` (src/terrain/portal.rs) places that half from our terrain model;
+    # the other half, on the surface, stays vanilla's. One set, vanilla's spacing, our own salt.
+    mountain = load(f"{data}worldgen/structure/ruined_portal_mountain.json")
+    mountain["biomes"] = "#goudatry:has_structure/ruined_portal_mountain"
+    inside = [s for s in mountain["setups"] if s["placement"] == "in_mountain"]
+    mountain["setups"] = [s for s in mountain["setups"] if s["placement"] != "in_mountain"]
+    if len(inside) != 1 or not mountain["setups"]:
+        raise SystemExit("ruined_portal_mountain's setups changed in the jar")
+    dump("data/goudatry/worldgen/structure/ruined_portal_mountain.json", mountain)
+    dump("data/goudatry/worldgen/structure/ruined_portal_mountain_inside.json",
+         {"type": "goudatry:mountain_portal", "biomes": "#goudatry:has_structure/ruined_portal_mountain",
+          "spawn_overrides": {}, "step": "surface_structures", "terrain_adaptation": "none"})
+    portals = load(f"{data}worldgen/structure_set/ruined_portals.json")
+    portals["placement"]["salt"] = MOUNTAIN_PORTALS_SALT
+    surface_weight = sum(s["weight"] for s in mountain["setups"])
+    portals["structures"] = [
+        {"structure": "goudatry:ruined_portal_mountain", "weight": max(1, round(10 * surface_weight))},
+        {"structure": "goudatry:ruined_portal_mountain_inside", "weight": max(1, round(10 * inside[0]["weight"]))},
+    ]
+    dump("data/goudatry/worldgen/structure_set/ruined_portals_mountain.json", portals)
 
     # Cartographers' explorer maps find ours too (they only search structures the world's biome
     # source can place, so other presets never look for them).
