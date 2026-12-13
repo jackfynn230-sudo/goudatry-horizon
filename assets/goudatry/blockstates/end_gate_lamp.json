@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "goudatry:block/end_gate_lamp"
+    },
+    "lit=true": {
+      "model": "goudatry:block/end_gate_lamp_lit"
+    }
+  }
+}

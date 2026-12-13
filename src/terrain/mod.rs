@@ -12,11 +12,13 @@
 #![allow(dead_code)] // The core lands before the generator that calls it.
 
 pub mod biomes;
+pub mod blocks;
 pub mod caves;
 pub mod climate;
 pub mod decor;
 pub mod density;
 pub mod drainage;
+pub mod flora;
 mod fmath;
 pub mod geography;
 pub mod horizon;

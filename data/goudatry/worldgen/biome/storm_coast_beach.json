@@ -1,5 +1,6 @@
 {
   "attributes": {
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -67,21 +68,61 @@
               },
               "weight": 10
             }
+          ],
+          "water_ambient": [
+            {
+              "type": "minecraft:cod",
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 6,
+                "min_inclusive": 3
+              },
+              "weight": 15
+            },
+            {
+              "type": "minecraft:salmon",
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 5,
+                "min_inclusive": 1
+              },
+              "weight": 15
+            }
+          ],
+          "water_creature": [
+            {
+              "type": "minecraft:squid",
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 4,
+                "min_inclusive": 1
+              },
+              "weight": 3
+            },
+            {
+              "type": "minecraft:nautilus",
+              "count": 1,
+              "weight": 2
+            }
           ]
         }
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#7da2ff"
+    "minecraft:visual/fog_color": "#99a4b2",
+    "minecraft:visual/sky_color": "#6b7c8a",
+    "minecraft:visual/water_fog_color": "#46c0c5"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.3,
+  "downfall": 0.8,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#345b5d",
+    "foliage_color": "#8ba95a",
+    "grass_color": "#9ab86b"
   },
   "features": [
     [],
@@ -133,5 +174,5 @@
     ]
   ],
   "has_precipitation": true,
-  "temperature": 0.2
+  "temperature": 0.45
 }

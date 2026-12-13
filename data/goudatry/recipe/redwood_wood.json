@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "group": "bark",
+  "pattern": [
+    "LL",
+    "LL"
+  ],
+  "key": {
+    "L": "goudatry:redwood_log"
+  },
+  "result": {
+    "id": "goudatry:redwood_wood",
+    "count": 3
+  }
+}

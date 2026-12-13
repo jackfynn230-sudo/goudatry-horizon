@@ -7,6 +7,7 @@
         "sound": "minecraft:music.overworld.jungle"
       }
     },
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/increased_fire_burnout": true,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
@@ -21,31 +22,6 @@
           ],
           "creature": [
             {
-              "type": "minecraft:sheep",
-              "count": 4,
-              "weight": 12
-            },
-            {
-              "type": "minecraft:pig",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:chicken",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:cow",
-              "count": 4,
-              "weight": 8
-            },
-            {
-              "type": "minecraft:chicken",
-              "count": 4,
-              "weight": 10
-            },
-            {
               "type": "minecraft:parrot",
               "count": {
                 "type": "minecraft:uniform",
@@ -53,15 +29,6 @@
                 "min_inclusive": 1
               },
               "weight": 40
-            },
-            {
-              "type": "minecraft:panda",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 2,
-                "min_inclusive": 1
-              },
-              "weight": 1
             }
           ],
           "monster": [
@@ -134,16 +101,20 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#77a8ff"
+    "minecraft:visual/fog_color": "#abd8af",
+    "minecraft:visual/sky_color": "#78a7ff",
+    "minecraft:visual/water_fog_color": "#040725"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.9,
+  "downfall": 0.95,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#3598a2",
+    "foliage_color": "#379845",
+    "grass_color": "#59b259"
   },
   "features": [
     [],
@@ -182,10 +153,6 @@
     ],
     [
       "minecraft:glow_lichen",
-      "minecraft:bamboo_light",
-      "minecraft:trees_jungle",
-      "minecraft:flower_warm",
-      "minecraft:patch_grass_jungle",
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_pumpkin",
@@ -199,5 +166,5 @@
     ]
   ],
   "has_precipitation": true,
-  "temperature": 0.95
+  "temperature": 1.15
 }

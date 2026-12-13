@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/pressure_plate_up",
+  "textures": {
+    "texture": "goudatry:block/cloud_canopy_planks"
+  }
+}

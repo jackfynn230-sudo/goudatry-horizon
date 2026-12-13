@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#goudatry:cloud_canopy_logs"
+  ],
+  "result": {
+    "id": "goudatry:cloud_canopy_planks",
+    "count": 4
+  }
+}

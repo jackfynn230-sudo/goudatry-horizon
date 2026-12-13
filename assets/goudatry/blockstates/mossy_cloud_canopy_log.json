@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "goudatry:block/mossy_cloud_canopy_log"
+    },
+    "axis=x": {
+      "model": "goudatry:block/mossy_cloud_canopy_log",
+      "x": 90,
+      "y": 90
+    },
+    "axis=z": {
+      "model": "goudatry:block/mossy_cloud_canopy_log",
+      "x": 90
+    }
+  }
+}

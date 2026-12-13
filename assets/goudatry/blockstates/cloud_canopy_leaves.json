@@ -1,0 +1,9 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "goudatry:block/cloud_canopy_leaves"
+      }
+    }
+  ]
+}

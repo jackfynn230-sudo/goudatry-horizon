@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:tuff"
+              "result_state": "goudatry:starfall_regolith"
             }
           }
         ]
@@ -37,7 +37,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:tuff"
+        "result_state": "goudatry:starfall_regolith"
       }
     }
   ]

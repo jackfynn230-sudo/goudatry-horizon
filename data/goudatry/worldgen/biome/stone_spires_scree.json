@@ -7,6 +7,7 @@
         "sound": "minecraft:music.overworld.meadow"
       }
     },
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -20,31 +21,33 @@
           ],
           "creature": [
             {
-              "type": "minecraft:donkey",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 2,
-                "min_inclusive": 1
-              },
-              "weight": 1
+              "type": "minecraft:sheep",
+              "count": 4,
+              "weight": 12
             },
             {
-              "type": "minecraft:rabbit",
+              "type": "minecraft:pig",
+              "count": 4,
+              "weight": 10
+            },
+            {
+              "type": "minecraft:chicken",
+              "count": 4,
+              "weight": 10
+            },
+            {
+              "type": "minecraft:cow",
+              "count": 4,
+              "weight": 8
+            },
+            {
+              "type": "minecraft:llama",
               "count": {
                 "type": "minecraft:uniform",
                 "max_inclusive": 6,
-                "min_inclusive": 2
+                "min_inclusive": 4
               },
-              "weight": 2
-            },
-            {
-              "type": "minecraft:sheep",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 4,
-                "min_inclusive": 2
-              },
-              "weight": 2
+              "weight": 5
             }
           ],
           "monster": [
@@ -108,16 +111,20 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#7ba4ff"
+    "minecraft:visual/fog_color": "#bbbbbb",
+    "minecraft:visual/sky_color": "#78a7ff",
+    "minecraft:visual/water_fog_color": "#040725"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.8,
+  "downfall": 0.65,
   "effects": {
-    "water_color": "#0e4ecf"
+    "water_color": "#3f76e4",
+    "foliage_color": "#619961",
+    "grass_color": "#79c05a"
   },
   "features": [
     [],
@@ -157,17 +164,12 @@
       "minecraft:spring_lava"
     ],
     [
-      "minecraft:glow_lichen",
-      "minecraft:patch_tall_grass_2",
-      "minecraft:patch_grass_meadow",
-      "minecraft:flower_meadow",
-      "minecraft:trees_meadow",
-      "minecraft:wildflowers_meadow"
+      "minecraft:glow_lichen"
     ],
     [
       "minecraft:freeze_top_layer"
     ]
   ],
   "has_precipitation": true,
-  "temperature": 0.5
+  "temperature": 0.65
 }

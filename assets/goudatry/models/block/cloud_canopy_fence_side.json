@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/fence_side",
+  "textures": {
+    "texture": "goudatry:block/cloud_canopy_planks"
+  }
+}

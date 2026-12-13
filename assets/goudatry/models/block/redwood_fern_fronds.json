@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "goudatry:block/redwood_fern_fronds"
+  },
+  "render_type": "minecraft:cutout_mipped"
+}

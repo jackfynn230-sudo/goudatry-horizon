@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " L ",
+    "LSL",
+    " L "
+  ],
+  "key": {
+    "L": "goudatry:cloud_canopy_leaves",
+    "S": "minecraft:oak_sapling"
+  },
+  "result": {
+    "id": "goudatry:cloud_canopy_sapling",
+    "count": 1
+  }
+}

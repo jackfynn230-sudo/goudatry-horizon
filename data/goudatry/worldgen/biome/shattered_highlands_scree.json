@@ -1,5 +1,6 @@
 {
   "attributes": {
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -103,16 +104,20 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#7da2ff"
+    "minecraft:visual/fog_color": "#b4d0c4",
+    "minecraft:visual/sky_color": "#78a7ff",
+    "minecraft:visual/water_fog_color": "#46c0c5"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.3,
+  "downfall": 0.65,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#40c8bc",
+    "foliage_color": "#879c69",
+    "grass_color": "#90bd6b"
   },
   "features": [
     [],
@@ -155,8 +160,6 @@
       "minecraft:glow_lichen",
       "minecraft:trees_windswept_hills",
       "minecraft:patch_bush",
-      "minecraft:flower_default",
-      "minecraft:patch_grass_badlands",
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_pumpkin",
@@ -168,5 +171,5 @@
     ]
   ],
   "has_precipitation": true,
-  "temperature": 0.2
+  "temperature": 0.55
 }

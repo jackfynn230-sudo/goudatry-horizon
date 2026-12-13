@@ -7,6 +7,7 @@
         "sound": "minecraft:music.overworld.meadow"
       }
     },
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.008,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -20,31 +21,9 @@
           ],
           "creature": [
             {
-              "type": "minecraft:donkey",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 2,
-                "min_inclusive": 1
-              },
+              "type": "minecraft:goat",
+              "count": 1,
               "weight": 1
-            },
-            {
-              "type": "minecraft:rabbit",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 6,
-                "min_inclusive": 2
-              },
-              "weight": 2
-            },
-            {
-              "type": "minecraft:sheep",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 4,
-                "min_inclusive": 2
-              },
-              "weight": 2
             }
           ],
           "monster": [
@@ -108,16 +87,21 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#7ba4ff"
+    "minecraft:visual/cloud_color": "#ffc5c6db",
+    "minecraft:visual/fog_color": "#6e779c",
+    "minecraft:visual/sky_color": "#4b4266",
+    "minecraft:visual/water_fog_color": "#262c55"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.8,
+  "downfall": 0,
   "effects": {
-    "water_color": "#0e4ecf"
+    "water_color": "#467592",
+    "grass_color": "#808b8a",
+    "foliage_color": "#746ba0"
   },
   "features": [
     [],
@@ -157,17 +141,12 @@
       "minecraft:spring_lava"
     ],
     [
-      "minecraft:glow_lichen",
-      "minecraft:patch_tall_grass_2",
-      "minecraft:patch_grass_meadow",
-      "minecraft:flower_meadow",
-      "minecraft:trees_meadow",
-      "minecraft:wildflowers_meadow"
+      "minecraft:glow_lichen"
     ],
     [
       "minecraft:freeze_top_layer"
     ]
   ],
-  "has_precipitation": true,
-  "temperature": 0.5
+  "has_precipitation": false,
+  "temperature": 0.51
 }

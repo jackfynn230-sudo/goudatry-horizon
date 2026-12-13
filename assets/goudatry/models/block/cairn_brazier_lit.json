@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/template_campfire",
+  "textures": {
+    "particle": "minecraft:block/cobbled_deepslate",
+    "log": "minecraft:block/cobbled_deepslate",
+    "lit_log": "minecraft:block/magma",
+    "fire": "minecraft:block/campfire_fire"
+  }
+}

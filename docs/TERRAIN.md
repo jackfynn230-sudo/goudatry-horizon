@@ -19,6 +19,25 @@ A world keeps its pack, so it's one step per new world. A server needs the zip i
 
 **Pack-only installs.** A change only to the pack's files (surface rules, our noises, noise settings, dimension type: what `tools/gen_terrain_data.py` writes there) needs no `native-build`: `python tools/install_gtmod.py --worldgen-only` puts the new pack in `new-world-datapacks` and every Wild Overworld world in a few seconds, and the build Jack is testing (injuries, combat) stays as it is. It refuses if the commit changes anything else in the mod against the installed `goudatry.hmod` (Rust code, biomes, tags, assets): the pack calls our density functions and reads our biomes, so those need the full install and build. Worldgen only changes in chunks not generated yet: look at new ground, or make a new world. The installed `.hmod` then keeps old copies of the pack's files, which Horizon doesn't read; the next full install refreshes them.
 
+## The full terrain port (Dec 12 on)
+
+Jack's call (Dec 12): put every terrain feature in before the next play-test. `docs/TERRAIN_INVENTORY.md` lists what the Java terrain has that the port still lacks, and splits it into nine passes: foundations, geography, vegetation, water life, caves, landmarks, the End Gate and two runtime passes. Each pass is committed and built into GTmod as it lands.
+
+### Pass 1: foundations (Dec 12), built into GTmod
+
+- **Our own blocks**, declared in code through the `blocks` hook (`src/terrain/blocks/`), with the Java textures, models and loot:
+  - `regions.rs`: the 17 Starfall, Cosmic and Frontier blocks. The surface rules and the regions' decoration now use them instead of the vanilla stand-ins.
+  - `woods.rs`: the 37 Redwood and Cloud Canopy blocks (logs, wood, leaves, planks and the wooden family, plants, saplings) and their recipes. Saplings still grow the vanilla spruce or oak until the vegetation pass gives them the giant trees.
+  - `wild.rs`: the geyser vent, cairn brazier, spring stone, quicksand, sinking mud, thin ice and loose scree, the Kryptonite crystal and the 14 End Gate blocks. They are blocks only for now; their behaviour comes with the runtime and End Gate passes, as each block's doc notes. The hazards are safe as plain blocks (quicksand and mud slow you like soul sand, thin ice doesn't melt).
+- **The decoration engine** (`src/terrain/flora/`, `decor.rs`): `goudatry:wild_decor` now runs in every biome. Flora families (pass 3) plug in as modules with jittered tree sites, whole-or-absent footprints across chunk edges, and placement kinds (only into air, water, soil or soft plants), so trees no longer eat terrain. Each chunk's runs are worked out once and cached.
+- **Biome data** (`tools/gen_terrain_data.py`):
+  - The region biomes no longer carry vanilla vegetation that clashes with their own: no pale oaks in Starfall, no vanilla huge mushrooms in the Fungal Chasms, no vanilla cacti in the dunes and canyon, and so on.
+  - The region biomes take the Java colours, climate and spawns.
+  - Strip lists for all 34 Java vegetation families are ready. Each family's list is switched on when that family is ported.
+  - The generator checks every block, feature, rule and spawn before writing.
+
+Known: the Redwood and Cloud Canopy leaves use a vanilla leaves template, so they drop vanilla's falling-leaf particles (Java turned those off; there's no SDK switch for it yet).
+
 ## Status: 3-D shapes and decoration pass (Dec 12), built into GTmod, awaiting play-test
 
 Each region can now name, per column, three things beyond its height (`landforms::Features`):
@@ -262,7 +281,9 @@ Existing worlds and other world types don't use any of this, so the injury and c
 | `src/terrain/ores.rs` | The structure type `goudatry:wild_ores`: ore veins by depth below the ground |
 | `src/terrain/water.rs` | The structure type `goudatry:wild_water`: river and lake water and beds, deep-sea water below Y -54 |
 | `src/terrain/shapes.rs` | The density functions `goudatry:wild_solid` and `goudatry:wild_air`: the regions' 3-D shapes |
-| `src/terrain/decor.rs` | The structure `goudatry:wild_decor`: the regions' decoration |
+| `src/terrain/decor.rs` | The structure `goudatry:wild_decor`: all decoration, regions and flora |
+| `src/terrain/flora/` | The flora families (trees, ground cover), tree sites and footprints |
+| `src/terrain/blocks/` | The terrain's own blocks |
 | `src/terrain/landforms/` | The regional landforms: one module per region, `Landforms` (the chain and the surface owner) in `mod.rs` |
 | `src/terrain/horizon.rs` | Registers the density function types, the biome source `goudatry:wild` (cave biomes underground) and the structure types; one shared `World` per seed |
 | `tools/gen_terrain_data.py` | Writes the biome copies and ground variants, tags, our surface rules and patch noises, the ancient city and biome names from the 26.3 jar; run it again after a game update or a palette change |

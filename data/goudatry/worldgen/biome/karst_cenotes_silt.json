@@ -7,6 +7,7 @@
         "sound": "minecraft:music.overworld.sparse_jungle"
       }
     },
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -110,21 +111,43 @@
               },
               "weight": 10
             }
+          ],
+          "axolotls": [
+            {
+              "type": "minecraft:axolotl",
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 6,
+                "min_inclusive": 4
+              },
+              "weight": 10
+            }
+          ],
+          "water_ambient": [
+            {
+              "type": "minecraft:tropical_fish",
+              "count": 8,
+              "weight": 25
+            }
           ]
         }
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#77a8ff"
+    "minecraft:visual/fog_color": "#a9d9c2",
+    "minecraft:visual/sky_color": "#78a7ff",
+    "minecraft:visual/water_fog_color": "#46c0c5"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.8,
+  "downfall": 0.94,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#39c8f6",
+    "foliage_color": "#48005a",
+    "grass_color": "#5cea21"
   },
   "features": [
     [],
@@ -163,9 +186,6 @@
     ],
     [
       "minecraft:glow_lichen",
-      "minecraft:trees_sparse_jungle",
-      "minecraft:flower_warm",
-      "minecraft:patch_grass_jungle",
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_pumpkin",
@@ -179,5 +199,5 @@
     ]
   ],
   "has_precipitation": true,
-  "temperature": 0.95
+  "temperature": 0.81
 }

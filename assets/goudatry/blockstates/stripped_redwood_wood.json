@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "goudatry:block/stripped_redwood_wood"
+    },
+    "axis=x": {
+      "model": "goudatry:block/stripped_redwood_wood",
+      "x": 90,
+      "y": 90
+    },
+    "axis=z": {
+      "model": "goudatry:block/stripped_redwood_wood",
+      "x": 90
+    }
+  }
+}

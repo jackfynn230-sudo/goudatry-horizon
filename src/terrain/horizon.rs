@@ -7,8 +7,9 @@
 //!   biomes (see `biomes::ground`) and cave biomes underground;
 //! - the structure types `goudatry:wild_water`, for the water the noise generator
 //!   can't place (see `water`), and `goudatry:wild_ores`, ores by depth below the
-//!   ground (see `ores`), and `goudatry:wild_decor`, the regions' decoration
-//!   (see `decor`).
+//!   ground (see `ores`), and `goudatry:wild_decor`, the decoration of the
+//!   whole Overworld: the regions' details and the flora families (see `decor`
+//!   and `flora`).
 //!
 //! The world preset `data/goudatry/worldgen/world_preset/wild_overworld.json`
 //! gives the Overworld vanilla's noise generator with the noise settings

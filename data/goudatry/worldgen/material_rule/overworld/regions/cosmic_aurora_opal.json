@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:prismarine"
+              "result_state": "goudatry:aurora_opalstone"
             }
           }
         ]
@@ -37,7 +37,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:prismarine"
+        "result_state": "goudatry:aurora_opalstone"
       }
     }
   ]

@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/inner_stairs",
+  "textures": {
+    "bottom": "goudatry:block/cloud_canopy_planks",
+    "side": "goudatry:block/cloud_canopy_planks",
+    "top": "goudatry:block/cloud_canopy_planks"
+  }
+}

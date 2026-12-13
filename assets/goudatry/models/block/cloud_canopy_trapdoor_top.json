@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/template_trapdoor_top",
+  "textures": {
+    "texture": "goudatry:block/cloud_canopy_trapdoor"
+  },
+  "render_type": "minecraft:cutout"
+}

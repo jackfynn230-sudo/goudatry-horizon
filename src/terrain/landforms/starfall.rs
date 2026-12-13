@@ -23,8 +23,8 @@
 //!
 //! **Decoration** (`details`, inside 90% of the radius; no `solids` or
 //! `voids`). 100 blocks over the province base, above the main crater, hangs
-//! a broken halo: a vertical ring of impact glass (obsidian stand-in) 42-48
-//! blocks in radius and 9 blocks thick, set across the province axis, with two
+//! a broken halo: a vertical ring of starfall impact glass 42-48 blocks in
+//! radius and 9 blocks thick, set across the province axis, with two
 //! permanent gaps in it. A four-pointed amethyst star, 26 blocks wide, 34 tall
 //! and 5 thick, floats at its centre. Faceted amethyst ejecta (one 64-block
 //! cell in five) jut up to 9 blocks from the ground in 4-block cones sunk 5
@@ -297,8 +297,8 @@ fn boulder(salt: u64, x: i32, z: i32) -> f64 {
     (6 + ((hash >> 31) & 7)) as f64 * smooth(1.0 - radius)
 }
 
-/// Starfall glass's stand-in.
-const HALO_GLASS: &str = "minecraft:obsidian";
+/// Starfall impact glass (`super::super::blocks::regions`).
+const HALO_GLASS: &str = "goudatry:starfall_glass";
 const AMETHYST: &str = "minecraft:amethyst_block";
 const EYEBLOSSOM: &str = "minecraft:closed_eyeblossom";
 

@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "LL",
+    "LL"
+  ],
+  "key": {
+    "L": "goudatry:cloud_canopy_log"
+  },
+  "result": {
+    "id": "goudatry:cloud_canopy_wood",
+    "count": 3
+  }
+}

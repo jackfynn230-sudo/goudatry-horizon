@@ -7,7 +7,7 @@
         "sound": "minecraft:music.overworld.badlands"
       }
     },
-    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.03,
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -20,26 +20,6 @@
             }
           ],
           "creature": [
-            {
-              "type": "minecraft:sheep",
-              "count": 4,
-              "weight": 12
-            },
-            {
-              "type": "minecraft:pig",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:chicken",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:cow",
-              "count": 4,
-              "weight": 8
-            },
             {
               "type": "minecraft:armadillo",
               "count": {
@@ -112,7 +92,9 @@
       "modifier": "overlay"
     },
     "minecraft:gameplay/snow_golem_melts": true,
-    "minecraft:visual/sky_color": "#6eb1ff"
+    "minecraft:visual/fog_color": "#c0c0c0",
+    "minecraft:visual/sky_color": "#78a7ff",
+    "minecraft:visual/water_fog_color": "#040725"
   },
   "carvers": [
     "minecraft:cave",
@@ -121,8 +103,8 @@
   ],
   "downfall": 0.0,
   "effects": {
-    "foliage_color": "#9e814d",
-    "grass_color": "#90814d",
+    "foliage_color": "#90814d",
+    "grass_color": "#a09b66",
     "water_color": "#3f76e4"
   },
   "features": [
@@ -162,14 +144,10 @@
     ],
     [
       "minecraft:glow_lichen",
-      "minecraft:patch_grass_badlands",
-      "minecraft:patch_dry_grass_badlands",
-      "minecraft:patch_dead_bush_badlands",
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_sugar_cane_badlands",
       "minecraft:patch_pumpkin",
-      "minecraft:patch_cactus_decorated",
       "minecraft:patch_firefly_bush_near_water"
     ],
     [
@@ -177,5 +155,5 @@
     ]
   ],
   "has_precipitation": false,
-  "temperature": 2.0
+  "temperature": 1.9
 }

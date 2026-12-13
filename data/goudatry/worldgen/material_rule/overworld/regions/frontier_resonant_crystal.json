@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:amethyst_block"
+              "result_state": "goudatry:resonant_crystal"
             }
           },
           {
@@ -34,7 +34,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:amethyst_block"
+              "result_state": "goudatry:resonant_crystal"
             }
           },
           {
@@ -48,7 +48,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:amethyst_block"
+              "result_state": "goudatry:resonant_crystal"
             }
           },
           {
@@ -62,7 +62,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:amethyst_block"
+              "result_state": "goudatry:resonant_crystal"
             }
           }
         ]

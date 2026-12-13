@@ -7,6 +7,7 @@
         "sound": "minecraft:music.overworld.desert"
       }
     },
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -106,7 +107,9 @@
       "modifier": "overlay"
     },
     "minecraft:gameplay/snow_golem_melts": true,
-    "minecraft:visual/sky_color": "#6eb1ff"
+    "minecraft:visual/fog_color": "#e1e2d6",
+    "minecraft:visual/sky_color": "#78a7ff",
+    "minecraft:visual/water_fog_color": "#46c0c5"
   },
   "carvers": [
     "minecraft:cave",
@@ -115,7 +118,9 @@
   ],
   "downfall": 0.0,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#40c8bc",
+    "foliage_color": "#58b157",
+    "grass_color": "#60a942"
   },
   "features": [
     [],
@@ -158,20 +163,15 @@
     ],
     [
       "minecraft:glow_lichen",
-      "minecraft:flower_default",
-      "minecraft:patch_grass_badlands",
-      "minecraft:patch_dry_grass_desert",
-      "minecraft:patch_dead_bush_2",
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_sugar_cane_desert",
-      "minecraft:patch_pumpkin",
-      "minecraft:patch_cactus_desert"
+      "minecraft:patch_pumpkin"
     ],
     [
       "minecraft:freeze_top_layer"
     ]
   ],
   "has_precipitation": false,
-  "temperature": 2.0
+  "temperature": 1.8
 }

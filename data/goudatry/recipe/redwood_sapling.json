@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " L ",
+    "LSL",
+    " L "
+  ],
+  "key": {
+    "L": "goudatry:redwood_leaves",
+    "S": "minecraft:spruce_sapling"
+  },
+  "result": {
+    "id": "goudatry:redwood_sapling",
+    "count": 1
+  }
+}

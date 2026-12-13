@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:obsidian"
+              "result_state": "goudatry:starfall_glass"
             }
           },
           {
@@ -34,7 +34,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:obsidian"
+              "result_state": "goudatry:starfall_glass"
             }
           },
           {
@@ -48,7 +48,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:obsidian"
+              "result_state": "goudatry:starfall_glass"
             }
           },
           {
@@ -62,7 +62,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:obsidian"
+              "result_state": "goudatry:starfall_glass"
             }
           }
         ]
@@ -79,7 +79,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:tuff"
+        "result_state": "goudatry:starfall_regolith"
       }
     }
   ]

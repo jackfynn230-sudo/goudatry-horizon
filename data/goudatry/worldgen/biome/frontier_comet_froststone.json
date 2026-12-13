@@ -1,6 +1,6 @@
 {
   "attributes": {
-    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.07,
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.025,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -8,79 +8,30 @@
           "ambient": [
             {
               "type": "minecraft:bat",
-              "count": 8,
-              "weight": 10
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 2,
+                "min_inclusive": 1
+              },
+              "weight": 2
             }
           ],
           "creature": [
             {
-              "type": "minecraft:rabbit",
+              "type": "minecraft:fox",
+              "count": 1,
+              "weight": 1
+            }
+          ],
+          "monster": [
+            {
+              "type": "minecraft:stray",
               "count": {
                 "type": "minecraft:uniform",
                 "max_inclusive": 3,
                 "min_inclusive": 2
               },
               "weight": 10
-            },
-            {
-              "type": "minecraft:polar_bear",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 2,
-                "min_inclusive": 1
-              },
-              "weight": 1
-            }
-          ],
-          "monster": [
-            {
-              "type": "minecraft:spider",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:zombie",
-              "count": 4,
-              "weight": 95
-            },
-            {
-              "type": "minecraft:zombie_villager",
-              "count": 1,
-              "weight": 5
-            },
-            {
-              "type": "minecraft:skeleton",
-              "count": 4,
-              "weight": 20
-            },
-            {
-              "type": "minecraft:creeper",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:slime",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:enderman",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 4,
-                "min_inclusive": 1
-              },
-              "weight": 10
-            },
-            {
-              "type": "minecraft:witch",
-              "count": 1,
-              "weight": 5
-            },
-            {
-              "type": "minecraft:stray",
-              "count": 4,
-              "weight": 80
             }
           ],
           "underground_water_creature": [
@@ -98,16 +49,22 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#7fa1ff"
+    "minecraft:visual/cloud_color": "#cc8eb6c7",
+    "minecraft:visual/fog_color": "#6b8ca9",
+    "minecraft:visual/sky_color": "#182340",
+    "minecraft:visual/star_brightness": 0.8,
+    "minecraft:visual/water_fog_color": "#264861"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.5,
+  "downfall": 0,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#6aacc5",
+    "grass_color": "#729c9a",
+    "foliage_color": "#95d2c9"
   },
   "features": [
     [],
@@ -122,10 +79,7 @@
       "minecraft:monster_room",
       "minecraft:monster_room_deep"
     ],
-    [
-      "minecraft:ice_spike",
-      "minecraft:ice_patch"
-    ],
+    [],
     [],
     [
       "minecraft:ore_dirt",
@@ -149,9 +103,6 @@
     ],
     [
       "minecraft:glow_lichen",
-      "minecraft:trees_snowy",
-      "minecraft:flower_default",
-      "minecraft:patch_grass_badlands",
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_pumpkin",
@@ -162,6 +113,6 @@
       "minecraft:freeze_top_layer"
     ]
   ],
-  "has_precipitation": true,
+  "has_precipitation": false,
   "temperature": 0.0
 }

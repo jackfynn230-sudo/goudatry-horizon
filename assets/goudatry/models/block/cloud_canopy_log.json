@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "side": "goudatry:block/cloud_canopy_log",
+    "end": "goudatry:block/cloud_canopy_log_top"
+  }
+}

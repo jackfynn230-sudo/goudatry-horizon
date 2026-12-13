@@ -1,0 +1,14 @@
+{
+  "values": [
+    "goudatry:redwood_log",
+    "goudatry:stripped_redwood_log",
+    "goudatry:redwood_wood",
+    "goudatry:stripped_redwood_wood",
+    "goudatry:mossy_redwood_log",
+    "goudatry:cloud_canopy_log",
+    "goudatry:stripped_cloud_canopy_log",
+    "goudatry:cloud_canopy_wood",
+    "goudatry:stripped_cloud_canopy_wood",
+    "goudatry:mossy_cloud_canopy_log"
+  ]
+}

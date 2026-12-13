@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "goudatry:block/surfaces/resonance_baffle",
+    "top": "goudatry:block/chiming_bark",
+    "bottom": "goudatry:block/chiming_bark"
+  }
+}

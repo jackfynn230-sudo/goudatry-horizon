@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:packed_ice"
+              "result_state": "goudatry:comet_froststone"
             }
           }
         ]
@@ -37,7 +37,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:packed_ice"
+        "result_state": "goudatry:comet_froststone"
       }
     }
   ]

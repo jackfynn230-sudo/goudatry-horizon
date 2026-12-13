@@ -5,7 +5,16 @@ the mod change them without touching other world types:
 
 - each copy leaves out vanilla's valuable ore features, which sit at vanilla's heights (or at
   the bottom of the world). `src/terrain/ores.rs` places ores by depth below the ground instead;
+- each copy can leave out more vanilla features (`strip`): the base biomes the roots of every
+  Java family switched on in `BASE_STRIPS` (`FAMILIES`, none on yet), the region biomes what
+  `REGION_STRIPS` names (the vanilla vegetation that clashes with the regions' own decoration);
+- the region biomes take the Java region biomes' sky, fog, water and foliage colours, climate
+  and spawns (`JAVA_BIOMES`), without ambient particles;
 - the water and ore structures can only start in GoudaTry biomes, so other presets never get them.
+
+Before writing anything it checks that every block, feature, carver, entity, noise, biome and
+rule the data names exists, in the jar, in what it writes, or in `MOD_BLOCKS` (the blocks
+`src/terrain/blocks` declares), and stops if one doesn't.
 
 Written, all from the game jar the launcher prepared (%APPDATA%/horizon-launcher/minecraft):
 
@@ -24,9 +33,12 @@ Written, all from the game jar the launcher prepared (%APPDATA%/horizon-launcher
   starts deep (Y -880 to -620), in our deep dark;
 - assets/goudatry/lang/en_us.json: the biome names (other keys are kept).
 
-Usage: python tools/gen_terrain_data.py [--jar PATH]
+Usage: python tools/gen_terrain_data.py [--jar PATH] [--strips]
+(`--strips` prints the family strip table, with the copied biomes each family's roots are in,
+and writes nothing.)
 """
 import argparse
+import fnmatch
 import json
 import os
 import shutil
@@ -74,12 +86,176 @@ SKIP_TAGS = {
 }
 
 
+# ---------------------------------------------------------------------------------------------
+# Feature strips
+#
+# The Java mod replaced vanilla vegetation family by family: each `Epic*Sources` class
+# (java/com/gouda/goudatry/terrain) names the vanilla placed-feature roots its family owned
+# (`ROOTS`), and Java stopped vanilla placing them where its own generation took over. Same
+# families here, by name. When pass 3 ports a family, it switches the family on in
+# BASE_STRIPS: its roots leave every base biome and ground variant that has them. The region
+# biomes follow REGION_STRIPS only, since the regions decorate themselves.
+#
+# Left out: Java's ore family (EpicOreSources) is ORES above, always stripped; its village,
+# desert pyramid and ruined portal families own structures, not placed features (the
+# `has_structure/*` tags decide where those start).
+# ---------------------------------------------------------------------------------------------
+
+FAMILIES = {
+    "bamboo": ["bamboo", "bamboo_light"],                                   # EpicBambooSources
+    "cherry": ["trees_cherry"],                                             # EpicCherrySources
+    "cold_tree": ["trees_grove", "trees_snowy", "trees_windswept_forest",   # EpicColdTreeSources
+                  "trees_windswept_hills"],
+    "column_plant": ["patch_cactus_decorated", "patch_cactus_desert",       # EpicColumnPlantSources
+                     "patch_sugar_cane", "patch_sugar_cane_badlands",
+                     "patch_sugar_cane_desert", "patch_sugar_cane_swamp"],
+    "conifer": ["trees_taiga"],                                             # EpicConiferSources
+    "dark_forest": ["dark_forest_vegetation"],                              # EpicDarkForestSources
+    "desert_well": ["desert_well"],                                         # EpicDesertWellSources
+    "flower": ["flower_cherry", "flower_default", "flower_flower_forest",   # EpicFlowerSources
+               "flower_meadow", "flower_pale_garden", "flower_plains", "flower_swamp",
+               "flower_warm", "pale_garden_flowers", "wildflowers_birch_forest",
+               "wildflowers_meadow"],
+    "forest_rock": ["forest_rock"],                                         # EpicForestRockSources
+    "grass": ["patch_grass_badlands", "patch_grass_forest", "patch_grass_jungle",  # EpicGrassSources
+              "patch_grass_meadow", "patch_grass_normal", "patch_grass_plain",
+              "patch_grass_savanna", "patch_grass_taiga", "patch_grass_taiga_2",
+              "patch_large_fern", "patch_tall_grass", "patch_tall_grass_2"],
+    "ground_crop": ["patch_melon", "patch_melon_sparse", "patch_pumpkin"],  # EpicGroundCropSources
+    "ice_patch": ["ice_patch"],                                             # EpicIcePatchSources
+    "ice_spike": ["ice_spike"],                                             # EpicIceSpikeSources
+    "iceberg": ["iceberg_blue", "iceberg_packed"],                          # EpicIcebergSources
+    "island_fungus": ["mushroom_island_vegetation"],                        # EpicIslandFungusSources
+    "jungle": ["trees_jungle", "trees_sparse_jungle", "bamboo_vegetation"], # EpicJungleSources
+    "kelp": ["kelp_cold", "kelp_warm"],                                     # EpicKelpSources
+    "mangrove": ["trees_mangrove"],                                         # EpicMangroveSources
+    "old_growth": ["trees_old_growth_pine_taiga",                           # EpicOldGrowthSources
+                   "trees_old_growth_spruce_taiga"],
+    "open_land": ["trees_plains", "trees_meadow", "trees_flower_forest",    # EpicOpenLandSources
+                  "trees_badlands"],
+    "pale_garden": ["pale_garden_vegetation"],                              # EpicPaleGardenSources
+    "pale_moss_patch": ["pale_moss_patch"],                                 # EpicPaleMossPatchSources
+    "savanna": ["trees_savanna", "trees_windswept_savanna"],                # EpicSavannaSources
+    "sea_pickle": ["sea_pickle"],                                           # EpicSeaPickleSources
+    "seagrass": ["seagrass_cold", "seagrass_deep", "seagrass_deep_cold",    # EpicSeagrassSources
+                 "seagrass_deep_warm", "seagrass_normal", "seagrass_river",
+                 "seagrass_swamp", "seagrass_warm"],
+    "sediment_disk": ["disk_grass"],                                        # EpicSedimentDiskSources
+    "shore_tree": ["trees_swamp", "trees_water"],                           # EpicShoreTreeSources
+    "shrub": ["patch_berry_common", "patch_berry_rare", "patch_bush",       # EpicShrubSources
+              "patch_dead_bush", "patch_dead_bush_2", "patch_dead_bush_badlands",
+              "patch_dry_grass_badlands", "patch_dry_grass_desert"],
+    "small_mushroom": ["brown_mushroom_taiga", "red_mushroom_taiga"],       # EpicSmallMushroomSources
+    "special": ["patch_sunflower", "patch_leaf_litter",                     # EpicSpecialSources
+                "patch_firefly_bush_near_water", "patch_firefly_bush_near_water_swamp",
+                "patch_firefly_bush_swamp"],
+    "surface_ice": ["freeze_top_layer"],                                    # EpicSurfaceIceSources
+    "tall_birch": ["birch_tall"],                                           # EpicTallBirchSources
+    "waterlily": ["patch_waterlily"],                                       # EpicWaterlilySources
+    "woodland": ["trees_birch_and_oak_leaf_litter", "trees_birch"],         # EpicWoodlandSources
+}
+
+# Families whose vanilla roots leave the base biomes (pass 3 adds each family as it ports it).
+BASE_STRIPS = set()
+
+# What each region group leaves out: "@family" (all its roots) or a feature id or fnmatch
+# pattern, without the namespace. A group is a region, or a Cosmic or Frontier kind (by its
+# name, e.g. `violet_drift`). Every entry must match a feature of every biome in the group.
+# Vanilla grass and flowers (COVER) go only where the region places its own ground cover.
+COVER = ["@grass", "@flower"]
+REGION_STRIPS = {
+    # Badlands: the canyon places its own dead bushes, cacti and scrub.
+    "grand_canyon": ["patch_cactus_*", "patch_dead_bush*", "patch_dry_grass_*", "@grass"],
+    # Jungle: tree ferns, logs, azalea and fern cover instead.
+    "primeval_basin": ["@jungle", "@bamboo", *COVER],
+    # Meadow: the spires' own small oaks and short grass.
+    "stone_spires": ["@open_land", *COVER],
+    # Savanna: no acacias on the calcite terraces (as in Ember); no cover of its own.
+    "thermal_terraces": ["@savanna"],
+    # Mushroom fields: the chasm's own giant mushrooms.
+    "fungal_chasm": ["@island_fungus"],
+    # Desert: palms, cacti and dead bushes of its own.
+    "dune_sea": ["patch_cactus_*", "patch_dead_bush*", "patch_dry_grass_*", *COVER],
+    # Windswept hills: its own ferns and grass (vanilla oaks and spruces stay).
+    "shattered_highlands": COVER,
+    # Sparse jungle: azalea groves, cliff spruces, ferns, grass and moss carpet.
+    "karst_cenotes": ["@jungle", *COVER],
+    # Pale garden: no pale oaks, creaking hearts or pale moss; its own eyeblossoms.
+    "starfall_basin": ["@pale_garden", "@pale_moss_patch", *COVER],
+    # Stony shore: moss, azalea and seagrass of its own.
+    "moonwake": COVER,
+    # Windswept hills: its own ferns (vanilla oaks and spruces stay).
+    "thunderroot": COVER,
+    # Meadow: its own grass; no meadow trees in the limestone highlands.
+    "hollowmoon": ["@open_land", *COVER],
+    # Savanna: its own dark-oak and cherry-leaf groves; no acacias.
+    "ember_orchard": ["@savanna"],
+    # Meadow: its own ferns and seagrass; no meadow trees by the glass fins.
+    "mirrorglass": ["@open_land", *COVER],
+    # Cherry grove: the drift's crystals and roots, no cherry trees.
+    "violet_drift": ["@cherry"],
+    # Pale garden: the Eclipse trees and tulips instead.
+    "eclipse_gardens": ["@pale_garden", "@pale_moss_patch", *COVER],
+    # Meadow: no meadow trees among the opal.
+    "aurora_reach": ["@open_land"],
+    # Ice spikes: no snowy-plains trees; its own frost ribs, arches and snow, not vanilla's
+    # ice spikes and packed-ice patches.
+    "cometveil_tundra": ["@cold_tree", "@ice_spike", "@ice_patch", *COVER],
+    # Flower forest: the chiming trees instead of its trees.
+    "resonant_wilds": ["@open_land"],
+}
+
+
+def strip_patterns(entries):
+    """The id patterns of strip entries ("@family" or a pattern)."""
+    out = []
+    for e in entries:
+        if e.startswith("@"):
+            if e[1:] not in FAMILIES:
+                raise SystemExit(f"No feature family {e[1:]} (FAMILIES)")
+            out += FAMILIES[e[1:]]
+        else:
+            out.append(e)
+    return out
+
+
+def strip(biome, patterns):
+    """Leave every feature matching one of `patterns` out of `biome`; answer the ids left out."""
+    removed = []
+    steps = []
+    for step in biome["features"]:
+        kept = []
+        for f in step:
+            if any(fnmatch.fnmatchcase(f.removeprefix("minecraft:"), p) for p in patterns):
+                removed.append(f)
+            else:
+                kept.append(f)
+        steps.append(kept)
+    biome["features"] = steps
+    return removed
+
+
+# Files to write (path -> JSON) and to delete; nothing touches the disk until `check` passes.
+OUT = {}
+REMOVE = []
+
+
 def dump(path, obj):
-    path = os.path.join(ROOT, path)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(obj, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    OUT[path] = obj
+
+
+def flush():
+    rule_dir = os.path.join(ROOT, "data/goudatry/worldgen/material_rule")
+    if os.path.isdir(rule_dir):
+        shutil.rmtree(rule_dir)
+    for path in REMOVE:
+        os.remove(os.path.join(ROOT, path))
+    for path, obj in OUT.items():
+        path = os.path.join(ROOT, path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(obj, f, indent=2, ensure_ascii=False)
+            f.write("\n")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -133,8 +309,19 @@ NOT_UNDERWATER = "minecraft:not_underwater"
 STEEP = {"type": "minecraft:steep"}
 
 
+# The mod's own blocks the rules name, declared in code by `src/terrain/blocks/regions.rs`
+# (so not in the jar); `check` accepts these goudatry ids.
+MOD_BLOCKS = {
+    "goudatry:starfall_regolith", "goudatry:starfall_glass", "goudatry:silver_star_moss",
+    "goudatry:tempest_stone", "goudatry:charged_fulgurite", "goudatry:drift_stone",
+    "goudatry:anchor_crystal", "goudatry:aurora_opalstone", "goudatry:null_prism_ore",
+    "goudatry:comet_froststone", "goudatry:rime_crystal", "goudatry:resonant_crystal",
+}
+
+
 def block(name):
-    return {"type": "minecraft:block", "result_state": f"minecraft:{name}"}
+    """A block rule; a bare name is a vanilla block, `goudatry:...` one of MOD_BLOCKS."""
+    return {"type": "minecraft:block", "result_state": name if ":" in name else f"minecraft:{name}"}
 
 
 def when(condition, rule):
@@ -402,14 +589,19 @@ REGIONS = {
 }
 
 
-# Starfall's own blocks (Java goudatry:starfall_regolith, starfall_glass, silver_star_moss)
-# don't exist yet; vanilla stand-ins until mod blocks do.
+def cap4(top, below, to_depth=12):
+    """Java's `y >= surfaceY - 3` caps: `top` for the top four blocks, then `below`."""
+    return recipe(top, [(1, top), (2, top), (3, top)], below, to_depth)
+
+
+# Starfall's own blocks (Java EpicStarfallBasins.cap), declared by src/terrain/blocks.
+REGOLITH = "goudatry:starfall_regolith"
 REGIONS["starfall_basin"] = {
     "title": "Starfall Basin", "base": "pale_garden",
     "materials": {
-        "regolith": recipe("tuff", [], "tuff", 12),
-        "glass": recipe("obsidian", [(1, "obsidian"), (2, "obsidian"), (3, "obsidian")], "tuff", 12),
-        "moss": recipe("pale_moss_block", [(1, "pale_moss_block"), (2, "pale_moss_block"), (3, "pale_moss_block")], "tuff", 12),
+        "regolith": recipe(REGOLITH, [], REGOLITH, 12),
+        "glass": cap4("goudatry:starfall_glass", REGOLITH),
+        "moss": cap4("goudatry:silver_star_moss", REGOLITH),
     },
 }
 
@@ -481,8 +673,8 @@ REGIONS["mirrorglass"] = {
 
 
 # Cosmic and Frontier hold several kinds of region each: per-material vanilla bases and
-# names. Their own blocks (Java goudatry:tempest_stone, drift_stone, aurora_opalstone, ...)
-# don't exist yet; vanilla stand-ins until mod blocks do.
+# names. Their own blocks (Java EpicCosmicRegions.cap, EpicFrontierRegions.cap) are
+# declared by src/terrain/blocks.
 def kinds(table):
     return {m: k for k, ms in table.items() for m in ms}
 
@@ -491,30 +683,34 @@ COSMIC_KINDS = {("stony_peaks", "Tempest Crown"): ["tempest_stone", "fulgurite"]
                 ("cherry_grove", "Violet Drift"): ["drift_stone", "anchor_crystal"],
                 ("pale_garden", "Eclipse Gardens"): ["eclipse_grass", "eclipse_calcite"],
                 ("meadow", "Aurora Reach"): ["aurora_opal", "null_prism"]}
+TEMPEST = "goudatry:tempest_stone"
+DRIFT = "goudatry:drift_stone"
+OPAL = "goudatry:aurora_opalstone"
 REGIONS["cosmic"] = {
     "title": "Cosmic", "base": "meadow",
     "kinds": kinds(COSMIC_KINDS),
     "materials": {
-        "tempest_stone": recipe("deepslate", [], "deepslate", 12),
-        "fulgurite": recipe("tinted_glass", [(1, "tinted_glass"), (2, "tinted_glass"), (3, "tinted_glass")], "deepslate", 12),
-        "drift_stone": recipe("purpur_block", [], "purpur_block", 12),
-        "anchor_crystal": recipe("amethyst_block", [(1, "amethyst_block"), (2, "amethyst_block"), (3, "amethyst_block")], "purpur_block", 12),
+        "tempest_stone": recipe(TEMPEST, [], TEMPEST, 12),
+        "fulgurite": cap4("goudatry:charged_fulgurite", TEMPEST),
+        "drift_stone": recipe(DRIFT, [], DRIFT, 12),
+        "anchor_crystal": cap4("goudatry:anchor_crystal", DRIFT),
         "eclipse_grass": recipe("grass_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "stone", 12),
         "eclipse_calcite": recipe("calcite", [], "calcite", 12),
-        "aurora_opal": recipe("prismarine", [], "prismarine", 12),
-        "null_prism": recipe("crying_obsidian", [(1, "crying_obsidian"), (2, "crying_obsidian"), (3, "crying_obsidian")], "prismarine", 12),
+        "aurora_opal": recipe(OPAL, [], OPAL, 12),
+        "null_prism": cap4("goudatry:null_prism_ore", OPAL),
     },
 }
 FRONTIER_KINDS = {("ice_spikes", "Cometveil Tundra"): ["comet_froststone", "rime_crystal"],
                   ("flower_forest", "Resonant Wilds"): ["resonant_moss", "resonant_crystal"]}
+FROSTSTONE = "goudatry:comet_froststone"
 REGIONS["frontier"] = {
     "title": "Frontier", "base": "meadow",
     "kinds": kinds(FRONTIER_KINDS),
     "materials": {
-        "comet_froststone": recipe("packed_ice", [], "packed_ice", 12),
-        "rime_crystal": recipe("blue_ice", [(1, "blue_ice"), (2, "blue_ice"), (3, "blue_ice")], "packed_ice", 12),
+        "comet_froststone": recipe(FROSTSTONE, [], FROSTSTONE, 12),
+        "rime_crystal": cap4("goudatry:rime_crystal", FROSTSTONE),
         "resonant_moss": recipe("moss_block", [(1, "dirt"), (2, "dirt"), (3, "dirt")], "stone", 12),
-        "resonant_crystal": recipe("amethyst_block", [(1, "amethyst_block"), (2, "amethyst_block"), (3, "amethyst_block")], "stone", 12),
+        "resonant_crystal": cap4("goudatry:resonant_crystal", "stone"),
     },
 }
 
@@ -523,6 +719,150 @@ def region_base(spec, mat):
     """The vanilla biome a region biome copies, and its name."""
     kind = spec.get("kinds", {}).get(mat)
     return kind if kind else (spec["base"], spec["title"])
+
+
+def region_group(name, mat):
+    """A region biome's group: its Cosmic or Frontier kind (`violet_drift`), else its region."""
+    kind = REGIONS[name].get("kinds", {}).get(mat)
+    return kind[1].lower().replace(" ", "_") if kind else name
+
+
+# ---------------------------------------------------------------------------------------------
+# The Java region biomes' look and life
+#
+# Each region biome takes from its Java region biome
+# (resources/data/goudatry/worldgen/biome/<java>.json of the Java mod): precipitation,
+# temperature and downfall; water, grass and foliage colours; the sky, fog, water-fog, cloud,
+# star and sky-light attributes; the creature spawn chance; and spawns, category by category
+# (a category the Java biome doesn't list keeps the vanilla base's, so a region whose Java
+# biome named only its animals still has its monsters). Ambient particles are never copied
+# (no vanilla 2-D particles). Converted to the 26.3 format: hex colours, the sky, fog and
+# water-fog colours as attributes, spawns in `gameplay/natural_mob_spawns`.
+# ---------------------------------------------------------------------------------------------
+
+def java_biome(climate, colors, visuals, spawn_chance, spawns):
+    """climate (precipitation, temperature, downfall); colors (effects); visuals (attributes
+    under minecraft:visual/); spawns {category: [(entity, weight, min, max)]}."""
+    return {"climate": climate, "colors": colors, "visuals": visuals,
+            "spawn_chance": spawn_chance, "spawns": spawns}
+
+
+JAVA_BIOMES = {
+    "grand_canyon_region": java_biome((False, 1.9, 0.0), {'water_color': '#3f76e4', 'foliage_color': '#90814d', 'grass_color': '#a09b66'},
+        {'sky_color': '#78a7ff', 'fog_color': '#c0c0c0', 'water_fog_color': '#040725'},
+        0.1, {'creature': [('armadillo', 6, 1, 2)]}),
+    "primeval_fern_basin": java_biome((True, 1.15, 0.95), {'water_color': '#3598a2', 'foliage_color': '#379845', 'grass_color': '#59b259'},
+        {'sky_color': '#78a7ff', 'fog_color': '#abd8af', 'water_fog_color': '#040725'},
+        0.1, {'creature': [('parrot', 40, 1, 2)]}),
+    "stone_spire_uplands": java_biome((True, 0.65, 0.65), {'water_color': '#3f76e4', 'foliage_color': '#619961', 'grass_color': '#79c05a'},
+        {'sky_color': '#78a7ff', 'fog_color': '#bbbbbb', 'water_fog_color': '#040725'},
+        0.1, {'creature': [('sheep', 12, 4, 4), ('pig', 10, 4, 4), ('chicken', 10, 4, 4), ('cow', 8, 4, 4), ('llama', 5, 4, 6)]}),
+    "geothermal_terraces": java_biome((True, 1.5, 0.25), {'water_color': '#42c8c4', 'foliage_color': '#8ba95a', 'grass_color': '#9ab86b'},
+        {'fog_color': '#cbdcda', 'water_fog_color': '#46c2b4', 'sky_color': '#78a7ff'},
+        0.1, {}),
+    "fungal_chasms": java_biome((True, 0.7, 0.85), {'water_color': '#41756e', 'foliage_color': '#68af53', 'grass_color': '#6ea666'},
+        {'fog_color': '#64886d', 'sky_color': '#7e8bc9', 'water_fog_color': '#46c0c5'},
+        0.1, {'creature': [('mooshroom', 8, 4, 8)]}),
+    "storm_coast": java_biome((True, 0.45, 0.8), {'water_color': '#345b5d', 'foliage_color': '#8ba95a', 'grass_color': '#9ab86b'},
+        {'fog_color': '#99a4b2', 'sky_color': '#6b7c8a', 'water_fog_color': '#46c0c5'},
+        0.1, {'water_ambient': [('cod', 15, 3, 6), ('salmon', 15, 1, 5)], 'water_creature': [('squid', 3, 1, 4), ('nautilus', 2, 1, 1)]}),
+    "dune_seas": java_biome((False, 1.8, 0.0), {'water_color': '#40c8bc', 'foliage_color': '#58b157', 'grass_color': '#60a942'},
+        {'fog_color': '#d7dda5', 'sky_color': '#78a7ff', 'water_fog_color': '#46c0c5'},
+        0.1, {'creature': [('rabbit', 12, 2, 3), ('camel', 1, 1, 1)]}),
+    "salt_basins": java_biome((False, 1.8, 0.0), {'water_color': '#40c8bc', 'foliage_color': '#58b157', 'grass_color': '#60a942'},
+        {'fog_color': '#e1e2d6', 'sky_color': '#78a7ff', 'water_fog_color': '#46c0c5'},
+        0.1, {}),
+    "shattered_highlands": java_biome((True, 0.55, 0.65), {'water_color': '#40c8bc', 'foliage_color': '#879c69', 'grass_color': '#90bd6b'},
+        {'fog_color': '#b4d0c4', 'sky_color': '#78a7ff', 'water_fog_color': '#46c0c5'},
+        0.1, {'creature': [('sheep', 12, 4, 4), ('pig', 10, 4, 4), ('chicken', 10, 4, 4), ('cow', 8, 4, 4), ('llama', 5, 4, 6)]}),
+    "limestone_karst": java_biome((True, 0.74, 0.85), {'water_color': '#456a86', 'foliage_color': '#5abf35', 'grass_color': '#75c946'},
+        {'fog_color': '#a9d9c2', 'sky_color': '#78a7ff', 'water_fog_color': '#46c0c5'},
+        0.1, {'creature': [('goat', 5, 1, 3)]}),
+    "cenote_gardens": java_biome((True, 0.81, 0.94), {'water_color': '#39c8f6', 'foliage_color': '#48005a', 'grass_color': '#5cea21'},
+        {'fog_color': '#a9d9c2', 'sky_color': '#78a7ff', 'water_fog_color': '#46c0c5'},
+        0.1, {'axolotls': [('axolotl', 10, 4, 6)], 'water_ambient': [('tropical_fish', 25, 8, 8)]}),
+    "starfall_basin": java_biome((False, 0.42, 0), {'water_color': '#7768aa', 'foliage_color': '#cbd8e8', 'grass_color': '#b6b6d2'},
+        {'fog_color': '#56527c', 'sky_color': '#33375f', 'water_fog_color': '#322b55'},
+        0.015, {'creature': [('sheep', 1, 1, 1)], 'monster': [('enderman', 4, 1, 2), ('skeleton', 10, 2, 3)], 'ambient': [('bat', 2, 1, 2)]}),
+    "moonwake_coast": java_biome((True, 0.53, 0.78), {'water_color': '#24867f', 'foliage_color': '#647468', 'grass_color': '#717a6a'},
+        {'fog_color': '#899fb1', 'sky_color': '#819ac9', 'water_fog_color': '#26c943'},
+        0.06, {'ambient': [('bat', 6, 1, 2)], 'water_ambient': [('cod', 11, 2, 4), ('salmon', 7, 1, 3)], 'water_creature': [('squid', 3, 1, 2)]}),
+    "thunderroot_escarpment": java_biome((False, 0.47, 0), {'water_color': '#386079', 'grass_color': '#636969', 'foliage_color': '#596555'},
+        {'fog_color': '#3f485b', 'sky_color': '#414e68', 'cloud_color': '#ff3c4658', 'water_fog_color': '#19473f'},
+        0.016, {'creature': [('fox', 1, 1, 1)], 'monster': [('skeleton', 6, 1, 2)]}),
+    "hollowmoon_highlands": java_biome((False, 0.51, 0), {'water_color': '#467592', 'grass_color': '#808b8a', 'foliage_color': '#746ba0'},
+        {'fog_color': '#6e779c', 'sky_color': '#4b4266', 'cloud_color': '#ffc5c6db', 'water_fog_color': '#262c55'},
+        0.008, {'creature': [('goat', 1, 1, 1)]}),
+    "ember_orchard": java_biome((False, 0.95, 0), {'water_color': '#547c2e', 'grass_color': '#888f3a', 'foliage_color': '#a86c3c'},
+        {'fog_color': '#78524c', 'sky_color': '#857447', 'cloud_color': '#ffcf9e77', 'water_fog_color': '#2e041e'},
+        0.015, {'creature': [('pig', 1, 1, 1)]}),
+    "mirrorglass_reach": java_biome((False, 0.61, 0.14), {'water_color': '#41bd98', 'grass_color': '#708b92', 'foliage_color': '#647c89'},
+        {'fog_color': '#76b295', 'sky_color': '#5a918f', 'cloud_color': '#ffb8d6cd', 'water_fog_color': '#172b5a'},
+        0.009, {'water_ambient': [('tropical_fish', 2, 1, 3)], 'creature': [('frog', 1, 1, 1)]}),
+    "tempest_crown": java_biome((False, 0.42, 0), {'water_color': '#4a3f72', 'grass_color': '#444755', 'foliage_color': '#52506a'},
+        {'fog_color': '#2c243a', 'sky_color': '#332644', 'cloud_color': '#ff352841', 'water_fog_color': '#292439'},
+        0.01, {'creature': [('goat', 1, 1, 1)], 'monster': [('skeleton', 10, 2, 3), ('zombie', 7, 2, 3)], 'ambient': [('bat', 2, 1, 2)]}),
+    "violet_drift": java_biome((False, 0.42, 0), {'water_color': '#6e87cf', 'grass_color': '#9c87b1', 'foliage_color': '#8aa4c6'},
+        {'fog_color': '#b8a2d5', 'sky_color': '#78659c', 'cloud_color': '#bfa999cb', 'water_fog_color': '#655680'},
+        0.02, {'creature': [('parrot', 1, 1, 1)], 'monster': [('enderman', 7, 1, 2)], 'ambient': [('bat', 2, 1, 2)]}),
+    "eclipse_gardens": java_biome((False, 0.42, 0), {'water_color': '#a0a8f0', 'grass_color': '#b6b6d4', 'foliage_color': '#dfe9f2'},
+        {'fog_color': '#8d92bf', 'sky_color': '#333653', 'sun_angle': 85.0, 'moon_angle': 85.0, 'star_brightness': 0.65, 'sky_light_color': '#d8d4ff', 'sky_light_factor': 0.75, 'cloud_color': '#aa52516f', 'water_fog_color': '#707098'},
+        0.045, {'creature': [('rabbit', 2, 1, 1), ('sheep', 5, 1, 2), ('chicken', 4, 1, 2)], 'ambient': [('bat', 2, 1, 2)]}),
+    "aurora_reach": java_biome((False, 0.42, 0), {'water_color': '#80d5ce', 'grass_color': '#accec4', 'foliage_color': '#bbdacd'},
+        {'fog_color': '#a2c9db', 'sky_color': '#506f8c', 'star_brightness': 0.55, 'cloud_color': '#99b0d8d9', 'water_fog_color': '#578c9a'},
+        0.01, {'monster': [('enderman', 5, 1, 2)], 'ambient': [('bat', 2, 1, 2)]}),
+    "cometveil_tundra": java_biome((False, 0.0, 0), {'water_color': '#6aacc5', 'grass_color': '#729c9a', 'foliage_color': '#95d2c9'},
+        {'fog_color': '#6b8ca9', 'sky_color': '#182340', 'star_brightness': 0.8, 'cloud_color': '#cc8eb6c7', 'water_fog_color': '#264861'},
+        0.025, {'creature': [('fox', 1, 1, 1)], 'monster': [('stray', 10, 2, 3)], 'ambient': [('bat', 2, 1, 2)]}),
+    "resonant_wilds": java_biome((False, 0.55, 0), {'water_color': '#9975b8', 'grass_color': '#8e79a5', 'foliage_color': '#e6a8bb'},
+        {'fog_color': '#876b97', 'sky_color': '#463157', 'star_brightness': 0.4, 'cloud_color': '#bb795d8d', 'water_fog_color': '#50345b'},
+        0.035, {'creature': [('fox', 3, 1, 1), ('wolf', 2, 1, 2), ('chicken', 3, 1, 2)], 'monster': [('spider', 7, 2, 3), ('skeleton', 5, 1, 2)], 'ambient': [('bat', 2, 1, 2)]}),
+}
+
+# The Java biome of each region group, or of one region biome (Java's salt basins and cenote
+# gardens were biomes of their own inside the dunes and the karst).
+REGION_LOOKS = {
+    "grand_canyon": "grand_canyon_region", "primeval_basin": "primeval_fern_basin",
+    "stone_spires": "stone_spire_uplands", "thermal_terraces": "geothermal_terraces",
+    "fungal_chasm": "fungal_chasms", "storm_coast": "storm_coast", "dune_sea": "dune_seas",
+    "dune_sea_salt": "salt_basins", "shattered_highlands": "shattered_highlands",
+    "karst_cenotes": "limestone_karst", "karst_cenotes_silt": "cenote_gardens",
+    "starfall_basin": "starfall_basin", "moonwake": "moonwake_coast",
+    "thunderroot": "thunderroot_escarpment", "hollowmoon": "hollowmoon_highlands",
+    "ember_orchard": "ember_orchard", "mirrorglass": "mirrorglass_reach",
+    "tempest_crown": "tempest_crown", "violet_drift": "violet_drift",
+    "eclipse_gardens": "eclipse_gardens", "aurora_reach": "aurora_reach",
+    "cometveil_tundra": "cometveil_tundra", "resonant_wilds": "resonant_wilds",
+}
+PARTICLES = ("minecraft:visual/ambient_particles",)
+
+
+def no_particles(biome):
+    for k in PARTICLES:
+        biome.get("attributes", {}).pop(k, None)
+
+
+def apply_look(biome, java):
+    """Give a region biome copy its Java biome's look and spawns (see above)."""
+    biome["has_precipitation"], biome["temperature"], biome["downfall"] = java["climate"]
+    biome["effects"].update(java["colors"])
+    attrs = biome.setdefault("attributes", {})
+    for k, v in java["visuals"].items():
+        attrs[f"minecraft:visual/{k}"] = v
+    attrs["minecraft:gameplay/creature_world_gen_spawn_probability"] = java["spawn_chance"]
+    if java["spawns"]:
+        spawns = attrs.setdefault("minecraft:gameplay/natural_mob_spawns",
+                                  {"argument": {"spawn_costs": {}, "spawns_by_category": {}},
+                                   "modifier": "overlay"})
+        by_category = spawns["argument"]["spawns_by_category"]
+        for category, entries in java["spawns"].items():
+            by_category[category] = [
+                {"type": f"minecraft:{e}",
+                 "count": lo if lo == hi else {"type": "minecraft:uniform", "max_inclusive": hi, "min_inclusive": lo},
+                 "weight": w}
+                for e, w, lo, hi in entries]
+    no_particles(biome)
+    biome["attributes"] = dict(sorted(attrs.items()))
 
 
 def region_biomes():
@@ -612,37 +952,178 @@ def surface_rules():
     return len(files)
 
 
+def print_strips(load):
+    """The family strip table: each family's roots, and the copied biomes that carry them."""
+    bases = sorted(set(BIOMES) | {region_base(s, m)[0] for s in REGIONS.values() for m in s["materials"]})
+    features = {b: {f.removeprefix("minecraft:") for step in load(f"data/minecraft/worldgen/biome/{b}.json")["features"]
+                    for f in step} for b in bases}
+    for fam, roots in FAMILIES.items():
+        on = "ON " if fam in BASE_STRIPS else "off"
+        print(f"{on} {fam}: {', '.join(roots)}")
+        for r in roots:
+            where = [b for b in bases if r in features[b]]
+            print(f"      {r}: {', '.join(where) if where else '(in no copied biome)'}")
+
+
+def check(names, load):
+    """Stop unless everything the data names exists (see the module doc); answer a summary."""
+    # Registry ids by folder: worldgen/<registry>/<path> -> ("worldgen/<registry>", "minecraft:<path>").
+    jar_ids = {}
+    for n in names:
+        if n.startswith("data/minecraft/worldgen/") and n.endswith(".json"):
+            parts = n[len("data/minecraft/"):-len(".json")].split("/")
+            jar_ids.setdefault("/".join(parts[:2]), set()).add("minecraft:" + "/".join(parts[2:]))
+    blocks = {f"minecraft:{n[len('assets/minecraft/blockstates/'):-len('.json')]}" for n in names
+              if n.startswith("assets/minecraft/blockstates/") and n.endswith(".json")} | MOD_BLOCKS
+    ours = {}
+    for path in OUT:
+        if path.startswith("data/goudatry/worldgen/"):
+            parts = path[len("data/goudatry/"):-len(".json")].split("/")
+            ours.setdefault("/".join(parts[:2]), set()).add("goudatry:" + "/".join(parts[2:]))
+    on_disk = os.path.join(ROOT, "data/goudatry/worldgen/noise_settings")
+    for kind in ("noise", "biome", "material_rule"):
+        ours.setdefault(f"worldgen/{kind}", set())
+
+    def exists(kind, ident):
+        return ident in jar_ids.get(kind, set()) or ident in ours.get(kind, set())
+
+    problems = []
+    counts = {"blocks": set(), "features": set(), "rules": set(), "entities": set()}
+
+    def walk_rule(node, where, key=None):
+        if isinstance(node, str):
+            if key in ("then_run", "sequence", None):
+                counts["rules"].add(node)
+                if not exists("worldgen/material_rule", node):
+                    problems.append(f"{where}: no material rule {node}")
+            elif key in ("if_true", "invert"):
+                if not exists("worldgen/material_condition", node):
+                    problems.append(f"{where}: no material condition {node}")
+            return
+        if isinstance(node, list):
+            for v in node:
+                walk_rule(v, where, key)
+            return
+        if not isinstance(node, dict):
+            return
+        t = node.get("type")
+        if t == "minecraft:block":
+            state = node["result_state"]
+            name = state if isinstance(state, str) else state["Name"]
+            counts["blocks"].add(name)
+            if name.split("[")[0] not in blocks:
+                problems.append(f"{where}: no block {name}")
+        elif t == "minecraft:noise_threshold":
+            if not exists("worldgen/noise", node["noise"]):
+                problems.append(f"{where}: no noise {node['noise']}")
+        elif t == "minecraft:biome":
+            ids = node["biome_is"] if isinstance(node["biome_is"], list) else [node["biome_is"]]
+            for b in ids:
+                if not exists("worldgen/biome", b):
+                    problems.append(f"{where}: no biome {b}")
+        for k, v in node.items():
+            if k not in ("type", "result_state", "noise", "biome_is", "surface_type", "anchor"):
+                walk_rule(v, where, k)
+
+    entity_names = load("assets/minecraft/lang/en_us.json")
+    for path, obj in OUT.items():
+        if path.startswith("data/goudatry/worldgen/material_rule/"):
+            walk_rule(obj, path, None)
+        elif path.startswith("data/goudatry/worldgen/biome/"):
+            for step in obj["features"]:
+                for f in step:
+                    counts["features"].add(f)
+                    if not exists("worldgen/placed_feature", f):
+                        problems.append(f"{path}: no placed feature {f}")
+            carvers = obj.get("carvers", [])
+            for c in [carvers] if isinstance(carvers, str) else carvers:
+                if not exists("worldgen/configured_carver", c) and not exists("worldgen/carver", c):
+                    problems.append(f"{path}: no carver {c}")
+            spawns = obj.get("attributes", {}).get("minecraft:gameplay/natural_mob_spawns")
+            for entries in (spawns or {}).get("argument", {}).get("spawns_by_category", {}).values():
+                for e in entries:
+                    counts["entities"].add(e["type"])
+                    if f"entity.minecraft.{e['type'].removeprefix('minecraft:')}" not in entity_names:
+                        problems.append(f"{path}: no entity {e['type']}")
+            for k in PARTICLES:
+                if k in obj.get("attributes", {}):
+                    problems.append(f"{path}: ambient particles")
+    # The noise settings (hand-written) name our rule tree.
+    if os.path.isdir(on_disk):
+        for n in os.listdir(on_disk):
+            with open(os.path.join(on_disk, n), encoding="utf-8") as f:
+                rule = json.load(f).get("surface_rule")
+            if rule is not None:
+                walk_rule(rule, f"noise_settings/{n}", None)
+    # Every family root and strip entry names a real vanilla feature.
+    placed = {i.removeprefix("minecraft:") for i in jar_ids.get("worldgen/placed_feature", set())}
+    for fam, roots in FAMILIES.items():
+        for r in roots:
+            if r not in placed:
+                problems.append(f"family {fam}: no placed feature minecraft:{r}")
+    for fam in BASE_STRIPS:
+        if fam not in FAMILIES:
+            problems.append(f"BASE_STRIPS: no family {fam}")
+    groups = {region_group(r, m) for r, s in REGIONS.items() for m in s["materials"]}
+    for g, entries in REGION_STRIPS.items():
+        if g not in groups:
+            problems.append(f"REGION_STRIPS: no region group {g}")
+        for e in entries:
+            if e.startswith("@") and e[1:] not in FAMILIES:
+                problems.append(f"REGION_STRIPS {g}: no family {e}")
+    for g in groups:
+        if g not in REGION_LOOKS:
+            problems.append(f"REGION_LOOKS: no Java biome for {g}")
+    if problems:
+        raise SystemExit("Data check failed:\n  " + "\n  ".join(problems))
+    return (f"checked {len(counts['blocks'])} blocks, {len(counts['features'])} placed features, "
+            f"{len(counts['rules'])} rule references, {len(counts['entities'])} entities")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jar", default=DEFAULT_JAR)
-    jar = zipfile.ZipFile(ap.parse_args().jar)
+    ap.add_argument("--strips", action="store_true")
+    args = ap.parse_args()
+    jar = zipfile.ZipFile(args.jar)
     names = jar.namelist()
 
     def load(name):
         return json.loads(jar.read(name))
 
     data = "data/minecraft/"
+    if args.strips:
+        print_strips(load)
+        return
 
-    # Biome copies, minus vanilla's valuable ores.
+    # Biome copies, minus vanilla's valuable ores and the switched-on families.
     removed = 0
+    base_strip = strip_patterns(f"@{f}" for f in sorted(BASE_STRIPS))
     for b in BIOMES:
         biome = load(f"{data}worldgen/biome/{b}.json")
-        steps = []
-        for step in biome["features"]:
-            kept = [f for f in step if f.removeprefix("minecraft:") not in ORES]
-            removed += len(step) - len(kept)
-            steps.append(kept)
-        biome["features"] = steps
+        removed += len(strip(biome, ORES))
+        family_removed = strip(biome, base_strip)
+        if family_removed:
+            print(f"  {b}: left out {', '.join(f.removeprefix('minecraft:') for f in family_removed)}")
+        no_particles(biome)
         dump(f"data/goudatry/worldgen/biome/{b}.json", biome)
         if b in LAND:
             for g in GROUNDS:
                 dump(f"data/goudatry/worldgen/biome/{b}_{g}.json", biome)
+    # Region copies, minus the vegetation their own decoration replaces, with the Java look.
+    unmatched = []
     for name, spec in REGIONS.items():
         for mat in spec["materials"]:
+            group = region_group(name, mat)
             biome = load(f"{data}worldgen/biome/{region_base(spec, mat)[0]}.json")
-            biome["features"] = [[f for f in step if f.removeprefix("minecraft:") not in ORES]
-                                 for step in biome["features"]]
+            removed += len(strip(biome, ORES))
+            for e in REGION_STRIPS.get(group, []):
+                if not strip(biome, strip_patterns([e])):
+                    unmatched.append(f"{name}_{mat} ({region_base(spec, mat)[0]}): {e}")
+            apply_look(biome, JAVA_BIOMES[REGION_LOOKS.get(f"{name}_{mat}", REGION_LOOKS[group])])
             dump(f"data/goudatry/worldgen/biome/{name}_{mat}.json", biome)
+    if unmatched:
+        raise SystemExit("Strip entries that match no feature of their biome:\n  " + "\n  ".join(unmatched))
     print(f"{len(BIOMES)} biomes copied with {len(LAND) * len(GROUNDS)} ground variants, "
           f"{len(region_biomes())} region biomes, {removed} ore features left out")
 
@@ -670,7 +1151,7 @@ def main():
             dump(target, {"replace": False, "values": add})
             tags += 1
         elif os.path.exists(os.path.join(ROOT, target)):
-            os.remove(os.path.join(ROOT, target))
+            REMOVE.append(target)
     print(f"{tags} vanilla biome tags extended")
 
     ours = ([f"goudatry:{b}" for b in BIOMES] + [f"goudatry:{b}_{g}" for g in GROUNDS for b in LAND]
@@ -679,9 +1160,8 @@ def main():
     dump("data/goudatry/tags/worldgen/biome/has_structure/wild_water.json",
          {"values": ["goudatry:river", "goudatry:frozen_river", "goudatry:deep_ocean", "goudatry:deep_frozen_ocean"]})
     dump("data/goudatry/tags/worldgen/biome/has_structure/ancient_city.json", {"values": ["goudatry:deep_dark"]})
-    dump("data/goudatry/tags/worldgen/biome/has_structure/wild_decor.json",
-         {"values": [f"goudatry:{b}" for b in region_biomes()]
-                    + [f"goudatry:{b}" for b in ("ocean", "deep_ocean", "warm_ocean", "frozen_ocean", "deep_frozen_ocean")]})
+    # The decoration starts anywhere in the Wild Overworld: every biome of ours.
+    dump("data/goudatry/tags/worldgen/biome/has_structure/wild_decor.json", {"values": ours})
 
     # Surface rules: our own ground (surface_rules), plus vanilla's bedrock, ore veins and
     # deepslate, copied with every biome condition also matching our copies.
@@ -707,9 +1187,6 @@ def main():
             return out
         return node
 
-    rule_dir = os.path.join(ROOT, "data/goudatry/worldgen/material_rule")
-    if os.path.isdir(rule_dir):
-        shutil.rmtree(rule_dir)
     todo, copied = ["overworld/copper_ore_vein", "overworld/iron_ore_vein", "overworld/underground"], set()
     while todo:
         r = todo.pop()
@@ -747,6 +1224,9 @@ def main():
         for mat in spec["materials"]:
             lang[f"biome.goudatry.{name}_{mat}"] = region_base(spec, mat)[1]
     dump("assets/goudatry/lang/en_us.json", lang)
+
+    print(check(names, load))
+    flush()
 
 
 if __name__ == "__main__":

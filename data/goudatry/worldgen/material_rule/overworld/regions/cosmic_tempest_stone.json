@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:deepslate"
+              "result_state": "goudatry:tempest_stone"
             }
           }
         ]
@@ -37,7 +37,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:deepslate"
+        "result_state": "goudatry:tempest_stone"
       }
     }
   ]

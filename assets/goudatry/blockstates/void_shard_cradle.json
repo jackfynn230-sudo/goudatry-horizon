@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "shard=false": {
+      "model": "goudatry:block/void_shard_cradle"
+    },
+    "shard=true": {
+      "model": "goudatry:block/void_shard_cradle"
+    }
+  }
+}

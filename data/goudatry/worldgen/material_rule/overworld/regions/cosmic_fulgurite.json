@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:tinted_glass"
+              "result_state": "goudatry:charged_fulgurite"
             }
           },
           {
@@ -34,7 +34,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:tinted_glass"
+              "result_state": "goudatry:charged_fulgurite"
             }
           },
           {
@@ -48,7 +48,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:tinted_glass"
+              "result_state": "goudatry:charged_fulgurite"
             }
           },
           {
@@ -62,7 +62,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:tinted_glass"
+              "result_state": "goudatry:charged_fulgurite"
             }
           }
         ]
@@ -79,7 +79,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:deepslate"
+        "result_state": "goudatry:tempest_stone"
       }
     }
   ]

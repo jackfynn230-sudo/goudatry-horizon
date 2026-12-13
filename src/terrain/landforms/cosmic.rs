@@ -31,36 +31,33 @@
 //! centre height + 80, 114, 148 and 182, one 10% of the radius from the centre
 //! and three at 36%. The rest are `details`, over the land's top block:
 //!
-//! - Tempest: a deepslate ring of radius 29, from 3 below the ground to 11
-//!   above, with two gaps; a tinted-glass fulgurite pad (a diamond 23 across);
+//! - Tempest: a tempest-stone ring of radius 29, from 3 below the ground to 11
+//!   above, with two gaps; a charged-fulgurite pad (a diamond 23 across);
 //!   fulgurite spires 5-14 high and 7 across, one per 96-block cell, one cell
 //!   in seven.
 //! - Drift: on each terrace a 4-deep water lake lined with clay inside 23% of
-//!   it and a purpur lip 5 blocks proud around it (23-36%); one amethyst
-//!   anchor crystal in 997 columns of its outer ring; rooted-dirt roots 8-23
-//!   long hanging under it every 19 by 17 blocks. A causeway of 42 purpur
+//!   it and a drift-stone lip 5 blocks proud around it (23-36%); one anchor
+//!   crystal in 997 columns of its outer ring; rooted-dirt roots 8-23 long
+//!   hanging under it every 19 by 17 blocks. A causeway of 42 drift-stone
 //!   steps (7 across, 4 deep) spirals four fifths of a turn, from 225 blocks
 //!   out to 35, in to the first terrace, from the basin floor to its top.
 //! - Eclipse: an enclosed spring at the centre: a calcite basin 39 across,
 //!   2 blocks proud, walled 8 high from 16 blocks out with a sea-lantern crown
-//!   (two gaps), lantern cross on the floor, 7 deep in water. Birch-wood trees
-//!   16-27 high with pale oak leaf crowns 22 across, branch arms and hanging
-//!   fringes, one per 48-block cell in three of four, kept 48 blocks from the
-//!   spring; white tulips on one grass column in 41, 35 blocks out.
-//! - Aurora: a prismarine arch 7 wide along the province axis, a half-circle of
-//!   radius 55 springing 15 blocks over the centre height, its legs (|u| >
-//!   50) grounded, a crying-obsidian keystone, and a floating crying-obsidian
-//!   lens (a diamond 21 by 29) under the crown; two-block crying-obsidian
-//!   clusters on the null-prism spots.
+//!   (two gaps), lantern cross on the floor, 7 deep in water. Eclipse-bark
+//!   trees 16-27 high with eclipse-leaf crowns 22 across, branch arms and
+//!   hanging fringes, one per 48-block cell in three of four, kept 48 blocks
+//!   from the spring; white tulips on one grass column in 41, 35 blocks out.
+//! - Aurora: an aurora-opalstone arch 7 wide along the province axis, a
+//!   half-circle of radius 55 springing 15 blocks over the centre height, its
+//!   legs (|u| > 50) grounded, a null-prism keystone, and a floating
+//!   null-prism lens (a diamond 21 by 29) under the crown; two-block
+//!   null-prism clusters on the null-prism spots.
 //!
-//! Stand-ins for blocks not ported yet: tempest stone deepslate, charged
-//! fulgurite tinted glass, drift stone purpur, anchor crystal amethyst,
-//! eclipse bark birch wood, eclipse leaves pale oak leaves, aurora opalstone
-//! prismarine, null prism crying obsidian. Anchored pieces (spires, trees)
-//! root on this region's reshape of the plain geography, and plants and
-//! crystals skip columns well below it (rivers): the Java read the river-
-//! carved sample, which the regions don't hold. Sky-island and
-//! volcanic-region exclusions are dropped.
+//! The region blocks are this mod's own (`super::super::blocks::regions`),
+//! as in the Java. Anchored pieces (spires, trees) root on this region's
+//! reshape of the plain geography, and plants and crystals skip columns well
+//! below it (rivers): the Java read the river-carved sample, which the regions
+//! don't hold. Sky-island and volcanic-region exclusions are dropped.
 
 use std::f64::consts::PI;
 
@@ -694,20 +691,20 @@ pub fn boulder(salt: u64, x: i32, z: i32) -> f64 {
     (6 + ((hash >> 31) & 7)) as f64 * smooth(1.0 - radius)
 }
 
-const TEMPEST_STONE: &str = "minecraft:deepslate";
-const FULGURITE: &str = "minecraft:tinted_glass";
-const DRIFT_STONE: &str = "minecraft:purpur_block";
-const ANCHOR_CRYSTAL: &str = "minecraft:amethyst_block";
+const TEMPEST_STONE: &str = "goudatry:tempest_stone";
+const FULGURITE: &str = "goudatry:charged_fulgurite";
+const DRIFT_STONE: &str = "goudatry:drift_stone";
+const ANCHOR_CRYSTAL: &str = "goudatry:anchor_crystal";
 const CLAY: &str = "minecraft:clay";
 const WATER: &str = "minecraft:water";
 const ROOTED_DIRT: &str = "minecraft:rooted_dirt";
 const CALCITE: &str = "minecraft:calcite";
 const SEA_LANTERN: &str = "minecraft:sea_lantern";
-const ECLIPSE_BARK: &str = "minecraft:birch_wood[axis=y]";
-const ECLIPSE_LEAVES: &str = "minecraft:pale_oak_leaves[persistent=true]";
+const ECLIPSE_BARK: &str = "goudatry:eclipse_bark";
+const ECLIPSE_LEAVES: &str = "goudatry:eclipse_leaves";
 const WHITE_TULIP: &str = "minecraft:white_tulip";
-const AURORA_OPAL: &str = "minecraft:prismarine";
-const NULL_PRISM: &str = "minecraft:crying_obsidian";
+const AURORA_OPAL: &str = "goudatry:aurora_opalstone";
+const NULL_PRISM: &str = "goudatry:null_prism_ore";
 
 /// Every block `details` may name (see `super::Band`).
 pub const DECOR_BLOCKS: &[&str] = &[

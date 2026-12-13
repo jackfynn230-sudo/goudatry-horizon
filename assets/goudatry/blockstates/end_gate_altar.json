@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "filled=false": {
+      "model": "goudatry:block/end_gate_altar"
+    },
+    "filled=true": {
+      "model": "goudatry:block/end_gate_altar_filled"
+    }
+  }
+}

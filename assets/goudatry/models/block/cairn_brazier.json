@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/campfire_off",
+  "textures": {
+    "particle": "minecraft:block/cobbled_deepslate",
+    "log": "minecraft:block/cobbled_deepslate"
+  }
+}

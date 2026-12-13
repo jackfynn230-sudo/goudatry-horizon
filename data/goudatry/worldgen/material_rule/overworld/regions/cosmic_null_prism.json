@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:crying_obsidian"
+              "result_state": "goudatry:null_prism_ore"
             }
           },
           {
@@ -34,7 +34,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:crying_obsidian"
+              "result_state": "goudatry:null_prism_ore"
             }
           },
           {
@@ -48,7 +48,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:crying_obsidian"
+              "result_state": "goudatry:null_prism_ore"
             }
           },
           {
@@ -62,7 +62,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:crying_obsidian"
+              "result_state": "goudatry:null_prism_ore"
             }
           }
         ]
@@ -79,7 +79,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:prismarine"
+        "result_state": "goudatry:aurora_opalstone"
       }
     }
   ]

@@ -2,6 +2,7 @@
   "attributes": {
     "minecraft:audio/background_music": {},
     "minecraft:audio/music_volume": 0.0,
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.045,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -9,8 +10,12 @@
           "ambient": [
             {
               "type": "minecraft:bat",
-              "count": 8,
-              "weight": 10
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 2,
+                "min_inclusive": 1
+              },
+              "weight": 2
             }
           ],
           "monster": [
@@ -69,26 +74,57 @@
               },
               "weight": 10
             }
+          ],
+          "creature": [
+            {
+              "type": "minecraft:rabbit",
+              "count": 1,
+              "weight": 2
+            },
+            {
+              "type": "minecraft:sheep",
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 2,
+                "min_inclusive": 1
+              },
+              "weight": 5
+            },
+            {
+              "type": "minecraft:chicken",
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 2,
+                "min_inclusive": 1
+              },
+              "weight": 4
+            }
           ]
         }
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/fog_color": "#817770",
-    "minecraft:visual/sky_color": "#b9b9b9",
-    "minecraft:visual/water_fog_color": "#556980"
+    "minecraft:visual/cloud_color": "#aa52516f",
+    "minecraft:visual/fog_color": "#8d92bf",
+    "minecraft:visual/moon_angle": 85.0,
+    "minecraft:visual/sky_color": "#333653",
+    "minecraft:visual/sky_light_color": "#d8d4ff",
+    "minecraft:visual/sky_light_factor": 0.75,
+    "minecraft:visual/star_brightness": 0.65,
+    "minecraft:visual/sun_angle": 85.0,
+    "minecraft:visual/water_fog_color": "#707098"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.8,
+  "downfall": 0,
   "effects": {
     "dry_foliage_color": "#a0a69c",
-    "foliage_color": "#878d76",
-    "grass_color": "#778272",
-    "water_color": "#76889d"
+    "foliage_color": "#dfe9f2",
+    "grass_color": "#b6b6d4",
+    "water_color": "#a0a8f0"
   },
   "features": [
     [],
@@ -127,11 +163,6 @@
     ],
     [
       "minecraft:glow_lichen",
-      "minecraft:pale_garden_vegetation",
-      "minecraft:pale_moss_patch",
-      "minecraft:pale_garden_flowers",
-      "minecraft:flower_pale_garden",
-      "minecraft:patch_grass_forest",
       "minecraft:patch_pumpkin",
       "minecraft:patch_sugar_cane",
       "minecraft:patch_firefly_bush_near_water"
@@ -140,6 +171,6 @@
       "minecraft:freeze_top_layer"
     ]
   ],
-  "has_precipitation": true,
-  "temperature": 0.7
+  "has_precipitation": false,
+  "temperature": 0.42
 }

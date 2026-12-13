@@ -1,6 +1,7 @@
 {
   "attributes": {
     "minecraft:gameplay/can_pillager_patrol_spawn": false,
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.1,
     "minecraft:gameplay/increased_fire_burnout": true,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
@@ -39,16 +40,20 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#77a8ff"
+    "minecraft:visual/fog_color": "#64886d",
+    "minecraft:visual/sky_color": "#7e8bc9",
+    "minecraft:visual/water_fog_color": "#46c0c5"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 1.0,
+  "downfall": 0.85,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#41756e",
+    "foliage_color": "#68af53",
+    "grass_color": "#6ea666"
   },
   "features": [
     [],
@@ -87,7 +92,6 @@
     ],
     [
       "minecraft:glow_lichen",
-      "minecraft:mushroom_island_vegetation",
       "minecraft:brown_mushroom_taiga",
       "minecraft:red_mushroom_taiga",
       "minecraft:patch_sugar_cane",
@@ -98,5 +102,5 @@
     ]
   ],
   "has_precipitation": true,
-  "temperature": 0.9
+  "temperature": 0.7
 }

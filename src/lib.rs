@@ -12,7 +12,7 @@ use mod_api::{
     AttackEntityEvent, CalculatePlayerTurnEvent, CameraPoseEvent, RenderGuiPostEvent, RenderFramePreEvent, ClientHost, EntityInvulnerabilityCheckEvent, LevelSide, LivingShieldBlockEvent, MouseScrollingEvent,
     PlayerTickPreEvent, RenderLivingPostEvent, ClientResourcesReloadedEvent, ClientTickPostEvent, EntityJoinLevelEvent,
     EntitySizeEvent, Flow, GuiDraw, Hand, HealthHudEvent, HearsProjectileImpactsEvent, Hooks, Host, HostSide,
-    InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
+    BlocksEvent, InteractionResult, Item, ItemModelRangePropertyEvent, ItemModelSelectPropertyEvent, ItemsEvent,
     EntityInteractEvent, InteractionKeyMappingTriggeredEvent, LivingDropsEvent, MenuClickedEvent, MenuClosedEvent,
     KeyMappingPreEvent, LeftClickBlockEvent, LivingDeathEvent, LevelRandomHost, LivingDamagePreEvent, LivingIncomingDamageEvent,
     MovementInputEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, PlayerRespawnedEvent, PlayerTotemEvent,
@@ -28,6 +28,10 @@ struct GoudaTry;
 #[mod_api::horizon_mod]
 impl Hooks for GoudaTry {
     // ---- registration ----
+
+    fn blocks(&self, _cx: &RegistrationContext, event: &mut BlocksEvent<'_>) {
+        terrain::blocks::declare(event.blocks);
+    }
 
     fn items(&self, _cx: &RegistrationContext, event: &mut ItemsEvent<'_>) {
         let mut bandage = Item::new(BANDAGE, "minecraft:paper");

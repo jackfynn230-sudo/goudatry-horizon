@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "goudatry:item/cloud_canopy_door"
+  }
+}

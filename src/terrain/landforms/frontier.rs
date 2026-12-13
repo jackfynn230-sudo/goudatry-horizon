@@ -30,29 +30,29 @@
 //!
 //! - Cometveil: two blue-ice arches crossing over the plaza, one along each
 //!   province axis, 83 long and 7 wide, their crowns at root + 57 with a
-//!   blue-ice keystone; only the legs (beyond 35 blocks) reach the ground, so
-//!   the floor beneath stays open. Over them, at root + 72 to 74, a broken
-//!   packed-ice ring of radius 19 with two gaps, a blue-ice rime core and a
-//!   rising blue-ice comet tail. Blue-ice frost ribs 17 long and 5 wide,
-//!   tapering from 12-24 blocks high, with a crystal tip, one per 96-block cell
-//!   in two of three (75 blocks off the centre, inside 85% of the radius);
-//!   snow blocks on one column in eleven.
-//! - Resonant: a stripped-birch chiming-bark ring of radius 43, 6 blocks tall
-//!   with one gap, carrying nine pillars 7 across, 23, 30 or 37 blocks high
-//!   with amethyst tips, and an amethyst cross set in the plaza. Chiming
-//!   trees 28-42 high, one per 40-block cell in five of six: four branch arms
-//!   16 long rising at about 1 in 2, each with an upright amethyst fan and an
-//!   amethyst tip.
-//! - Both: two-block crystal clusters on the crystal spots (blue ice on
-//!   Cometveil, amethyst on Resonant).
+//!   rime-crystal keystone; only the legs (beyond 35 blocks) reach the
+//!   ground, so the floor beneath stays open. Over them, at root + 72 to 74,
+//!   a broken comet-froststone ring of radius 19 with two gaps, a rime-crystal
+//!   core and a rising blue-ice comet tail. Blue-ice frost ribs 17 long and 5
+//!   wide, tapering from 12-24 blocks high, with a rime-crystal tip, one per
+//!   96-block cell in two of three (75 blocks off the centre, inside 85% of
+//!   the radius); snow blocks on one column in eleven.
+//! - Resonant: a chiming-bark ring of radius 43, 6 blocks tall with one gap,
+//!   carrying nine pillars 7 across, 23, 30 or 37 blocks high with
+//!   resonant-crystal tips, and a resonant-crystal cross set in the plaza.
+//!   Chiming trees 28-42 high, one per 40-block cell in five of six: four
+//!   branch arms 16 long rising at about 1 in 2, each with an upright
+//!   amethyst fan and a resonant-crystal tip.
+//! - Both: two-block crystal clusters on the crystal spots (rime crystal on
+//!   Cometveil, resonant crystal on Resonant).
 //!
-//! Stand-ins for blocks not ported yet: comet froststone packed ice, rime
-//! crystal blue ice, chiming bark stripped birch log, resonant crystal
-//! amethyst. Tree and rib anchors root on this region's reshape of the plain
-//! geography, and the snow and crystal clusters skip columns well below it
-//! (rivers): the Java read the river-carved sample, which the regions don't
-//! hold, and skipped wet columns outright. Sky-island and volcanic-region
-//! exclusions are dropped.
+//! The region blocks are this mod's own (`super::super::blocks::regions`),
+//! as in the Java; the arches, ribs, tail and fans are vanilla blue ice and
+//! amethyst there too. Tree and rib anchors root on this region's reshape of
+//! the plain geography, and the snow and crystal clusters skip columns well
+//! below it (rivers): the Java read the river-carved sample, which the regions
+//! don't hold, and skipped wet columns outright. Sky-island and
+//! volcanic-region exclusions are dropped.
 
 use std::f64::consts::{PI, TAU};
 
@@ -483,15 +483,16 @@ fn chiming_tree(t: &Anchor, x: i32, z: i32, out: &mut Vec<Band>) {
 }
 
 const BLUE_ICE: &str = "minecraft:blue_ice";
-const RIME_CRYSTAL: &str = "minecraft:blue_ice";
-const COMET_FROSTSTONE: &str = "minecraft:packed_ice";
+const RIME_CRYSTAL: &str = "goudatry:rime_crystal";
+const COMET_FROSTSTONE: &str = "goudatry:comet_froststone";
 const SNOW: &str = "minecraft:snow_block";
-const CHIMING_BARK: &str = "minecraft:stripped_birch_log[axis=y]";
-const RESONANT_CRYSTAL: &str = "minecraft:amethyst_block";
+const CHIMING_BARK: &str = "goudatry:chiming_bark";
+const RESONANT_CRYSTAL: &str = "goudatry:resonant_crystal";
 const AMETHYST: &str = "minecraft:amethyst_block";
 
 /// Every block `details` may name (see `super::Band`).
-pub const DECOR_BLOCKS: &[&str] = &[BLUE_ICE, COMET_FROSTSTONE, SNOW, CHIMING_BARK, AMETHYST];
+pub const DECOR_BLOCKS: &[&str] =
+    &[BLUE_ICE, RIME_CRYSTAL, COMET_FROSTSTONE, SNOW, CHIMING_BARK, RESONANT_CRYSTAL, AMETHYST];
 
 impl super::Features for FrontierRegions {
     fn details(&self, x: i32, z: i32, floor: i32, out: &mut Vec<Band>) {

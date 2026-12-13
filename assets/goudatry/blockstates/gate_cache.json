@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "opened=false": {
+      "model": "goudatry:block/gate_cache"
+    },
+    "opened=true": {
+      "model": "goudatry:block/gate_cache_opened"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "tip=false": {
+      "model": "goudatry:block/cloud_canopy_hanging_moss"
+    },
+    "tip=true": {
+      "model": "goudatry:block/cloud_canopy_hanging_moss"
+    }
+  }
+}

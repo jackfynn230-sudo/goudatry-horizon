@@ -1,5 +1,6 @@
 {
   "attributes": {
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.016,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -13,79 +14,20 @@
           ],
           "creature": [
             {
-              "type": "minecraft:sheep",
-              "count": 4,
-              "weight": 12
-            },
-            {
-              "type": "minecraft:pig",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:chicken",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:cow",
-              "count": 4,
-              "weight": 8
-            },
-            {
-              "type": "minecraft:llama",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 6,
-                "min_inclusive": 4
-              },
-              "weight": 5
+              "type": "minecraft:fox",
+              "count": 1,
+              "weight": 1
             }
           ],
           "monster": [
             {
-              "type": "minecraft:spider",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:zombie",
-              "count": 4,
-              "weight": 95
-            },
-            {
-              "type": "minecraft:zombie_villager",
-              "count": 1,
-              "weight": 5
-            },
-            {
               "type": "minecraft:skeleton",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:creeper",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:slime",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:enderman",
               "count": {
                 "type": "minecraft:uniform",
-                "max_inclusive": 4,
+                "max_inclusive": 2,
                 "min_inclusive": 1
               },
-              "weight": 10
-            },
-            {
-              "type": "minecraft:witch",
-              "count": 1,
-              "weight": 5
+              "weight": 6
             }
           ],
           "underground_water_creature": [
@@ -103,16 +45,21 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#7da2ff"
+    "minecraft:visual/cloud_color": "#ff3c4658",
+    "minecraft:visual/fog_color": "#3f485b",
+    "minecraft:visual/sky_color": "#414e68",
+    "minecraft:visual/water_fog_color": "#19473f"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.3,
+  "downfall": 0,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#386079",
+    "grass_color": "#636969",
+    "foliage_color": "#596555"
   },
   "features": [
     [],
@@ -155,8 +102,6 @@
       "minecraft:glow_lichen",
       "minecraft:trees_windswept_hills",
       "minecraft:patch_bush",
-      "minecraft:flower_default",
-      "minecraft:patch_grass_badlands",
       "minecraft:brown_mushroom_normal",
       "minecraft:red_mushroom_normal",
       "minecraft:patch_pumpkin",
@@ -167,6 +112,6 @@
       "minecraft:freeze_top_layer"
     ]
   ],
-  "has_precipitation": true,
-  "temperature": 0.2
+  "has_precipitation": false,
+  "temperature": 0.47
 }

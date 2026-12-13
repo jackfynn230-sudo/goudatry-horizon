@@ -20,7 +20,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:pale_moss_block"
+              "result_state": "goudatry:silver_star_moss"
             }
           },
           {
@@ -34,7 +34,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:pale_moss_block"
+              "result_state": "goudatry:silver_star_moss"
             }
           },
           {
@@ -48,7 +48,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:pale_moss_block"
+              "result_state": "goudatry:silver_star_moss"
             }
           },
           {
@@ -62,7 +62,7 @@
             },
             "then_run": {
               "type": "minecraft:block",
-              "result_state": "minecraft:pale_moss_block"
+              "result_state": "goudatry:silver_star_moss"
             }
           }
         ]
@@ -79,7 +79,7 @@
       },
       "then_run": {
         "type": "minecraft:block",
-        "result_state": "minecraft:tuff"
+        "result_state": "goudatry:starfall_regolith"
       }
     }
   ]

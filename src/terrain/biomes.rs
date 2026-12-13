@@ -116,6 +116,26 @@ pub fn region_biome(m: Material) -> u16 {
     unreachable!("every region is in Region::ALL")
 }
 
+/// The base biome of index `b`: a ground-class variant's land biome, else `b`
+/// itself (bases and region biomes).
+pub fn base_of(b: u16) -> u16 {
+    let i = b as usize;
+    let first = BIOMES.len();
+    if (first..first + GROUNDS.len() * LAND.len()).contains(&i) { LAND[(i - first) % LAND.len()] } else { b }
+}
+
+/// The ground class of index `b`, if it is a ground-class variant.
+pub fn ground_of(b: u16) -> Option<Ground> {
+    let i = (b as usize).checked_sub(BIOMES.len())?;
+    match i / LAND.len() {
+        0 => Some(Ground::Cliffs),
+        1 => Some(Ground::Scree),
+        2 => Some(Ground::Banks),
+        3 => Some(Ground::Riverside),
+        _ => None,
+    }
+}
+
 /// The index of `base`'s variant for ground class `g` (`base` itself when it has none).
 pub fn variant(base: u16, g: Ground) -> u16 {
     match LAND.iter().position(|&b| b == base) {

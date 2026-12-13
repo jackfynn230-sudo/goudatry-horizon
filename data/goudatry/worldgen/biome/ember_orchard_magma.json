@@ -1,5 +1,6 @@
 {
   "attributes": {
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.015,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -13,47 +14,9 @@
           ],
           "creature": [
             {
-              "type": "minecraft:sheep",
-              "count": 4,
-              "weight": 12
-            },
-            {
               "type": "minecraft:pig",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:chicken",
-              "count": 4,
-              "weight": 10
-            },
-            {
-              "type": "minecraft:cow",
-              "count": 4,
-              "weight": 8
-            },
-            {
-              "type": "minecraft:horse",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 6,
-                "min_inclusive": 2
-              },
-              "weight": 1
-            },
-            {
-              "type": "minecraft:donkey",
               "count": 1,
               "weight": 1
-            },
-            {
-              "type": "minecraft:armadillo",
-              "count": {
-                "type": "minecraft:uniform",
-                "max_inclusive": 3,
-                "min_inclusive": 2
-              },
-              "weight": 10
             }
           ],
           "monster": [
@@ -123,16 +86,21 @@
       "modifier": "overlay"
     },
     "minecraft:gameplay/snow_golem_melts": true,
-    "minecraft:visual/sky_color": "#6eb1ff"
+    "minecraft:visual/cloud_color": "#ffcf9e77",
+    "minecraft:visual/fog_color": "#78524c",
+    "minecraft:visual/sky_color": "#857447",
+    "minecraft:visual/water_fog_color": "#2e041e"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.0,
+  "downfall": 0,
   "effects": {
-    "water_color": "#3f76e4"
+    "water_color": "#547c2e",
+    "grass_color": "#888f3a",
+    "foliage_color": "#a86c3c"
   },
   "features": [
     [],
@@ -172,7 +140,6 @@
     [
       "minecraft:glow_lichen",
       "minecraft:patch_tall_grass",
-      "minecraft:trees_savanna",
       "minecraft:flower_warm",
       "minecraft:patch_grass_savanna",
       "minecraft:brown_mushroom_normal",
@@ -186,5 +153,5 @@
     ]
   ],
   "has_precipitation": false,
-  "temperature": 2.0
+  "temperature": 0.95
 }

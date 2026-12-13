@@ -7,6 +7,7 @@
         "sound": "minecraft:music.overworld.meadow"
       }
     },
+    "minecraft:gameplay/creature_world_gen_spawn_probability": 0.01,
     "minecraft:gameplay/natural_mob_spawns": {
       "argument": {
         "spawn_costs": {},
@@ -14,8 +15,12 @@
           "ambient": [
             {
               "type": "minecraft:bat",
-              "count": 8,
-              "weight": 10
+              "count": {
+                "type": "minecraft:uniform",
+                "max_inclusive": 2,
+                "min_inclusive": 1
+              },
+              "weight": 2
             }
           ],
           "creature": [
@@ -49,47 +54,12 @@
           ],
           "monster": [
             {
-              "type": "minecraft:spider",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:zombie",
-              "count": 4,
-              "weight": 95
-            },
-            {
-              "type": "minecraft:zombie_villager",
-              "count": 1,
-              "weight": 5
-            },
-            {
-              "type": "minecraft:skeleton",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:creeper",
-              "count": 4,
-              "weight": 100
-            },
-            {
-              "type": "minecraft:slime",
-              "count": 4,
-              "weight": 100
-            },
-            {
               "type": "minecraft:enderman",
               "count": {
                 "type": "minecraft:uniform",
-                "max_inclusive": 4,
+                "max_inclusive": 2,
                 "min_inclusive": 1
               },
-              "weight": 10
-            },
-            {
-              "type": "minecraft:witch",
-              "count": 1,
               "weight": 5
             }
           ],
@@ -108,16 +78,22 @@
       },
       "modifier": "overlay"
     },
-    "minecraft:visual/sky_color": "#7ba4ff"
+    "minecraft:visual/cloud_color": "#99b0d8d9",
+    "minecraft:visual/fog_color": "#a2c9db",
+    "minecraft:visual/sky_color": "#506f8c",
+    "minecraft:visual/star_brightness": 0.55,
+    "minecraft:visual/water_fog_color": "#578c9a"
   },
   "carvers": [
     "minecraft:cave",
     "minecraft:cave_extra_underground",
     "minecraft:canyon"
   ],
-  "downfall": 0.8,
+  "downfall": 0,
   "effects": {
-    "water_color": "#0e4ecf"
+    "water_color": "#80d5ce",
+    "grass_color": "#accec4",
+    "foliage_color": "#bbdacd"
   },
   "features": [
     [],
@@ -161,13 +137,12 @@
       "minecraft:patch_tall_grass_2",
       "minecraft:patch_grass_meadow",
       "minecraft:flower_meadow",
-      "minecraft:trees_meadow",
       "minecraft:wildflowers_meadow"
     ],
     [
       "minecraft:freeze_top_layer"
     ]
   ],
-  "has_precipitation": true,
-  "temperature": 0.5
+  "has_precipitation": false,
+  "temperature": 0.42
 }

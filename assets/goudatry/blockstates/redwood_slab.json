@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "goudatry:block/redwood_slab"
+    },
+    "type=double": {
+      "model": "goudatry:block/redwood_planks"
+    },
+    "type=top": {
+      "model": "goudatry:block/redwood_slab_top"
+    }
+  }
+}

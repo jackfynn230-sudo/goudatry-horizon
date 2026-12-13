@@ -1,0 +1,9 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "goudatry:block/redwood_fern_fronds"
+      }
+    }
+  ]
+}

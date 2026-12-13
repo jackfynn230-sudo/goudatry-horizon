@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#goudatry:redwood_logs"
+  ],
+  "result": {
+    "id": "goudatry:redwood_planks",
+    "count": 4
+  }
+}

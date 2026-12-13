@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "goudatry:block/cairn_brazier"
+    },
+    "lit=true": {
+      "model": "goudatry:block/cairn_brazier_lit"
+    }
+  }
+}
